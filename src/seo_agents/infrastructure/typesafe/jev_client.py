@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
+from seo_agents.errors.error_handler import describe_error
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = 'jev-latest'
@@ -128,7 +130,7 @@ class JevClient:
             response = self._client.system_one(state=state, questions=_to_sdk_questions(questions), model=self.model)
             answers = {qid: _normalize_answer(a) for qid, a in response.answers.items()}
         except Exception as exc:   # SDK errors, network, pydantic validation: all are errors, never a "no"
-            record.update(error=f'{type(exc).__name__}: {exc}', elapsed_s=round(time.monotonic() - started, 3))
+            record.update(error=describe_error(exc), elapsed_s=round(time.monotonic() - started, 3))
             ref = self.log.write(pid, record)
             logger.warning('Jev call %s failed: %s', pid, record['error'])
             raise JevError(record['error'], payload_ref=ref) from exc

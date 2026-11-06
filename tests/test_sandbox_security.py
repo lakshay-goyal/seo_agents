@@ -10,7 +10,7 @@ from seo_agents.sandbox.git.repository_clone import clone_command, clone_repo, r
 from seo_agents.sandbox.report_bundle import site_model_files
 from seo_agents.sandbox.git.pull_request import create_pr, safe_relative
 from seo_agents.sandbox.runners.local_runner import LocalResult
-from seo_agents.sandbox.github_url_validation import is_valid_github_url
+from seo_agents.verification.github_verifier import is_valid_github_url
 
 
 class GithubUrlValidationTests(unittest.TestCase):

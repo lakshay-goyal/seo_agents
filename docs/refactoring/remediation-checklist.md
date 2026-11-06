@@ -100,7 +100,7 @@ exist; **P2** mixed responsibility; **P3** cosmetic / docs. Paths relative to `s
 | Item | Why not done | Decision needed |
 | --- | --- | --- |
 | B3 follow-up aliasing: a known page's `discovered_by` gains `'gap-suggested'` because `assemble_page` shares the manifest row's list | Copying the list changes output JSON (`pages/<id>.json`, `routes.json`) | User: keep (documented) or copy the list so only the manifest row is marked |
-| K20 `sandbox/container_entrypoint.ContainerEntrypoint` (no callers) | Removing it means editing the `main.py` docstring; gate G6 keeps `main.py` byte-identical | User: allow a docstring edit in `main.py`, then delete the class |
+| K20 `sandbox/container_entrypoint.ContainerEntrypoint` (no callers) | **Done 2026-11-06** in the verification/errors refactor ([soc-verification-errors.md](soc-verification-errors.md)), which rewrote `main.py` anyway; class and docstring references removed | - |
 | C-D6 lazy `checklist.CHECKS` reads in `qa_consolidation_check` / `fact_check_freshness_check` | Passing the workflow's check order through graph state changes the state shape | Deferred (audit) |
 | A-D12 `evidence/` imports the legacy extractor package | Evidence bundle is legacy-only tooling; moving `REPORT_FILES` / `validate_report` touches `sandbox` | Deferred (audit) |
 | Other DEFER/REJECT items in the audit | Reasons re-checked by the reviewers; still valid | - |

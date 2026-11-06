@@ -10,10 +10,13 @@ import os
 import re
 import shlex
 
+from seo_agents.errors.error_handler import require_success
 from seo_agents.repo_analysis.tools.repository.repository_constants import REPORT_FILES
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.report_contracts import validate_report
 from seo_agents.runtime.step_logger import done, log, start
-from seo_agents.sandbox.github_url_validation import is_valid_github_url
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
+from seo_agents.verification.github_verifier import GitHubVerifier
+from seo_agents.verification.input_verifier import InputVerifier
 
 PR_TITLE = "chore(seo-agents): SEO exploration summary"
 PR_TITLE_PROPOSALS = "chore(seo-agents): SEO exploration summary and on-page proposals"
@@ -116,47 +119,34 @@ def summary_markdown(files, limit=15):
 
 
 def split_github_url(github_url):
-    if not is_valid_github_url(github_url):
-        raise ValueError("Not a valid GitHub repository URL: " + repr(github_url))
+    GitHubVerifier().verify_repository_url(github_url)
     from seo_agents.sandbox.git.repository_clone import owner_repo, repo_folder
     owner, repo = owner_repo(github_url)
     return owner, repo, repo_folder(github_url)
 
 
 def login_env():
-    token = os.environ.get("GITHUB_TOKEN")
-    if not token:
-        raise RuntimeError("Set GITHUB_TOKEN in .env first (classic PAT with the `repo` scope).")
+    token = EnvironmentVerifier().github_token()
     return {"GITHUB_TOKEN": token, "GH_TOKEN": token}
 
 
 def check_reports(reports, *, require_any=True):
-    """Validate whichever category reports exist; none are mandatory."""
-    if reports is None:
-        reports = {}
-    if not isinstance(reports, dict):
-        raise ValueError("PR publication requires an in-memory reports dictionary")
-    unknown = sorted(set(reports) - set(REPORT_FILES))
-    if unknown:
-        raise ValueError("Unknown report categories: " + str(unknown))
+    """Validate whichever category reports exist (report contracts are a repo_analysis domain rule)."""
+    reports = {} if reports is None else reports
+    InputVerifier().verify_reports(reports, REPORT_FILES, require_any=require_any)
     for category, report in reports.items():
         validate_report(category, report)
-    if require_any and not reports:
-        raise RuntimeError("Nothing to publish: no reports and no extra files")
     return reports
 
 
 def run_or_fail(runner, env, command):
     result = runner.run(command, env=env)
-    if not result.success:
-        raise RuntimeError("FAILED: " + command + "\n" + result.stdout + result.stderr)
+    require_success(result, "FAILED: " + command + "\n", include_output=True)
     return result.stdout.strip()
 
 
 def safe_relative(relative):
-    if not relative or relative.startswith("/") or ".." in relative.split("/") or "\0" in relative:
-        raise ValueError("extra file path must stay inside the repository: " + repr(relative))
-    return relative
+    return InputVerifier().verify_relative_path(relative)
 
 
 def prepare_pr(github_url, reports=None, extra_files=None, *, base_sha=None, summary=None, branch=None, excluded=None):
@@ -166,8 +156,7 @@ def prepare_pr(github_url, reports=None, extra_files=None, *, base_sha=None, sum
     owner, repo, target = split_github_url(github_url)
     extra_files = {safe_relative(path): content for path, content in (extra_files or {}).items()}
     reports = check_reports(reports, require_any=not extra_files)
-    if base_sha is not None and not re.fullmatch(r"[0-9a-f]{40}", base_sha):
-        raise ValueError("base_sha must be a full commit SHA")
+    GitHubVerifier().verify_base_sha(base_sha)
     # Serialize every payload before any GitHub or filesystem mutation.
     payloads = {
         "seo_reports/onpage/" + REPORT_FILES[key]: json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
@@ -175,8 +164,7 @@ def prepare_pr(github_url, reports=None, extra_files=None, *, base_sha=None, sum
     }
     files = {path: scrub_paths(content, (target,)) for path, content in {**payloads, **extra_files}.items()}
     branch = branch or os.environ.get("SEO_PR_BRANCH") or run_branch(base_sha)
-    if not re.fullmatch(r"[A-Za-z0-9._/-]+", branch) or ".." in branch:
-        raise ValueError("Unsafe branch name: " + repr(branch))
+    GitHubVerifier().verify_branch(branch)
     has_proposals = any(path.startswith("seo_reports/onpage/") for path in files)
     title = PR_TITLE_PROPOSALS if has_proposals else PR_TITLE
     excluded = excluded or {}
@@ -188,6 +176,75 @@ def prepare_pr(github_url, reports=None, extra_files=None, *, base_sha=None, sum
             "body": body}
 
 
+def ensure_checkout(runner, env, github_url, target):
+    """git and gh are installed and `target` holds a clone of the repository."""
+    q = shlex.quote
+    run_or_fail(runner, env, "git --version")
+    run_or_fail(runner, env, "gh --version || (apt-get update -qq && apt-get install -y -qq gh)")
+    run_or_fail(runner, env, "test -d " + q(target + "/.git") + " || git clone --depth 1 -- " + q(github_url) + " " + q(target))
+    log("checkout ready: " + target)
+
+
+def fork_and_base(runner, env, owner, repo):
+    """Fork the repository (an existing fork is fine: the result is not checked); returns (fork owner, base branch)."""
+    q = shlex.quote
+    runner.run("gh repo fork " + q(owner + "/" + repo) + " --clone=false", env=env)
+    fork_owner = run_or_fail(runner, env, "gh api user -q .login")
+    base = run_or_fail(runner, env, "gh api " + q("repos/" + owner + "/" + repo) + " -q .default_branch")
+    log("forked as " + fork_owner + ", base branch " + base)
+    return fork_owner, base
+
+
+def commit_files(runner, env, plan, start_point):
+    """New branch at `start_point`, write the planned files, commit them when anything changed."""
+    q = shlex.quote
+    q_target, branch = q(plan["target"]), plan["branch"]
+    run_or_fail(runner, env, "cd " + q_target + " && git fetch origin -q && git checkout -B " + q(branch) + " " + q(start_point))
+    run_or_fail(runner, env, "cd " + q_target + " && git config user.name " + q(GIT_USER_NAME) + " && git config user.email " + q(GIT_USER_EMAIL))
+    log("branch ready: " + branch + " at " + start_point)
+
+    added = []
+    for relative, content in plan["files"].items():
+        runner.write(plan["target"] + "/" + relative, content)
+        added.append(relative)
+    log("staged " + str(len(added)) + " report files")
+    run_or_fail(runner, env, "cd " + q_target + " && git add -- " + " ".join(q(path) for path in added))
+    if run_or_fail(runner, env, "cd " + q_target + " && git status --porcelain"):
+        run_or_fail(runner, env, "cd " + q_target + " && git commit -q -m " + q(plan["title"]))
+        log("committed " + str(len(added)) + " files")
+
+
+def push_branch(runner, env, plan, fork_owner):
+    """Push the branch to the fork; the token stays in the environment, never on the command line."""
+    q = shlex.quote
+    push_url = "https://x-access-token:${GITHUB_TOKEN}@github.com/" + fork_owner + "/" + plan["repo"] + ".git"
+    # Double quotes so bash expands only ${GITHUB_TOKEN}; owner/repo are validated identifiers.
+    GitHubVerifier().verify_login(fork_owner)
+    run_or_fail(runner, env, "cd " + q(plan["target"]) + ' && git push "' + push_url + '" ' + q("HEAD:refs/heads/" + plan["branch"]))
+    log("pushed branch " + plan["branch"])
+
+
+def open_or_reuse_pr(runner, env, plan, fork_owner, base):
+    """The URL of the open PR for this branch, or of a new one."""
+    q = shlex.quote
+    slug = q(plan["owner"] + "/" + plan["repo"])
+    head = plan["branch"] if fork_owner == plan["owner"] else fork_owner + ":" + plan["branch"]
+    already = run_or_fail(
+        runner, env,
+        "gh pr list --repo " + slug + " --head " + q(head) + " --json url -q " + q(".[0].url"),
+    )
+    if already and already != "null":
+        log("PR already exists: " + already)
+        return already
+    pr_url = run_or_fail(
+        runner, env,
+        "gh pr create --repo " + slug + " --base " + q(base)
+        + " --head " + q(head) + " --title " + q(plan["title"]) + " --body " + q(plan["body"]),
+    )
+    log("opened PR: " + pr_url)
+    return pr_url
+
+
 def create_pr(runner, github_url, reports=None, extra_files=None, *, base_sha=None, summary=None, branch=None,
               excluded=None):
     """reports: optional {category: report}; extra_files: {repo-relative path: text} already selected for commit.
@@ -195,61 +252,13 @@ def create_pr(runner, github_url, reports=None, extra_files=None, *, base_sha=No
     begun = start("PR on " + github_url)
     plan = prepare_pr(github_url, reports, extra_files, base_sha=base_sha, summary=summary, branch=branch,
                       excluded=excluded)
-    owner, repo, target = plan["owner"], plan["repo"], plan["target"]
-    files, branch, title, body = plan["files"], plan["branch"], plan["title"], plan["body"]
     env = login_env()
-    q = shlex.quote
-    q_target = q(target)
-    slug = q(owner + "/" + repo)
-    log("target checkout: " + target)
-
-    run_or_fail(runner, env, "git --version")
-    run_or_fail(runner, env, "gh --version || (apt-get update -qq && apt-get install -y -qq gh)")
-    run_or_fail(runner, env, "test -d " + q(target + "/.git") + " || git clone --depth 1 -- " + q(github_url) + " " + q_target)
-    log("checkout ready: " + target)
-
-    runner.run("gh repo fork " + slug + " --clone=false", env=env)
-    fork_owner = run_or_fail(runner, env, "gh api user -q .login")
-    base = run_or_fail(runner, env, "gh api " + q("repos/" + owner + "/" + repo) + " -q .default_branch")
-    log("forked as " + fork_owner + ", base branch " + base)
-
-    start_point = base_sha or ("origin/" + base)
-    run_or_fail(runner, env, "cd " + q_target + " && git fetch origin -q && git checkout -B " + q(branch) + " " + q(start_point))
-    run_or_fail(runner, env, "cd " + q_target + " && git config user.name " + q(GIT_USER_NAME) + " && git config user.email " + q(GIT_USER_EMAIL))
-    log("branch ready: " + branch + " at " + start_point)
-
-    added = []
-    for relative, content in files.items():
-        runner.write(target + "/" + relative, content)
-        added.append(relative)
-    log("staged " + str(len(added)) + " report files")
-    run_or_fail(runner, env, "cd " + q_target + " && git add -- " + " ".join(q(path) for path in added))
-    if run_or_fail(runner, env, "cd " + q_target + " && git status --porcelain"):
-        run_or_fail(runner, env, "cd " + q_target + " && git commit -q -m " + q(title))
-        log("committed " + str(len(added)) + " files")
-
-    push_url = "https://x-access-token:${GITHUB_TOKEN}@github.com/" + fork_owner + "/" + repo + ".git"
-    # Double quotes so bash expands only ${GITHUB_TOKEN}; owner/repo are validated identifiers.
-    if not re.fullmatch(r"[A-Za-z0-9-]+", fork_owner):
-        raise RuntimeError("Unexpected GitHub login: " + repr(fork_owner))
-    run_or_fail(runner, env, "cd " + q_target + ' && git push "' + push_url + '" ' + q("HEAD:refs/heads/" + branch))
-    log("pushed branch " + branch)
-
-    head = branch if fork_owner == owner else fork_owner + ":" + branch
-    already = run_or_fail(
-        runner, env,
-        "gh pr list --repo " + slug + " --head " + q(head) + " --json url -q " + q(".[0].url"),
-    )
-    if already and already != "null":
-        log("PR already exists: " + already)
-        done("PR on " + github_url, begun)
-        return already
-    pr_url = run_or_fail(
-        runner, env,
-        "gh pr create --repo " + slug + " --base " + q(base)
-        + " --head " + q(head) + " --title " + q(title) + " --body " + q(body),
-    )
-    log("opened PR: " + pr_url)
+    log("target checkout: " + plan["target"])
+    ensure_checkout(runner, env, github_url, plan["target"])
+    fork_owner, base = fork_and_base(runner, env, plan["owner"], plan["repo"])
+    commit_files(runner, env, plan, base_sha or ("origin/" + base))
+    push_branch(runner, env, plan, fork_owner)
+    pr_url = open_or_reuse_pr(runner, env, plan, fork_owner, base)
     done("PR on " + github_url, begun)
     return pr_url
 

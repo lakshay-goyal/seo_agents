@@ -13,7 +13,6 @@ Harness design (see docs/seo-agents-analysis.html §8):
 from dataclasses import dataclass
 import hashlib
 import json
-import os
 import time
 
 from langchain.agents import create_agent
@@ -38,8 +37,9 @@ from seo_agents.config.tool_mapping import LEGACY_EXTRACTOR_TOOLS
 from seo_agents.config.prompts.system_prompts import (legacy_extractor_common_contract, legacy_extractor_missing_plan_error,
                                                    legacy_extractor_no_plan_nudge, legacy_extractor_repair_brief,
                                                    legacy_extractor_system_prompt, legacy_extractor_task)
-from seo_agents.config.env_settings import bounded_int
 from seo_agents.runtime.step_logger import log, progress
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
+from seo_agents.verification.input_verifier import InputVerifier
 
 SKILLS = LEGACY_EXTRACTOR_PROMPTS_DIR
 DRAFT = 'extractor.py'
@@ -80,20 +80,20 @@ def route_mismatch(report, routes):
             '. Iterate the `routes` argument instead of rediscovering pages; keep extra route candidates in '
             'extraction limitations, not the page catalog.')
 
+NO_LLM_MESSAGE = 'Agent exploration requires a model; unset SEO_NO_LLM or explicitly use SEO_EXPLORATION_MODE=static'
+
 
 def run_exploration_agent(category, repo_path=None, *, snapshot=None, routes=None, context=None, element_index=None,
                           route_candidates=None, model=None, agent_factory=None, max_discovery_rounds=None,
                           repair_rounds=None, handoff=None):
-    if category not in REPORT_FILES:
-        raise ValueError('Unknown exploration category: ' + category)
-    if os.getenv('SEO_NO_LLM') == '1':
-        raise RuntimeError('Agent exploration requires a model; unset SEO_NO_LLM or explicitly use SEO_EXPLORATION_MODE=static')
-    max_discovery_rounds = bounded_int('SEO_MAX_DISCOVERY_ROUNDS', max_discovery_rounds, 12, 1, 100)
-    repair_rounds = bounded_int('SEO_REPAIR_ROUNDS', repair_rounds, 4, 0, 50)
-    max_tool_calls = bounded_int('SEO_MAX_TOOL_CALLS', None, 60, 1, 1000)
+    environment = EnvironmentVerifier()
+    InputVerifier().verify_choice(category, REPORT_FILES, 'Unknown exploration category: ' + category, error=ValueError)
+    environment.forbid_flag('SEO_NO_LLM', NO_LLM_MESSAGE, error=RuntimeError)
+    max_discovery_rounds = environment.bounded_int('SEO_MAX_DISCOVERY_ROUNDS', max_discovery_rounds, 12, 1, 100)
+    repair_rounds = environment.bounded_int('SEO_REPAIR_ROUNDS', repair_rounds, 4, 0, 50)
+    max_tool_calls = environment.bounded_int('SEO_MAX_TOOL_CALLS', None, 60, 1, 1000)
     snapshot = snapshot if snapshot is not None else snapshot_repository(repo_path)
-    if not snapshot['files']:
-        raise ValueError('No captured textual source; inspect inventory before generating an extractor')
+    InputVerifier().verify_source_captured(snapshot)
     context = context if context is not None else build_context(snapshot)
     handoff = handoff or {}
     prompt, skill, common = system_prompt(category)

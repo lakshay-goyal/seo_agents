@@ -20,6 +20,7 @@ import queue
 import threading
 import time
 
+from seo_agents.errors.error_handler import close_quietly, describe_error
 from seo_agents.repo_analysis.measurement.html_summary import finalize, parse_json_ld, summarize_html
 from seo_agents.repo_analysis.tools.http.http_probe import fetch_baseline
 
@@ -140,7 +141,7 @@ def _render_worker(jobs):
             except (PlaywrightError, OSError) as error:
                 for device in devices:
                     results.setdefault(device, {'status': 'failed', 'device': device,
-                                                'error': type(error).__name__ + ': ' + str(error)[:300]})
+                                                'error': describe_error(error, 300)})
                 browser = None
             except Exception as error:  # noqa: BLE001 - never leave a caller waiting
                 for device in devices:
@@ -148,11 +149,7 @@ def _render_worker(jobs):
             reply.put(results)
     finally:
         for close in (getattr(browser, 'close', None), getattr(manager, 'stop', None)):
-            try:
-                if close is not None:
-                    close()
-            except Exception:  # noqa: BLE001 - shutdown is best effort
-                pass
+            close_quietly(close)
 
 
 def _pool():
@@ -229,13 +226,10 @@ def _render_one(browser, url, device, timeout, PlaywrightError):
                        render_ms=round((time.perf_counter() - begun) * 1000, 1))
         return summary
     except (PlaywrightError, TimeoutError, OSError) as error:
-        return {'status': 'failed', 'device': device, 'error': type(error).__name__ + ': ' + str(error)[:300]}
+        return {'status': 'failed', 'device': device, 'error': describe_error(error, 300)}
     finally:
         if context is not None:
-            try:
-                context.close()
-            except Exception:  # noqa: BLE001 - closing must not mask the result
-                pass
+            close_quietly(getattr(context, 'close', None))
 
 
 def fetch_raw(url, *, timeout=12, max_body_bytes=2_000_000):

@@ -8,8 +8,9 @@ commit SHA is recorded so the PR is based on exactly what was measured.
 import re
 import shlex
 
+from seo_agents.errors.error_handler import require_success
 from seo_agents.runtime.step_logger import done, start
-from seo_agents.sandbox.github_url_validation import is_valid_github_url
+from seo_agents.verification.github_verifier import GitHubVerifier, is_commit_sha
 
 CLONE_ROOT = "/tmp/seo-agents"
 
@@ -35,18 +36,16 @@ def clone_command(github_url, target):
 def head_sha(runner, target):
     result = runner.run("git -C " + shlex.quote(target) + " rev-parse HEAD")
     sha = (result.stdout or "").strip() if result.success else ""
-    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+    return sha if is_commit_sha(sha) else None
 
 
 def clone_repo(runner, github_url, target_dir=None):
     """Fresh clone; returns the checkout path. Use `head_sha(runner, path)` for the analysed commit."""
-    if not is_valid_github_url(github_url):
-        raise ValueError("Refusing to clone a non-GitHub or malformed URL: " + repr(github_url))
+    GitHubVerifier().verify_repository_url(github_url, "Refusing to clone a non-GitHub or malformed URL")
     target = target_dir or repo_folder(github_url)
     begun = start("clone " + github_url)
     result = runner.run(clone_command(github_url, target))
-    if not result.success:
-        raise RuntimeError("Clone failed:\n" + result.stdout + result.stderr)
+    require_success(result, "Clone failed:\n", include_output=True)
     done("clone " + github_url, begun)
     return target
 

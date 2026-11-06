@@ -20,6 +20,7 @@ from typing import Annotated, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from seo_agents.config.prompts import LEGACY_EXTRACTOR_PROMPTS_DIR
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.runtime.state_reducers import merge_dicts
 from seo_agents.runtime.step_logger import done, log, progress, start
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.category_extractor_agent import (CategoryExtractorAgent,
@@ -92,7 +93,7 @@ def deterministic_route_candidates(snapshot):
         from seo_agents.repo_analysis.tools.repository.source_index import SourceIndex
         rows = RouteDiscoveryTool().discover(SourceIndex(snapshot))
     except Exception as error:  # Candidates are optional leads; never block the agent.
-        log('route candidates unavailable: ' + type(error).__name__ + ': ' + str(error)[:200])
+        log('route candidates unavailable: ' + describe_error(error, 200))
         return None
     candidates, seen = [], set()
     for row in rows:

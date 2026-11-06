@@ -18,6 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 import os
 
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.keyword_research.contracts import (Decision, Intent, KeywordKind, PageKeywordPlan, RejectionCode, Source,
                                                    Tail)
 from seo_agents.keyword_research.keyword_text import coverage, jaccard, normalize, tokens
@@ -181,7 +182,7 @@ class KeywordMapper:
         try:
             return dict(self.judge.same_intent(asked, evidence) or {})
         except Exception as error:  # noqa: BLE001 - mapping must still produce a plan
-            log(f'keyword mapping: same_intent failed ({type(error).__name__}: {error}); only identical keywords merged')
+            log(f'keyword mapping: same_intent failed ({describe_error(error)}); only identical keywords merged')
             return {}
 
     def resolve_cannibalization(self, pages, records, corpora):

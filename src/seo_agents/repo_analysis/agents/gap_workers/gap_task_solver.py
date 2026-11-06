@@ -13,6 +13,7 @@ import threading
 
 from seo_agents.config.models import gap_worker_max_tokens
 from seo_agents.config.prompts.system_prompts import gap_worker_retry_feedback
+from seo_agents.errors.error_handler import describe_error, labelled_error
 from seo_agents.infrastructure.llm.json_parsing import parse_json_object
 from seo_agents.runtime.step_logger import log
 from seo_agents.repo_analysis.agents.gap_workers.gap_answer_validation import ENUM_KEYS, SCHEMAS, validate
@@ -106,7 +107,7 @@ def _provider_failure(error, errors, tier, attempt):
     kind = 'auth' if isinstance(error, AuthError) else 'transport' if isinstance(error, TransportError) else classify_error(error)
     if kind is None:
         return None
-    message = kind + ': ' + type(error).__name__ + ': ' + str(error)[:200]
+    message = labelled_error(kind, error, 200)
     errors.append(message)
     if kind == 'auth':
         _AUTH_FAILED.set()
@@ -136,7 +137,7 @@ def solve_uncached(task, family=None, *, model_factory=None):
                 failure = _provider_failure(error, errors, tiers[0], index + 1)
                 if failure is not None:
                     return failure
-                errors.append(type(error).__name__ + ': ' + str(error)[:160])
+                errors.append(describe_error(error, 160))
         if answers:
             merged, agreement = majority(answers)
             return finish(task, {'status': 'resolved', 'answer': merged, 'tier': tiers[0], 'votes': len(answers),
@@ -152,7 +153,7 @@ def solve_uncached(task, family=None, *, model_factory=None):
             failure = _provider_failure(error, errors, tier, attempt)
             if failure is not None:
                 return failure
-            feedback = type(error).__name__ + ': ' + str(error)[:200]
+            feedback = describe_error(error, 200)
             errors.append(feedback)
     return {'status': 'unresolved', 'answer': None, 'tier': tiers[-1], 'attempts': len(tiers), 'errors': errors}
 

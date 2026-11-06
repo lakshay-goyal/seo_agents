@@ -2,6 +2,8 @@
 
 Layers (allowed direction ->):
     config, runtime                    no feature package
+    errors                             runtime only (exception types, exit codes, error-handling helpers)
+    verification                       errors, runtime (precondition checks: GitHub, environment, CLI input)
     infrastructure                     config, runtime (adapters for external services)
     site_reports                       read side of the exploration JSON; no feature package, no infrastructure
     repo_analysis                      feature; no other feature package; tools never import agents, evidence,
@@ -89,6 +91,8 @@ RULES = [
     ('seo_agents.infrastructure', FEATURES),
     ('seo_agents.config', FEATURES + ('seo_agents.infrastructure',)),
     ('seo_agents.runtime', FEATURES + ('seo_agents.infrastructure',)),
+    ('seo_agents.errors', FEATURES + ('seo_agents.infrastructure', 'seo_agents.config', 'seo_agents.verification')),
+    ('seo_agents.verification', FEATURES + ('seo_agents.infrastructure', 'seo_agents.config')),
     ('seo_agents.onpage.checks.on_page', ('seo_agents.onpage.content_studio',)),
     ('seo_agents.onpage.checks.technical', ('seo_agents.onpage.content_studio',)),
     # onpage building blocks sit below the checks, the content studio and the output writers

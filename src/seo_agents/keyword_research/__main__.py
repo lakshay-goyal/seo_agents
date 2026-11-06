@@ -7,9 +7,9 @@ are optional: without them the run is degraded and data-dependent keywords end u
 """
 
 import argparse
-import os
-from pathlib import Path
 
+from seo_agents.config.env_settings import drop_blank_env, load_env_files
+from seo_agents.errors.error_handler import exit_on_error
 from seo_agents.runtime.step_logger import log
 
 
@@ -29,23 +29,14 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(Path(__file__).resolve().parents[3] / '.env')
-        load_dotenv()
-    except ImportError:
-        pass
-    for key in list(os.environ):
-        if (key.startswith(('OPENROUTER_', 'SEO_KEYWORD_')) or key == 'SEO_ONPAGE_TIER') and os.environ.get(key) == '':
-            del os.environ[key]  # empty .env entries mean "use the default"
+    load_env_files()
+    drop_blank_env(names=('SEO_ONPAGE_TIER',), prefixes=('OPENROUTER_', 'SEO_KEYWORD_'))
     from seo_agents.keyword_research.keyword_research import (KeywordResearchConfigError, KeywordResearchWorkflow,
                                                               market_from)
-    try:
+    with exit_on_error(KeywordResearchConfigError):
         state = KeywordResearchWorkflow().run(
             args.reports_dir, out_dir=args.out, site_url=args.site_url, only_pages=args.pages, competitors=args.competitor,
             market=market_from(args.country, args.location_code, args.language), max_iterations=args.max_iterations)
-    except KeywordResearchConfigError as error:
-        raise SystemExit(str(error))
     written = state.get('written') or {}
     summary = written.get('summary') or {}
     log('keyword research output: ' + str(written.get('out_dir')) + f" ({summary.get('pages_complete', 0)} complete, "

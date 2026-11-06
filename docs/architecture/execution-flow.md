@@ -12,7 +12,7 @@ sequenceDiagram
     participant P as sandbox/host_pipeline.py<br/>SandboxPipeline
     participant C as Docker container
     U->>M: seo-agents <github_url> [--site-url] [--render] [--build] [--llm-agents]
-    M->>M: GitHubUrlValidator (exit 2 if invalid), require GITHUB_TOKEN
+    M->>M: GitHubVerifier (exit 2 if invalid), EnvironmentVerifier: require GITHUB_TOKEN
     M->>M: forward_env(): copy allowed env vars (OPENROUTER_*, SEO_*, DATAFORSEO_*, ...)
     M->>P: create_sandbox() -> DockerSandbox; SandboxPipeline().run(...)
     P->>C: provision once: pip install pyproject deps, create seo-build user

@@ -14,7 +14,7 @@ Design: [`docs/seo-agents-analysis.html`](docs/seo-agents-analysis.html). Output
 ```
 src/seo_agents/
 ├── __init__.py          load_dotenv() at import
-├── main.py              `seo-agents` CLI: validate GitHub URL -> DockerSandbox -> SandboxPipeline
+├── main.py              `seo-agents` CLI: verify GitHub URL + GITHUB_TOKEN -> DockerSandbox -> SandboxPipeline
 ├── orchestrator.py      6-step LangGraph pipeline (in the container): clone -> install -> explore -> keywords -> onpage -> bundle
 ├── sandbox/             Docker sandbox, git clone, PR publisher, container entrypoint (analyze / publish), report bundle
 ├── repo_analysis/       step 3: RepoAnalysisWorkflow (17 deterministic agents, site model, gap workers) -> seo_reports/
@@ -26,7 +26,9 @@ src/seo_agents/
 ├── site_reports/        shared read side of seo_reports/: ExplorationReportsLoader, PageContextBuilder, head recipes
 ├── infrastructure/      external services: llm/ (OpenRouter), seo_providers/ (DataForSEO, Ads, GSC, Trends, autocomplete), typesafe/ (Jev)
 ├── config/              models.py (model per agent), tool_mapping.py, prompts/, signal_profiles/, env_settings.py, framework_head_recipes.py
-└── runtime/             step_logger.py, state_reducers.py
+├── runtime/             step_logger.py, state_reducers.py
+├── verification/        precondition checks: GitHubVerifier, EnvironmentVerifier, InputVerifier (raise errors/ types)
+└── errors/              shared exceptions, CLI exit codes, error-handling helpers (describe_error, attempt, require_success)
 ```
 
 To move an agent to a cheaper or stronger model, edit `config/models.py`. To see which tools an agent gets, read

@@ -15,6 +15,7 @@ from seo_agents.config.models import (DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT_SECOND
                                    OPENROUTER_BASE_URL)
 from seo_agents.infrastructure.llm.model_tiers import model_for_tier, reasoning_effort_for
 from seo_agents.infrastructure.llm.usage_tracking import UsageTracker
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
 
 
 class ChatModelFactory:
@@ -22,18 +23,12 @@ class ChatModelFactory:
 
     def create(self, tier='default', *, max_tokens=None, reasoning_effort=None, label=None, temperature=0,
                escalation=False, max_retries=DEFAULT_TRANSPORT_RETRIES, timeout=DEFAULT_TIMEOUT_SECONDS):
-        api_key = os.getenv('OPENROUTER_API_KEY')
-        if not api_key:
-            raise RuntimeError('OPENROUTER_API_KEY not set')
+        # Plain RuntimeError: callers record 'RuntimeError: OPENROUTER_API_KEY not set' and classify it as 'auth'.
+        api_key = EnvironmentVerifier().require('OPENROUTER_API_KEY', 'OPENROUTER_API_KEY not set', error=RuntimeError)
         from langchain_openai import ChatOpenAI
         model = model_for_tier(tier)
         base_url = os.getenv('OPENROUTER_BASE_URL', OPENROUTER_BASE_URL)
-        try:
-            max_tokens = max_tokens or int(os.getenv('OPENROUTER_MAX_TOKENS', str(DEFAULT_MAX_TOKENS)))
-        except ValueError as error:
-            raise ValueError('OPENROUTER_MAX_TOKENS must be a positive integer') from error
-        if max_tokens < 1:
-            raise ValueError('OPENROUTER_MAX_TOKENS must be a positive integer')
+        max_tokens = EnvironmentVerifier().positive_int('OPENROUTER_MAX_TOKENS', DEFAULT_MAX_TOKENS, max_tokens)
         effort = reasoning_effort_for(tier, model, explicit=reasoning_effort, escalation=escalation)
         options = {} if effort == 'default' else {'extra_body': {'reasoning': {'effort': effort}}}
         return ChatOpenAI(model=model, api_key=api_key, base_url=base_url, temperature=temperature,

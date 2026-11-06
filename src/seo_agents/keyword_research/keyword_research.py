@@ -52,6 +52,8 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from seo_agents.errors.error_handler import attempt, describe_error, labelled_error
+from seo_agents.errors.exceptions import ConfigurationError
 from seo_agents.keyword_research.contracts import (BusinessProfile, Decision, JudgeVerdict, KeywordEvidence, KeywordKind,
                                                    KeywordRecord, Market, Metric, Provenance, RejectionCode,
                                                    ResearchTargets, Source)
@@ -62,6 +64,7 @@ from seo_agents.keyword_research.page_selection import PageSelector, seed_querie
 from seo_agents.infrastructure.seo_providers.trends import BATCH as TRENDS_BATCH
 from seo_agents.runtime.state_reducers import merge_dicts
 from seo_agents.runtime.step_logger import done, log, start
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
 
 WORKFLOW_NODES = ('load', 'business_profile', 'competitor_discovery', 'research_loop', 'map', 'write')
 PAGE_LOOP_NODES = ('generate', 'expand', 'enrich', 'judge', 'finish')
@@ -71,24 +74,17 @@ LANGUAGE_NAMES = {'en': 'English', 'es': 'Spanish', 'fr': 'French', 'de': 'Germa
                   'ru': 'Russian', 'pl': 'Polish', 'sv': 'Swedish', 'tr': 'Turkish'}
 TREND_GROUP = TRENDS_BATCH   # Google Trends compares at most 5 terms per request
 NOT_METRICS = {'provenance', 'error', 'errors', 'keyword', 'batch'}
+MISSING_MODEL_KEY = ('OPENROUTER_API_KEY is not set: the keyword stage needs a model to profile the business and propose '
+                     'keywords. Set it in .env (no keywords are invented without one).')
 
 
-class KeywordResearchConfigError(RuntimeError):
+class KeywordResearchConfigError(ConfigurationError):
     """The stage cannot run (e.g. no OPENROUTER_API_KEY for the generator)."""
 
 
 def env_int(name, default):
     value = os.getenv(name)
     return int(value) if value not in (None, '') else default
-
-
-def attempt(fn, label, errors, default=()):
-    """fn(), or `default` after recording '<label>: <Type>: <message[:200]>' in errors (provider failure, never fatal)."""
-    try:
-        return fn()
-    except Exception as error:  # noqa: BLE001 - a provider failure is recorded, never fatal
-        errors.append(f'{label}: {type(error).__name__}: {str(error)[:200]}')
-        return default
 
 
 def market_from(country=None, location_code=None, language=None):
@@ -262,8 +258,8 @@ class GenerateNode:
             if not generated and isinstance(meta, dict) and meta.get('failed'):
                 errors.append(f'generate#{iteration}: generator failed: ' + '; '.join(map(str, meta.get('errors') or []))[:300])
         except Exception as error:  # noqa: BLE001 - a failed generation still lets provider expansions run
-            log(f'keyword {page.page_id} generate #{iteration}: {type(error).__name__}: {error}')
-            errors.append(f'generate#{iteration}: {type(error).__name__}: {str(error)[:200]}')
+            log(f'keyword {page.page_id} generate #{iteration}: {describe_error(error)}')
+            errors.append(labelled_error(f'generate#{iteration}', error, 200))
             generated = []
         batch = admit(generated, page.page_id, seen, iteration=iteration)
         return {'iteration': iteration, 'needs': needs, 'batch': batch, 'seen': seen, 'errors': errors}
@@ -352,8 +348,8 @@ class JudgeNode:
                                                  {c.keyword: evidence[c.keyword] for c in batch if c.keyword in evidence},
                                                  accepted=[r for r in records if slot_of(r)], targets=targets) or []
         except Exception as error:  # noqa: BLE001 - a judge failure is REVIEW, never a silent "no"
-            log(f'keyword {page.page_id} judge #{state["iteration"]}: {type(error).__name__}: {error}')
-            why = f'{type(error).__name__}: {str(error)[:200]}'
+            log(f'keyword {page.page_id} judge #{state["iteration"]}: {describe_error(error)}')
+            why = describe_error(error, 200)
             errors.append('judge: ' + why)
             verdicts = []
         by_keyword = {normalize(v.keyword): v for v in verdicts}
@@ -411,7 +407,7 @@ class LoadNode:
             providers = list(self.workflow.toolkit.available_providers() or [])
         except Exception as error:  # noqa: BLE001
             providers = []
-            warnings.append(f'provider discovery failed: {type(error).__name__}: {error}')
+            warnings.append(labelled_error('provider discovery failed', error))
         if not providers:
             banner = ('DEGRADED: no keyword data provider configured (DataForSEO / Google Ads / Search Console). Metrics are '
                       'unknown; keywords that need data are sent to REVIEW.')
@@ -438,7 +434,7 @@ class BusinessProfileNode:
         try:
             business = self.workflow.generator.profile_business(state['site_packet'], market)
         except Exception as error:  # noqa: BLE001 - fall back to what the exploration already knows
-            log(f'keyword research: profile_business failed ({type(error).__name__}: {error}); using a minimal profile')
+            log(f'keyword research: profile_business failed ({describe_error(error)}); using a minimal profile')
             warnings.append(f'business profile failed ({type(error).__name__}); minimal profile from the exploration used')
             packet = state['site_packet']
             business = BusinessProfile(brand=(packet.get('brand_candidates') or [packet.get('domain') or 'site'])[0],
@@ -526,10 +522,10 @@ class ResearchLoopNode:
         try:
             final = loop.invoke(initial, {'recursion_limit': targets.max_iterations * (len(PAGE_LOOP_NODES) + 1) + 10})
         except Exception as error:  # noqa: BLE001 - one page must not stop the stage
-            log(f'keyword {page.page_id}: page loop failed: {type(error).__name__}: {error}')
+            log(f'keyword {page.page_id}: page loop failed: {describe_error(error)}')
             return page.page_id, {'records': [], 'iterations': 0, 'stop_reason': 'error', 'status': 'failed',
                                   'competitor_urls': competitors.get('urls') or [],
-                                  'error': type(error).__name__ + ': ' + str(error)[:300] + '\n' + traceback.format_exc(limit=3)[-600:]}
+                                  'error': describe_error(error, 300) + '\n' + traceback.format_exc(limit=3)[-600:]}
         log(f"keyword {page.page_id}: stopped after {final.get('iteration', 0)} iterations ({final.get('stop_reason')})")
         return page.page_id, {'records': final.get('records') or [], 'iterations': final.get('iteration', 0),
                               'stop_reason': final.get('stop_reason'), 'status': 'done',
@@ -702,10 +698,8 @@ class KeywordResearchWorkflow:
     def run(self, reports_dir, *, out_dir=None, site_url=None, only_pages=None, competitors=None, market=None,
             max_iterations=None):
         self._accepted = {}
-        if self._generator is None and not os.getenv('OPENROUTER_API_KEY'):
-            raise KeywordResearchConfigError('OPENROUTER_API_KEY is not set: the keyword stage needs a model to profile the '
-                                             'business and propose keywords. Set it in .env (no keywords are invented '
-                                             'without one).')
+        if self._generator is None:  # an injected generator needs no OpenRouter key
+            EnvironmentVerifier().require('OPENROUTER_API_KEY', MISSING_MODEL_KEY, error=KeywordResearchConfigError)
         begun = start('keyword research workflow')
         state = self.build_graph().invoke({
             'reports_dir': str(reports_dir), 'out_dir': out_dir, 'site_url': site_url, 'only_pages': only_pages or [],

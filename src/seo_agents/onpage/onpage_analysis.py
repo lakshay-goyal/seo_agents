@@ -47,6 +47,7 @@ from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.runtime.state_reducers import merge_page_results
 from seo_agents.runtime.step_logger import done, log, start
 from seo_agents.onpage.checks.check_helpers import result
@@ -127,8 +128,8 @@ class CheckNode:
         except WriterFailed as error:
             return page_id, result('failed', errors=error.errors)
         except Exception as error:  # noqa: BLE001 - one page/check must not stop the workflow
-            log(f'onpage {name} {page_id}: {type(error).__name__}: {error}')
-            return page_id, result('failed', errors=[type(error).__name__ + ': ' + str(error)[:300],
+            log(f'onpage {name} {page_id}: {describe_error(error)}')
+            return page_id, result('failed', errors=[describe_error(error, 300),
                                                      traceback.format_exc(limit=3)[-600:]])
 
     def __call__(self, state):
@@ -165,7 +166,7 @@ class CompetitorResearchNode:
             try:
                 return pid, self.research.for_page(contexts[pid], market), None
             except Exception as error:  # noqa: BLE001 - research is optional input for the checks
-                return pid, None, f'{type(error).__name__}: {str(error)[:200]}'
+                return pid, None, describe_error(error, 200)
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             outcomes = list(pool.map(one, list(contexts)))
@@ -196,7 +197,7 @@ class ArticlesNode:
             articles = self.studio.run(self.writer, contexts=state['contexts'], results=state.get('results') or {},
                                        insights=insights, meta=meta, run_date=state.get('run_date'), origin=meta.get('origin'))
         except Exception as error:  # noqa: BLE001 - articles never stop the page proposals from being written
-            articles = {'status': 'failed', 'errors': [f'{type(error).__name__}: {str(error)[:300]}'], 'articles': []}
+            articles = {'status': 'failed', 'errors': [describe_error(error, 300)], 'articles': []}
         log('onpage: content studio ' + str(articles.get('status')) + (': ' + articles['reason'] if articles.get('reason') else ''))
         done('onpage: content studio (new articles)', begun)
         return {'articles': articles}

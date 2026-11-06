@@ -19,6 +19,7 @@ import os
 import re
 import traceback
 
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.onpage.content_studio.article_fact_check import fact_check
 from seo_agents.onpage.content_studio.article_planner import ArticlePlanner, existing_pages, topic_pool
 from seo_agents.onpage.content_studio.article_renderer import json_ld, to_markdown
@@ -88,7 +89,7 @@ class ArticleStudio:
         except WriterFailed as error:
             return {'status': 'failed', 'stage': 'plan', 'errors': error.errors, 'pool': pool, 'articles': []}
         except Exception as error:  # noqa: BLE001
-            return {'status': 'failed', 'stage': 'plan', 'errors': [f'{type(error).__name__}: {str(error)[:300]}'], 'pool': pool,
+            return {'status': 'failed', 'stage': 'plan', 'errors': [describe_error(error, 300)], 'pool': pool,
                     'articles': []}
         corpus = ' \n '.join(ctx.get('corpus') or '' for ctx in contexts.values())
         assets = {}
@@ -123,7 +124,7 @@ class ArticleStudio:
                                                  own_domain=origin, run_date=run_date)
         except Exception as error:  # noqa: BLE001
             research = {'keyword': brief['primary_keyword'], 'pages': [], 'patterns': {}, 'titles': [], 'sources': [],
-                        'texts': [], 'errors': [f'{type(error).__name__}: {str(error)[:200]}']}
+                        'texts': [], 'errors': [describe_error(error, 200)]}
         # the pillar and topic pages' own facts in full (their data, e.g. a bookshelf's books and takeaways, is what the
         # article can say about the client); the home page adds who the client is
         client_facts = [f['text'] for f in facts(home)][:25]
@@ -141,7 +142,7 @@ class ArticleStudio:
             return {'status': 'failed', 'brief': brief, 'errors': error.errors, 'research': public}
         except Exception as error:  # noqa: BLE001
             return {'status': 'failed', 'brief': brief, 'research': public,
-                    'errors': [f'{type(error).__name__}: {str(error)[:300]}', traceback.format_exc(limit=3)[-500:]]}
+                    'errors': [describe_error(error, 300), traceback.format_exc(limit=3)[-500:]]}
         article['primary_keyword'] = brief['primary_keyword']
         article['last_updated'] = run_date
         prefix = brief['url'].rsplit('/', 1)[0] or '/blog'

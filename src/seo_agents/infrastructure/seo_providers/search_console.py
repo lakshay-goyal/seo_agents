@@ -14,6 +14,7 @@ import os
 from urllib.parse import quote
 
 from seo_agents.infrastructure.seo_providers.http_cache import HttpTransport, ProviderError, refresh_access_token
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
 
 BASE_URL = 'https://www.googleapis.com/webmasters/v3/sites/'
 WINDOW_DAYS = 90
@@ -61,8 +62,7 @@ class SearchConsoleClient:
         return token
 
     def query(self, *, page_url: str | None = None, row_limit: int = ROW_LIMIT) -> list[dict]:
-        if not self.available:
-            raise ProviderError('gsc: credentials not configured')
+        EnvironmentVerifier().require_credentials(self.available, 'gsc', ProviderError)
         start, end = self.window()
         body = {'startDate': start, 'endDate': end, 'dimensions': ['query'], 'rowLimit': row_limit, 'type': 'web'}
         if page_url:

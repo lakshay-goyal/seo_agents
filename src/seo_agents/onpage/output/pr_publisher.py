@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 
+from seo_agents.verification.github_verifier import GitHubVerifier
+
 COMMIT_MESSAGE = 'chore(seo-agents): add on-page SEO proposals (current vs expected)'
 
 
@@ -16,8 +18,7 @@ def publish(out_dir, message=COMMIT_MESSAGE):
     out = Path(out_dir).resolve()
     repo = Path(git(out, 'rev-parse', '--show-toplevel'))
     branch = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')
-    if branch in ('main', 'master', 'HEAD'):
-        raise RuntimeError('refusing to push on ' + branch + '; check out the exploration PR branch first')
+    GitHubVerifier().verify_push_branch(branch)
     relative = out.relative_to(repo).as_posix()
     git(repo, 'add', '--', relative)
     if not git(repo, 'status', '--porcelain', '--', relative):

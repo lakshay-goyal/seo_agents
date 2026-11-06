@@ -27,6 +27,7 @@ from pathlib import Path
 
 from langgraph.graph import END, START, StateGraph
 
+from seo_agents.errors.error_handler import log_failure
 from seo_agents.runtime.step_logger import done, log, start
 
 
@@ -118,7 +119,7 @@ def research_keywords(state):
     try:
         result = KeywordResearchWorkflow().run(state.reports_dir)
     except Exception as error:  # noqa: BLE001 - optional step: the exploration PR still opens
-        return {"errors": state.errors + [failure("keywords", error)]}
+        return {"errors": state.errors + [log_failure("keywords", error, limit=300)]}
     keywords_dir = (result.get("written") or {}).get("out_dir") or result.get("out_dir")
     return {"keywords_dir": keywords_dir}
 
@@ -130,7 +131,7 @@ def improve_onpage_and_technical_seo(state):
     try:
         result = OnpageAnalysisWorkflow().run(state.reports_dir, site_url=state.site_url)
     except Exception as error:  # noqa: BLE001 - optional step: the exploration PR still opens
-        return {"errors": state.errors + [failure("onpage", error)]}
+        return {"errors": state.errors + [log_failure("onpage", error, limit=300)]}
     return {"onpage_dir": result.get("out_dir")}
 
 
@@ -190,12 +191,6 @@ def logged(label, step):
         return changes
     run.__name__ = step.__name__
     return run
-
-
-def failure(step_name, error):
-    message = step_name + ": " + type(error).__name__ + ": " + str(error)[:300]
-    log(message)
-    return message
 
 
 def env_flag(name):

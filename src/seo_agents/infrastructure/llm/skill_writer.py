@@ -19,6 +19,7 @@ import os
 import re
 
 from seo_agents.config.prompts.system_prompts import onpage_writer_retry_feedback
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.infrastructure.llm.json_parsing import content_text, parse_json_object
 from seo_agents.infrastructure.llm.prompt_caching import cached_system_message
 from seo_agents.runtime.step_logger import log
@@ -77,7 +78,7 @@ class SkillWriter:
         return isinstance(error, self.repairable_errors)
 
     def feedback_for(self, error):
-        return type(error).__name__ + ': ' + str(error)[:self.feedback_chars]
+        return describe_error(error, self.feedback_chars)
 
     # ------------------------------------------------------------------- loop
     def model(self, tier, label, temperature):

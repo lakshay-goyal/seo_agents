@@ -15,6 +15,7 @@ import httpx
 
 from seo_agents.infrastructure.seo_providers.http_cache import HttpTransport, ProviderError, env_number
 from seo_agents.runtime.step_logger import log
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
 
 BASE_URL = 'https://api.dataforseo.com/v3'
 
@@ -65,10 +66,9 @@ class DataForSEOClient:
     # ------------------------------------------------------------ transport
     def post(self, endpoint: str, task: dict) -> list[dict]:
         """One task per call (live endpoints). Returns tasks[0].result (list, may be empty)."""
-        if not self.available:
-            raise ProviderError('dataforseo: credentials not configured')
-        if self.max_spend is not None and self.spent >= self.max_spend:
-            raise ProviderError('dataforseo: SEO_KEYWORD_MAX_SPEND reached (' + format(self.spent, '.4f') + ' USD)')
+        environment = EnvironmentVerifier()
+        environment.require_credentials(self.available, 'dataforseo', ProviderError)
+        environment.verify_spend_cap(self.spent, self.max_spend, 'dataforseo', ProviderError)
         fetched = self.transport.fetch('POST', self.base_url + '/' + endpoint, json_body=[task], auth=self._auth)
         body = fetched.data or {}
         if not fetched.cached:

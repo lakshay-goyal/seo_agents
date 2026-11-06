@@ -16,6 +16,8 @@ Paths are relative to `src/seo_agents/`.
 | `site_reports` | `config`, `runtime` | any feature package |
 | `infrastructure` | `config`, `runtime` (and other `infrastructure` modules) | any feature package |
 | `config`, `runtime` | standard library / third-party only | any feature package |
+| `errors` | `runtime` | any feature package, `infrastructure`, `config`, `verification` |
+| `verification` | `errors`, `runtime` | any feature package, `infrastructure`, `config` |
 
 "Feature package" means `repo_analysis`, `keyword_research`, `onpage`, `sandbox`.
 
@@ -30,6 +32,8 @@ The table describes the intended direction. Only the rules below are enforced, b
 - `site_reports` importing a feature package or `infrastructure`
 - `infrastructure` importing a feature package (`infrastructure/llm` may use `config` and `runtime`)
 - `config` or `runtime` importing a feature package or `infrastructure`
+- `errors` importing a feature package, `infrastructure`, `config` or `verification`; `verification` importing a
+  feature package, `infrastructure` or `config`
 - `onpage/checks/on_page` or `onpage/checks/technical` importing `onpage/content_studio`
 - `onpage/writer`, `onpage/validation`, `onpage/changes` or `onpage/structured_data` importing `onpage/checks`,
   `onpage/content_studio` or `onpage/output` (and `validation` importing `writer`)

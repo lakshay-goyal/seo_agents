@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, build_opener
 
+from seo_agents.errors.error_handler import close_quietly
 from seo_agents.repo_analysis.tools.http.http_probe import NoRedirect
 
 USER_AGENT = 'Mozilla/5.0 (compatible; seo-agents-linkcheck/1.0)'
@@ -45,10 +46,7 @@ def _request(opener, url, method, timeout):
             return response.status, response.headers.get('location'), response.headers
     except HTTPError as error:
         headers = error.headers
-        try:
-            error.close()
-        except Exception:  # noqa: BLE001
-            pass
+        close_quietly(getattr(error, 'close', None))
         return error.code, headers.get('location') if headers else None, headers
 
 

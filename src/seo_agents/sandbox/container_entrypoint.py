@@ -8,6 +8,7 @@ Started by the host in two separate phases so the GitHub token never coexists wi
 `python3 container_entrypoint.py <github_url> [site_url]` still runs both phases in one process (local use).
 """
 
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,26 @@ import sys
 
 sys.path.insert(0, "/opt/seo_agents/src")
 
+from seo_agents.errors.error_handler import exit_on_error
+from seo_agents.errors.exceptions import InvalidInputError
 from seo_agents.runtime.step_logger import done, log, start
+from seo_agents.verification.input_verifier import InputVerifier
+
+PHASES = {"analyze", "publish"}
+
+
+@dataclass
+class ContainerRequest:
+    """`[analyze|publish] <github_url> [site_url|bundle]`; phase 'all' runs analyze then publish in one process."""
+    phase: str
+    github_url: str | None
+    argument: str | None  # analyze: site URL; publish: bundle path
+
+    @classmethod
+    def from_argv(cls, argv):
+        argv = list(argv)
+        phase = argv.pop(0) if argv and argv[0] in PHASES else "all"
+        return cls(phase, argv[0] if argv else None, argv[1] if len(argv) > 1 else None)
 
 
 def analyze(github_url, site_url=None):
@@ -31,8 +51,8 @@ def publish(github_url, bundle_path):
     from seo_agents.sandbox.git.pull_request import PullRequestPublisher
 
     bundle = json.loads(Path(bundle_path).read_text())
-    if bundle.get("github_url") != github_url:
-        raise SystemExit("Bundle was produced for a different repository")
+    with exit_on_error(InvalidInputError):
+        InputVerifier().verify_bundle(bundle, github_url)
     log("open PR (" + str(len(bundle["files"])) + " files committed, " + str(len(bundle.get("excluded") or {}))
         + " left out)")
     return PullRequestPublisher().create(LocalRunner(), github_url, reports=bundle.get("reports") or {}, extra_files=bundle["files"],
@@ -41,36 +61,22 @@ def publish(github_url, bundle_path):
 
 
 def main(argv=None):
-    from seo_agents.sandbox.github_url_validation import is_valid_github_url
-    argv = list(sys.argv[1:] if argv is None else argv)
-    phase = argv.pop(0) if argv and argv[0] in {"analyze", "publish"} else "all"
-    if not argv:
-        raise SystemExit("usage: container_entrypoint.py [analyze|publish] <github_url> [site_url|bundle]")
-    github_url = argv[0]
-    if not is_valid_github_url(github_url):
-        raise SystemExit("Refusing malformed GitHub URL: " + repr(github_url))
-    begun = start("in-container " + phase)
-    if phase == "publish":
-        if len(argv) < 2:
-            raise SystemExit("publish needs the bundle path printed by analyze")
-        print("SEO_PR_URL=" + publish(github_url, argv[1]), flush=True)
+    request = ContainerRequest.from_argv(sys.argv[1:] if argv is None else argv)
+    verifier = InputVerifier()
+    with exit_on_error(InvalidInputError):
+        verifier.verify_container_request(request)
+    begun = start("in-container " + request.phase)
+    if request.phase == "publish":
+        with exit_on_error(InvalidInputError):
+            verifier.verify_bundle_argument(request)
+        print("SEO_PR_URL=" + publish(request.github_url, request.argument), flush=True)
     else:
-        site_url = (argv[1] if len(argv) > 1 else None) or os.environ.get("SEO_SITE_URL") or None
-        bundle = analyze(github_url, site_url)
+        site_url = request.argument or os.environ.get("SEO_SITE_URL") or None
+        bundle = analyze(request.github_url, site_url)
         print("SEO_BUNDLE=" + bundle, flush=True)
-        if phase == "all":
-            print("SEO_PR_URL=" + publish(github_url, bundle), flush=True)
-    done("in-container " + phase, begun)
-
-
-class ContainerEntrypoint:
-    """Container side: `analyze` (the orchestrator pipeline, writes a bundle) and `publish` (PR from the bundle)."""
-
-    def analyze(self, github_url, site_url=None):
-        return analyze(github_url, site_url)
-
-    def publish(self, github_url, bundle_path):
-        return publish(github_url, bundle_path)
+        if request.phase == "all":
+            print("SEO_PR_URL=" + publish(request.github_url, bundle), flush=True)
+    done("in-container " + request.phase, begun)
 
 
 if __name__ == "__main__":

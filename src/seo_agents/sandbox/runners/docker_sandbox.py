@@ -7,14 +7,18 @@
   process list, so environment values travel through a 0600 `--env-file` deleted right after.
 """
 
+from functools import partial
 import os
 import subprocess
 import sys
 import tempfile
 import uuid
 
+from seo_agents.errors.error_handler import close_quietly, require_success
+from seo_agents.errors.exceptions import CommandFailedError
 from seo_agents.runtime.step_logger import done, log, start
 from seo_agents.sandbox.runners.local_runner import CommandResult
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
 
 IMAGE = "python:3.14-slim"
 CONTAINER = "seo-agents-sandbox"  # only used with SEO_SANDBOX_REUSE=1
@@ -27,15 +31,11 @@ DockerResult = CommandResult
 
 def write_env_file(env):
     """0600 temp file with KEY=VALUE lines; caller deletes it. Newlines in values are refused."""
+    EnvironmentVerifier().verify_env_file_entries(env)
     handle, path = tempfile.mkstemp(prefix="seo-agents-env-", suffix=".env")
     try:
         os.fchmod(handle, 0o600)
-        lines = []
-        for key, value in env.items():
-            value = "" if value is None else str(value)
-            if "\n" in value or "\r" in value or "=" in key or not key:
-                raise ValueError("environment entry cannot be passed through --env-file: " + repr(key))
-            lines.append(key + "=" + value)
+        lines = [key + "=" + ("" if value is None else str(value)) for key, value in env.items()]
         os.write(handle, ("\n".join(lines) + "\n").encode())
     except BaseException:
         os.close(handle)
@@ -84,10 +84,7 @@ class DockerSandbox:
             return CommandResult(proc.stdout, proc.stderr, proc.returncode)
         finally:
             if env_file:
-                try:
-                    os.unlink(env_file)
-                except OSError:
-                    pass
+                close_quietly(partial(os.unlink, env_file), ignore=OSError)
 
     def write(self, path, content):
         if isinstance(content, str):
@@ -148,25 +145,25 @@ def create_sandbox():
         if reuse:
             run_docker(["docker", "rm", "-f", name])
         proc = run_docker(run_command(name, reuse=reuse))
-        if proc.returncode != 0:
-            raise RuntimeError(
-                "Could not start the container. Is Docker Desktop running?\n"
-                + proc.stdout
-                + proc.stderr
-            )
+        require_success(CommandResult(proc.stdout, proc.stderr, proc.returncode),
+                        "Could not start the container. Is Docker Desktop running?\n", include_output=True)
     sandbox = DockerSandbox(name, ephemeral=not reuse)
-    tools_ready = sandbox.run("command -v git >/dev/null && command -v gh >/dev/null")
-    if not tools_ready.success:
-        install_begun = start("installing git/gh in container")
-        result = sandbox.run("apt-get update -qq && apt-get install -y -qq git gh curl ca-certificates")
-        if not result.success:
-            sandbox.close()
-            raise RuntimeError(
-                "Tool install failed (exit " + str(result.exit_code) + ").\n"
-                + result.stdout + result.stderr
-                + '\nRe-run by hand to see the full error:\n'
-                + 'docker exec ' + name + ' bash -c "apt-get update && apt-get install -y git gh curl ca-certificates"'
-            )
-        done("installing git/gh in container", install_begun)
+    try:
+        ensure_git_tools(sandbox, name)
+    except CommandFailedError:
+        sandbox.close()  # do not leave a half-provisioned container behind
+        raise
     done("sandbox boot", begun)
     return sandbox
+
+
+def ensure_git_tools(sandbox, name):
+    """git and gh inside the container (installed with apt when missing)."""
+    if sandbox.run("command -v git >/dev/null && command -v gh >/dev/null").success:
+        return
+    install_begun = start("installing git/gh in container")
+    result = sandbox.run("apt-get update -qq && apt-get install -y -qq git gh curl ca-certificates")
+    require_success(result, "Tool install failed (exit " + str(result.exit_code) + ").\n", include_output=True,
+                    hint='\nRe-run by hand to see the full error:\n'
+                         + 'docker exec ' + name + ' bash -c "apt-get update && apt-get install -y git gh curl ca-certificates"')
+    done("installing git/gh in container", install_begun)

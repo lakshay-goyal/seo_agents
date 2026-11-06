@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, quote_plus
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.runtime.step_logger import log
 
 USER_AGENT = 'seo-agents-content-research/0.1 (+competitor content analysis)'
@@ -111,7 +112,7 @@ class CompetitorFetcher:
                 return {'url': url, 'error': 'disallowed by robots.txt'}
             status, final_url, headers, text = self.get(url)
         except Exception as error:  # noqa: BLE001 - one competitor must not stop the run
-            return {'url': url, 'error': f'{type(error).__name__}: {str(error)[:160]}'}
+            return {'url': url, 'error': describe_error(error, 160)}
         lowered = {k.lower(): v for k, v in (headers or {}).items()}
         if status >= 400:
             return {'url': url, 'error': f'HTTP {status}'}
@@ -191,7 +192,7 @@ class SerpSource:
         try:
             found = self.web_search.search(keyword, limit=limit + 6)
         except Exception as error:  # noqa: BLE001
-            return {'results': [], 'people_also_ask': [], 'error': f'web search: {type(error).__name__}: {str(error)[:160]}'}
+            return {'results': [], 'people_also_ask': [], 'error': f'web search: {describe_error(error, 160)}'}
         own = (urlparse(own_domain).netloc or own_domain or '').lower().removeprefix('www.') if own_domain else None
         results = [{**r, 'aggregator': any(a in r['domain'] for a in AGGREGATORS)} for r in found
                    if not (own and r['domain'] == own)]
@@ -221,7 +222,7 @@ class SerpSource:
         try:
             snapshot = toolkit.serp(keyword, market or Market())
         except Exception as error:  # noqa: BLE001
-            return {'results': [], 'people_also_ask': [], 'error': f'{type(error).__name__}: {str(error)[:160]}'}
+            return {'results': [], 'people_also_ask': [], 'error': describe_error(error, 160)}
         if snapshot is None:
             return {'results': [], 'people_also_ask': [], 'error': 'SERP returned nothing'}
         own = mc.domain_of(own_domain) if own_domain else None

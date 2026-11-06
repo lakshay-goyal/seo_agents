@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 
 from seo_agents.infrastructure.seo_providers.http_cache import HttpTransport, ProviderError, refresh_access_token
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
 
 BASE_URL = 'https://googleads.googleapis.com'
 DEFAULT_VERSION = 'v26'
@@ -98,8 +99,7 @@ class GoogleAdsClient:
         return token
 
     def _post(self, method: str, body: dict) -> dict:
-        if not self.available:
-            raise ProviderError('google_ads: credentials not configured')
+        EnvironmentVerifier().require_credentials(self.available, 'google_ads', ProviderError)
         headers = {'Authorization': 'Bearer ' + self._token(), 'developer-token': self.developer_token}
         if self.login_customer_id:
             headers['login-customer-id'] = self.login_customer_id

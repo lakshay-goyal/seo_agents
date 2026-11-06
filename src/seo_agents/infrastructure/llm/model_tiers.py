@@ -6,13 +6,13 @@ import os
 
 from seo_agents.config.models import (DEFAULT_MODEL, REASONING_EFFORTS, TIER_MODEL_ENV, TIERS,
                                    WEAK_REASONING_EFFORTS)
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
 
 
 def model_for_tier(tier='default', *, allow_large=False):
     """Model name for a tier: its OPENROUTER_<TIER>_MODEL override, else the default in config/models.py."""
     base = os.getenv('OPENROUTER_MODEL', DEFAULT_MODEL)
-    if tier == 'large' and not (allow_large or os.getenv('SEO_ALLOW_LARGE') == '1'):
-        raise ValueError('Tier large models are offline-only; not used in the runtime path (set SEO_ALLOW_LARGE=1 offline)')
+    EnvironmentVerifier().verify_model_tier(tier, allow_large)
     if tier in TIER_MODEL_ENV:
         env_var, default = TIER_MODEL_ENV[tier]
         return os.getenv(env_var, default or base)
@@ -59,8 +59,7 @@ def reasoning_effort_for(tier, model, *, explicit=None, escalation=False):
             effort = 'none'
         else:
             effort = 'default'
-    if effort not in REASONING_EFFORTS:
-        raise ValueError('Invalid OPENROUTER_REASONING_EFFORT')
+    EnvironmentVerifier().verify_reasoning_effort(effort, REASONING_EFFORTS)
     if escalation and (effort in WEAK_REASONING_EFFORTS or effort == 'default'):
         effort = 'low'  # an escalation must actually reason
     return effort

@@ -14,6 +14,8 @@ import shlex
 import tomllib
 from pathlib import Path
 
+from seo_agents.errors.error_handler import require_success
+from seo_agents.errors.exceptions import CommandFailedError
 from seo_agents.runtime.step_logger import done, log, start
 
 CONTAINER_SRC = "/opt/seo_agents/src"
@@ -55,8 +57,7 @@ def ensure_container_runtime(sandbox):
     result = sandbox.run(shlex.join([
         "python3", "-m", "pip", "install", "--quiet", "--break-system-packages", *PIP_DEPS,
     ]))
-    if not result.success:
-        raise RuntimeError("pip install failed:\n" + result.stdout + result.stderr)
+    require_success(result, "pip install failed:\n", include_output=True)
     # Unprivileged identity for install/build/preview of untrusted repository code.
     sandbox.run("id -u " + BUILD_USER + " >/dev/null 2>&1 || useradd -m -s /bin/bash " + BUILD_USER)
     sandbox.run("mkdir -p /opt/seo_agents && touch " + RUNTIME_MARKER)
@@ -123,6 +124,19 @@ def marker(output, name):
     return match.group(1) if match else None
 
 
+def run_phase(sandbox, command, env, failed, missing, name):
+    """Stream one container phase; returns the `<name>=<value>` marker it printed.
+
+    CommandFailedError('<failed> failed (exit N); ...') when the phase exits non-zero,
+    CommandFailedError('<missing> but no <name> found; ...') when it succeeds without printing the marker."""
+    result = sandbox.run(shlex.join(command), env=env, stream=True)
+    require_success(result, failed + " failed (exit " + str(result.exit_code) + "); see the streamed output above.")
+    value = marker(result.stdout, name)
+    if not value:
+        raise CommandFailedError(missing + " but no " + name + " found; see the streamed output above.", result)
+    return value
+
+
 def run_pipeline_in_sandbox(sandbox, github_url, env=None, site_url=None):
     begun = start("full pipeline in sandbox")
     env = dict(env or {})
@@ -134,21 +148,10 @@ def run_pipeline_in_sandbox(sandbox, github_url, env=None, site_url=None):
     analyze_env, publish_env = phase_envs(env)
     log("running analysis inside the sandbox for " + github_url + " (no GitHub token in this phase)")
     command = ["python3", "-u", driver, "analyze", github_url] + ([site_url] if site_url else [])
-    result = sandbox.run(shlex.join(command), env=analyze_env, stream=True)
-    if not result.success:
-        raise RuntimeError("Container analysis failed (exit " + str(result.exit_code) +
-                           "); see the streamed output above.")
-    bundle = marker(result.stdout, "SEO_BUNDLE")
-    if not bundle:
-        raise RuntimeError("Analysis finished but no SEO_BUNDLE found; see the streamed output above.")
+    bundle = run_phase(sandbox, command, analyze_env, "Container analysis", "Analysis finished", "SEO_BUNDLE")
     log("publishing the PR (token-only phase)")
-    result = sandbox.run(shlex.join(["python3", "-u", driver, "publish", github_url, bundle]), env=publish_env, stream=True)
-    if not result.success:
-        raise RuntimeError("Container publish failed (exit " + str(result.exit_code) +
-                           "); see the streamed output above.")
-    pr_url = marker(result.stdout, "SEO_PR_URL")
-    if not pr_url:
-        raise RuntimeError("Pipeline finished but no SEO_PR_URL found; see the streamed output above.")
+    command = ["python3", "-u", driver, "publish", github_url, bundle]
+    pr_url = run_phase(sandbox, command, publish_env, "Container publish", "Pipeline finished", "SEO_PR_URL")
     done("full pipeline in sandbox", begun)
     return pr_url
 

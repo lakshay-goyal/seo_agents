@@ -31,7 +31,41 @@ src/seo_agents/
   config/            hand-tuned settings: models.py, tool_mapping.py, prompts/, signal_profiles/, env_settings.py,
                      framework_head_recipes.py (framework head-recipe table shared by repo_analysis and site_reports)
   runtime/           step_logger.py (run log), state_reducers.py (LangGraph reducers)
+  verification/      precondition checks pulled out of the code that does the work: github_verifier.py (repository
+                     URL, commit SHA, branch, login, push branch), environment_verifier.py (required variables,
+                     provider credentials, positive-int settings, --env-file entries), input_verifier.py (container
+                     entrypoint arguments, bundle, seo_reports folder, repository-relative paths)
+  errors/            exceptions.py (ConfigurationError, InvalidInputError, PreconditionError, CommandFailedError),
+                     error_codes.py (CLI exit codes), error_handler.py (describe_error, log_failure, attempt,
+                     require_success, exit_on_error, reject_input)
 ```
+
+### Verification, errors and implementation
+
+Functions that do the work call a verifier first and then only execute; they do not format errors themselves.
+Full module-by-module audit (what moved, what stays and why): [soc-verification-errors.md](../refactoring/soc-verification-errors.md).
+
+    def main(argv=None):                                   # main.py
+        args = parse_args(argv)
+        github_url = repository_url(args)
+        if not GitHubVerifier().is_valid(github_url):
+            return reject_input("not a valid GitHub URL: " + github_url)     # exit code 2
+        EnvironmentVerifier().github_token()                                 # ConfigurationError
+        pr_url = run_in_sandbox(github_url, args)                            # sandbox always closed
+
+- A verifier returns quietly (or returns the verified value) or raises an `errors/` exception. Each exception
+  subclasses the built-in one raised before (`ValueError` or `RuntimeError`), so messages and handlers are unchanged.
+- CLI boundaries turn errors into exit codes: `exit_on_error(...)` gives `SystemExit(message)` (exit 1),
+  `reject_input(...)` logs and returns `EXIT_INVALID_INPUT` (2).
+- Optional work records failures and continues: `attempt(...)` (provider calls), `log_failure(...)` (orchestrator
+  steps 4-5). Messages always have the shape `'<label>: <ExceptionType>: <message>'` (`describe_error`).
+- Verifier methods take an `error=` type where the caller's established type must not change (for example the
+  legacy extractor keeps `ValueError` / `RuntimeError`, because recorded errors show the type name).
+- Still inline on purpose: provider protocol errors (`http_cache` HTTP/JSON failures, the `dataforseo` spend cap, the
+  `questions` disabled toggle) and plain int parses with no check (`SEO_PR_COMMIT_BUDGET`, skill writer attempts).
+- Domain rules stay in their feature: report contracts (`repo_analysis`), LLM answer validators (`onpage/validation`,
+  gap workers), keyword gates (`keyword_research/judge`). Adapter-specific errors (`ProviderError`, `JevError`,
+  `ModelCallError`) stay next to their adapter.
 
 ## Layers
 
@@ -62,6 +96,9 @@ flowchart TD
     kw --> runtime
     onpage --> runtime
 ```
+
+`verification` and `errors` sit below everything else (like `config` and `runtime`): every package may import
+them, they import only `runtime` (and `verification` imports `errors`). Left out of the diagram to keep it readable.
 
 Data flows between the features only through files in `seo_reports/`: `repo_analysis` writes them,
 `site_reports` reads them for `keyword_research` and `onpage`, and `onpage` also reads

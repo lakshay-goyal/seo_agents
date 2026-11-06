@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 import re
 
+from seo_agents.verification.input_verifier import InputVerifier
+
 SKIP_KEYS = {'el', 'file', 'line', 'col', 'via', 'method', 'confidence', 'edit', 'anchor_edit', 'alt_edit', 'kind',
              'inputs_sha256', 'snapshot_sha256', 'pointer', 'template', 'composition', 'discovered_by', 'add_target',
              'section', 'path', 'id', 'selector', 'sha256', 'content_sha256'}
@@ -34,8 +36,7 @@ class Reports:
 def load_reports(root) -> Reports:
     root = Path(root)
     model_dir = root / 'site_model' if (root / 'site_model' / 'index.json').exists() else root
-    if not (model_dir / 'index.json').exists():
-        raise FileNotFoundError('No site model index.json under ' + str(root))
+    InputVerifier().verify_site_model_dir(model_dir, root)
     index = json.loads((model_dir / 'index.json').read_text())
     site = json.loads((model_dir / 'site.json').read_text()) if (model_dir / 'site.json').exists() else {}
     pages = {}

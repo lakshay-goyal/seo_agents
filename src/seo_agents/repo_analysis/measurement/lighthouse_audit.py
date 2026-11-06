@@ -18,6 +18,8 @@ import tempfile
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
+from seo_agents.errors.error_handler import describe_error
+
 AUDITS = {
     'lcp_ms': 'largest-contentful-paint', 'fcp_ms': 'first-contentful-paint', 'cls': 'cumulative-layout-shift',
     'tbt_ms': 'total-blocking-time', 'si_ms': 'speed-index', 'tti_ms': 'interactive', 'ttfb_ms': 'server-response-time',
@@ -92,7 +94,7 @@ def run_cli(url, form_factor, runs, timeout):
                 with open(output.name, encoding='utf-8') as stream:
                     results.append(parse_report(json.load(stream)))
             except (subprocess.SubprocessError, OSError, ValueError) as error:
-                errors.append(type(error).__name__ + ': ' + str(error)[:200])
+                errors.append(describe_error(error, 200))
     if not results:
         return {'status': 'failed', 'error': errors[-1] if errors else 'no runs', 'runs': 0, 'failed_runs': len(errors),
                 'metrics': {}}

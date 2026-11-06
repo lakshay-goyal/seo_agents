@@ -17,6 +17,7 @@ from ..contracts import (BusinessProfile, JudgeVerdict, KeywordCandidate, Keywor
 from . import jev_questions as jq
 from .decision import decide, fill_quota, gate_verdict
 from .gates import run_gates
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.infrastructure.typesafe.jev_client import JevBackend, JevClient, JevError
 
 logger = logging.getLogger(__name__)
@@ -94,7 +95,7 @@ class JevKeywordJudge:
             except JevError as exc:
                 error, answers, model, ref = str(exc), {}, None, exc.payload_ref
             except Exception as exc:  # a broken client is still an error, never a "no"
-                error, answers, model, ref = f'{type(exc).__name__}: {exc}', {}, None, None
+                error, answers, model, ref = describe_error(exc), {}, None, None
             out = []
             for key, (index, candidate, ev, hits) in zip(keys, chunk):
                 prefix = f'{key}__'

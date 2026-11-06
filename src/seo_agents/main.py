@@ -1,16 +1,22 @@
 """`seo-agents <github_url>`: clone the repository in a Docker sandbox, run the repo analysis and open a reports PR.
 
-    main() -> GitHubUrlValidator -> create_sandbox() (DockerSandbox) -> SandboxPipeline.run()
-              -> inside the container: ContainerEntrypoint.analyze (orchestrator.run_pipeline) then .publish (reports PR)
+    main() -> GitHubVerifier + EnvironmentVerifier -> create_sandbox() (DockerSandbox) -> SandboxPipeline.run()
+              -> inside the container: container_entrypoint.analyze (orchestrator.run_pipeline) then .publish (reports PR)
+
+Exit codes (errors/error_codes.py): 0 = PR opened, 2 = invalid GitHub URL. A missing GITHUB_TOKEN raises
+ConfigurationError; a sandbox failure raises CommandFailedError (both RuntimeError).
 """
 
 import argparse
 import os
 
-from seo_agents.sandbox.github_url_validation import GitHubUrlValidator
+from seo_agents.errors.error_codes import EXIT_OK
+from seo_agents.errors.error_handler import reject_input
 from seo_agents.sandbox.host_pipeline import SandboxPipeline
 from seo_agents.sandbox.runners.docker_sandbox import create_sandbox
 from seo_agents.runtime.step_logger import done, log, start
+from seo_agents.verification.environment_verifier import EnvironmentVerifier
+from seo_agents.verification.github_verifier import GitHubVerifier
 
 DEFAULT_REPO = "https://github.com/lakshay-goyal/my-portfolio"
 FORWARDED_ENV = (
@@ -60,35 +66,46 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def main(argv=None):
-    args = parse_args(argv)
-    begun = start("seo-agents run")
-    github_url = args.github_url
-    if not github_url:
-        github_url = DEFAULT_REPO
-        log("notice: no repository given; using default " + DEFAULT_REPO)
+def repository_url(args):
+    """The repository to analyse: the CLI argument, else DEFAULT_REPO (with a notice)."""
+    if args.github_url:
+        return args.github_url
+    log("notice: no repository given; using default " + DEFAULT_REPO)
+    return DEFAULT_REPO
 
-    if not GitHubUrlValidator().is_valid(github_url):
-        log("error: not a valid GitHub URL: " + github_url)
-        return 2
 
-    if not os.environ.get("GITHUB_TOKEN"):
-        raise RuntimeError("Set GITHUB_TOKEN in .env first (classic PAT with the `repo` scope).")
+def stage_overrides(args):
+    """CLI flags forwarded to the container as environment variables (None = not set)."""
+    return {"SEO_SITE_URL": args.site_url,
+            "SEO_RENDER": "1" if args.render else None,
+            "SEO_BUILD": "1" if args.build else None,
+            "SEO_RUN_LLM_AGENTS": "1" if args.llm_agents else "0" if args.no_llm_agents else None}
 
-    overrides = {"SEO_SITE_URL": args.site_url,
-                 "SEO_RENDER": "1" if args.render else None,
-                 "SEO_BUILD": "1" if args.build else None,
-                 "SEO_RUN_LLM_AGENTS": "1" if args.llm_agents else "0" if args.no_llm_agents else None}
+
+def run_in_sandbox(github_url, args):
+    """Boot a fresh sandbox, run analyze + publish inside it, always remove it; returns the PR URL."""
+    overrides = stage_overrides(args)
     sandbox = create_sandbox()
     try:
-        pr_url = SandboxPipeline().run(sandbox, github_url, env=forward_env(overrides), site_url=args.site_url)
+        return SandboxPipeline().run(sandbox, github_url, env=forward_env(overrides), site_url=args.site_url)
     finally:
         close = getattr(sandbox, "close", None)
         if close:
             close()
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    begun = start("seo-agents run")
+    github_url = repository_url(args)
+    if not GitHubVerifier().is_valid(github_url):
+        return reject_input("not a valid GitHub URL: " + github_url)
+    EnvironmentVerifier().github_token()
+
+    pr_url = run_in_sandbox(github_url, args)
     log("result: " + pr_url)
     done("seo-agents run", begun)
-    return 0
+    return EXIT_OK
 
 
 if __name__ == "__main__":

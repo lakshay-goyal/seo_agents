@@ -38,6 +38,7 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from seo_agents.errors.error_handler import describe_error
 from seo_agents.repo_analysis.agents.codebase.code_exploration_agent import CodeExplorationAgent
 from seo_agents.repo_analysis.agents.codebase.keyword_extraction_agent import KeywordExtractionAgent
 from seo_agents.repo_analysis.agents.codebase.page_inventory_agent import PageInventoryAgent
@@ -223,10 +224,10 @@ class RepoAnalysisWorkflow:
             context['llm_agent_reports'] = {'categories': sorted(artifacts), 'status': 'completed',
                                             'note': 'Deprecated legacy reports, published separately under seo_reports/onpage/.'}
         except Exception as error:  # noqa: BLE001 - legacy extractors must never block the site model / repo context
-            log('legacy LLM agents failed (site model and repo_context.json are kept): ' + type(error).__name__ + ': ' + str(error)[:300])
+            log('legacy LLM agents failed (site model and repo_context.json are kept): ' + describe_error(error, 300))
             failed = getattr(error, 'checkpoint', None) or {}
             legacy = {}
-            context['llm_agent_reports'] = {'status': 'failed', 'error': type(error).__name__ + ': ' + str(error)[:500],
+            context['llm_agent_reports'] = {'status': 'failed', 'error': describe_error(error, 500),
                                             'completed_categories': sorted((failed.get('artifacts') or {}))}
         return {'legacy_state': legacy, 'repo_context': context}
 
