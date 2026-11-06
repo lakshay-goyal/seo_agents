@@ -2,7 +2,7 @@
 (keyword_research.csv, keyword_map.json, pages/, summary). The on-page stage reads keyword_map.json.
 
 Entry point: `keyword_research.KeywordResearchWorkflow` / `run_keyword_research()`. Contracts: contracts.py.
-Imports are lazy so the sub-packages (providers/, generation/, judge/) can import `contracts` without pulling in LangGraph.
+Imports are lazy so the sub-packages (evidence/, generation/, judge/) can import `contracts` without pulling in LangGraph.
 """
 
 __all__ = ['KeywordResearchWorkflow', 'build_graph', 'run_keyword_research']

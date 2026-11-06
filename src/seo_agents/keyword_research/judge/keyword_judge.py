@@ -17,7 +17,7 @@ from ..contracts import (BusinessProfile, Decision, JudgeVerdict, KeywordCandida
 from . import jev_questions as jq
 from .decision import decide, fill_quota, gate_verdict
 from .gates import run_gates
-from .jev_client import JevBackend, JevClient, JevError
+from seo_agents.infrastructure.typesafe.jev_client import JevBackend, JevClient, JevError
 
 logger = logging.getLogger(__name__)
 

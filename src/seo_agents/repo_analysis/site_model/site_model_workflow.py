@@ -32,8 +32,8 @@ from urllib.parse import urljoin, urlsplit
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
-from seo_agents.utils.state_reducers import merge_dicts, merge_min_depth
-from seo_agents.utils.step_logger import log, progress
+from seo_agents.runtime.state_reducers import merge_dicts, merge_min_depth
+from seo_agents.runtime.step_logger import log, progress
 
 
 def ok_paths(measured):
@@ -535,7 +535,7 @@ class SiteModelWorkflow:
     """The site-model LangGraph: `SiteModelWorkflow(config).run(snapshot)` -> {'index', 'site', 'pages'}.
 
     Stages (one class each, in STAGES): AcquireStage, BuildServeStage, UrlManifestStage, MeasurePageStage,
-    CrawlDiscoveryStage, AttributionStage, GapWorkerStage, AssembleStage. Tools per stage: lib/tool_mapping.py.
+    CrawlDiscoveryStage, AttributionStage, GapWorkerStage, AssembleStage. Tools per stage: config/tool_mapping.py.
     """
 
     stages = STAGES

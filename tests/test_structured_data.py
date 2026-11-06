@@ -5,7 +5,7 @@ import json
 import unittest
 
 from seo_agents.onpage.changes import page_preview_renderer as render
-from seo_agents.onpage.checks.structured_data_check import check_structured_data
+from seo_agents.onpage.checks.technical.structured_data_check import check_structured_data
 from seo_agents.onpage.structured_data import schema_facts as facts
 from seo_agents.onpage.structured_data import schema_rules as rules
 

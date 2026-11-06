@@ -11,13 +11,13 @@ import tempfile
 import unittest
 
 from seo_agents.onpage.changes import change_operations as ops
-from seo_agents.onpage.checks.fact_check_freshness_check import check_fact_check
-from seo_agents.onpage.checks.page_plan_check import check_questions
+from seo_agents.onpage.checks.on_page.fact_check_freshness_check import check_fact_check
+from seo_agents.onpage.checks.on_page.page_plan_check import check_questions
 from seo_agents.onpage.onpage_analysis import run_onpage
-from seo_agents.onpage.content.content_studio import ArticleStudio
+from seo_agents.onpage.content_studio.content_studio import ArticleStudio
 from test_onpage import OFFLINE_RESEARCH
-from seo_agents.onpage.page_context.page_context_builder import PageContextBuilder
-from seo_agents.onpage.reports.exploration_reports import ExplorationReportsLoader
+from seo_agents.site_reports.page_context_builder import PageContextBuilder
+from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.writer.content_writer import ContentWriter, load_skill
 

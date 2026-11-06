@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from seo_agents.lib.tool_mapping import tools_for
+from seo_agents.config.tool_mapping import tools_for
 
 
 class RepoAnalysisAgent:
@@ -10,9 +10,9 @@ class RepoAnalysisAgent:
 
     name            key of this agent's result in `explore_codebase()` and in repo_context.json
     description     one line: what the agent finds
-    signal_profile  regex profile it applies (lib/signal_profiles/profiles/<signal_profile>.json), if any
+    signal_profile  regex profile it applies (config/signal_profiles/profiles/<signal_profile>.json), if any
     requires        earlier agents whose results `run()` reads (the workflow runs agents in order)
-    tools           the tools this agent uses, from lib/tool_mapping.py
+    tools           the tools this agent uses, from config/tool_mapping.py
     """
 
     name = ''

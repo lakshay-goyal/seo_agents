@@ -1,12 +1,12 @@
-"""Gap-worker skill prompts: task -> SKILL.md (lib/prompts/gap_workers), numeric limits filled in, and only the\nexamples for the repository's template family (progressive disclosure)."""
+"""Gap-worker skill prompts: task -> SKILL.md (config/prompts/gap_workers), numeric limits filled in, and only the\nexamples for the repository's template family (progressive disclosure)."""
 
 from __future__ import annotations
 
 import re
 
-from seo_agents.lib.models import skill_model_meta
-from seo_agents.lib.prompts import GAP_WORKER_PROMPTS_DIR
-from seo_agents.utils.prompt_files import split_frontmatter
+from seo_agents.config.models import skill_model_meta
+from seo_agents.config.prompts import GAP_WORKER_PROMPTS_DIR
+from seo_agents.config.prompts.prompt_files import split_frontmatter
 
 SKILLS_DIR = GAP_WORKER_PROMPTS_DIR
 TASK_SKILL = {'attribute_value': 'attribute-value', 'explain_computed': 'explain-computed', 'topic_intent': 'topic-intent',
@@ -33,7 +33,7 @@ def load_skill(name, family=None):
     for key, value in LIMITS.items():
         text = text.replace('{{' + key + '}}', str(value))
     meta, body = split_frontmatter(text)
-    meta = {**meta, **skill_model_meta('gap_worker.' + name)}  # tier / ladder / votes live in lib/models.py
+    meta = {**meta, **skill_model_meta('gap_worker.' + name)}  # tier / ladder / votes live in config/models.py
     body = body.strip() if text.startswith('---') else text
     match = re.search(r'(## Examples\n)(.*?)(?=\n## |\Z)', body, re.S)
     if match:

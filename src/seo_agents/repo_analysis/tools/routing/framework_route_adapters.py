@@ -1445,7 +1445,7 @@ class Adapter:
         return metadata_declarations(snapshot['files'], file)
 
     def head_recipe(self, fingerprint=None):
-        from seo_agents.repo_analysis.tools.routing.head_recipes import head_recipe
+        from seo_agents.config.framework_head_recipes import head_recipe
         return head_recipe({**(fingerprint or {}), 'primary': self.name})
 
     def build_plan(self, fingerprint=None):

@@ -7,27 +7,27 @@ checks must sit before QaConsolidationCheck, which consolidates every earlier ch
 
 from __future__ import annotations
 
-from seo_agents.onpage.checks.accessibility_check import LinkAccessibilityCheck
-from seo_agents.onpage.checks.content_quality_check import ContentQualityCheck
-from seo_agents.onpage.checks.crawlability_check import CrawlabilityCheck
-from seo_agents.onpage.checks.eeat_advice_check import EeatAdviceCheck
-from seo_agents.onpage.checks.fact_check_freshness_check import FactCheckFreshnessCheck
-from seo_agents.onpage.checks.head_hygiene_check import HeadHygieneCheck
-from seo_agents.onpage.checks.heading_structure_check import HeadingStructureCheck
-from seo_agents.onpage.checks.hreflang_i18n_check import HreflangI18nCheck
-from seo_agents.onpage.checks.indexability_check import IndexabilityCheck
-from seo_agents.onpage.checks.keyword_plan_check import KeywordPlanCheck
-from seo_agents.onpage.checks.link_hygiene_check import LinkHygieneCheck
-from seo_agents.onpage.checks.media_links_check import MediaLinksCheck
-from seo_agents.onpage.checks.media_technical_check import MediaTechnicalCheck
-from seo_agents.onpage.checks.page_plan_check import PagePlanCheck
-from seo_agents.onpage.checks.performance_check import PerformanceCheck
+from seo_agents.onpage.checks.on_page.accessibility_check import LinkAccessibilityCheck
+from seo_agents.onpage.checks.on_page.content_quality_check import ContentQualityCheck
+from seo_agents.onpage.checks.technical.crawlability_check import CrawlabilityCheck
+from seo_agents.onpage.checks.on_page.eeat_advice_check import EeatAdviceCheck
+from seo_agents.onpage.checks.on_page.fact_check_freshness_check import FactCheckFreshnessCheck
+from seo_agents.onpage.checks.on_page.head_hygiene_check import HeadHygieneCheck
+from seo_agents.onpage.checks.on_page.heading_structure_check import HeadingStructureCheck
+from seo_agents.onpage.checks.technical.hreflang_i18n_check import HreflangI18nCheck
+from seo_agents.onpage.checks.technical.indexability_check import IndexabilityCheck
+from seo_agents.onpage.checks.on_page.keyword_plan_check import KeywordPlanCheck
+from seo_agents.onpage.checks.technical.link_hygiene_check import LinkHygieneCheck
+from seo_agents.onpage.checks.on_page.media_links_check import MediaLinksCheck
+from seo_agents.onpage.checks.technical.media_technical_check import MediaTechnicalCheck
+from seo_agents.onpage.checks.on_page.page_plan_check import PagePlanCheck
+from seo_agents.onpage.checks.technical.performance_check import PerformanceCheck
 from seo_agents.onpage.checks.qa_consolidation_check import QaConsolidationCheck
-from seo_agents.onpage.checks.search_intent_check import SearchIntentCheck
-from seo_agents.onpage.checks.security_check import SecurityCheck
-from seo_agents.onpage.checks.social_meta_check import SocialMetaCheck
-from seo_agents.onpage.checks.structured_data_check import StructuredDataCheck
-from seo_agents.onpage.checks.technical_check import TechnicalOnpageCheck
+from seo_agents.onpage.checks.on_page.search_intent_check import SearchIntentCheck
+from seo_agents.onpage.checks.technical.security_check import SecurityCheck
+from seo_agents.onpage.checks.on_page.social_meta_check import SocialMetaCheck
+from seo_agents.onpage.checks.technical.structured_data_check import StructuredDataCheck
+from seo_agents.onpage.checks.technical.technical_check import TechnicalOnpageCheck
 
 CHECKS = (
     SearchIntentCheck(),          # 1  model (small)

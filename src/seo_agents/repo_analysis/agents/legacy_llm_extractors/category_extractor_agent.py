@@ -31,15 +31,15 @@ from seo_agents.repo_analysis.agents.legacy_llm_extractors.observation_verificat
                                                                           validate_observations, verify_and_extract)
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.report_contracts import PAGE_FIELDS
 from seo_agents.repo_analysis.tools.repository.repository_constants import REPORT_FILES
-from seo_agents.llm.chat_model_factory import get_chat_model
-from seo_agents.lib.models import agent_model
-from seo_agents.lib.prompts import LEGACY_EXTRACTOR_PROMPTS_DIR
-from seo_agents.lib.tool_mapping import LEGACY_EXTRACTOR_TOOLS
-from seo_agents.lib.prompts.system_prompts import (legacy_extractor_common_contract, legacy_extractor_missing_plan_error,
+from seo_agents.infrastructure.llm.chat_model_factory import get_chat_model
+from seo_agents.config.models import agent_model
+from seo_agents.config.prompts import LEGACY_EXTRACTOR_PROMPTS_DIR
+from seo_agents.config.tool_mapping import LEGACY_EXTRACTOR_TOOLS
+from seo_agents.config.prompts.system_prompts import (legacy_extractor_common_contract, legacy_extractor_missing_plan_error,
                                                    legacy_extractor_no_plan_nudge, legacy_extractor_repair_brief,
                                                    legacy_extractor_system_prompt, legacy_extractor_task)
-from seo_agents.utils.env_settings import bounded_int
-from seo_agents.utils.step_logger import log, progress
+from seo_agents.config.env_settings import bounded_int
+from seo_agents.runtime.step_logger import log, progress
 
 SKILLS = LEGACY_EXTRACTOR_PROMPTS_DIR
 DRAFT = 'extractor.py'
@@ -297,9 +297,9 @@ class CategoryExtractorAgent:
     """Agent (LLM, legacy): writes and verifies a repository-specific extractor script for one SEO category.
 
     category        one of urls, page_structure, internal_links, media, content, metadata, eeat
-    model_settings  lib/models.py AGENT_MODELS['legacy_extractor']
-    tools           lib/tool_mapping.py LEGACY_EXTRACTOR_TOOLS (LangChain tools, in prompt order)
-    prompt          lib/prompts/legacy_extractors/<category>/SKILL.md + contract-common.md
+    model_settings  config/models.py AGENT_MODELS['legacy_extractor']
+    tools           config/tool_mapping.py LEGACY_EXTRACTOR_TOOLS (LangChain tools, in prompt order)
+    prompt          config/prompts/legacy_extractors/<category>/SKILL.md + contract-common.md
     """
 
     def __init__(self, category):

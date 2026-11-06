@@ -1,12 +1,12 @@
-"""lib/tool_mapping.py and lib/models.py must describe the code exactly (no stale or missing entries)."""
+"""config/tool_mapping.py and config/models.py must describe the code exactly (no stale or missing entries)."""
 
 import inspect
 import unittest
 
-from seo_agents.lib.models import AGENT_MODELS
+from seo_agents.config.models import AGENT_MODELS
 from seo_agents.keyword_research.keyword_research import PAGE_LOOP_NODES, WORKFLOW_NODES, KeywordResearchWorkflow
-from seo_agents.lib.prompts import GAP_WORKER_PROMPTS_DIR, KEYWORD_RESEARCH_PROMPTS_DIR, ONPAGE_PROMPTS_DIR
-from seo_agents.lib.tool_mapping import (AGENT_TOOLS, LEGACY_EXTRACTOR_DRAFT_TOOLS, LEGACY_EXTRACTOR_HANDOFF_TOOLS,
+from seo_agents.config.prompts import GAP_WORKER_PROMPTS_DIR, KEYWORD_RESEARCH_PROMPTS_DIR, ONPAGE_PROMPTS_DIR
+from seo_agents.config.tool_mapping import (AGENT_TOOLS, LEGACY_EXTRACTOR_DRAFT_TOOLS, LEGACY_EXTRACTOR_HANDOFF_TOOLS,
                                          LEGACY_EXTRACTOR_TOOLS, TOOL_CLASSES, tool_class)
 from seo_agents.onpage.checks.checklist import CHECKS
 from seo_agents.repo_analysis.agents.gap_workers.gap_task_prompts import TASK_SKILL

@@ -21,7 +21,7 @@ from seo_agents.keyword_research.generation.business_profiler import BusinessPro
 from seo_agents.keyword_research.generation.candidate_validation import (clean_needs, normalize_keyword,
                                                                          validate_candidates)
 from seo_agents.keyword_research.generation.llm_writer import KeywordWriter, KeywordWriterFailed
-from seo_agents.utils.step_logger import log
+from seo_agents.runtime.step_logger import log
 
 SKILL = 'keyword-ideation'
 MAX_HEADINGS = 30

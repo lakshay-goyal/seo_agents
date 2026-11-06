@@ -10,7 +10,7 @@ import argparse
 import os
 from pathlib import Path
 
-from seo_agents.utils.step_logger import log
+from seo_agents.runtime.step_logger import log
 
 
 def parse_args(argv=None):

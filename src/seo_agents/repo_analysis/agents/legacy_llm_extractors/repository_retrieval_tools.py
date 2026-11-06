@@ -7,7 +7,7 @@ import time
 from typing import Annotated, Literal
 
 from langchain_core.tools import tool
-from seo_agents.lib.tool_mapping import LEGACY_EXTRACTOR_TOOLS
+from seo_agents.config.tool_mapping import LEGACY_EXTRACTOR_TOOLS
 
 OUTPUT_BYTES = 16_000
 
@@ -516,7 +516,7 @@ def repository_tools(snapshot, inspected=None, *, context=None, routes=None, met
 
         draft_tools = [write_file, edit_file, test_script]
 
-    # Tool set and order come from lib/tool_mapping.py (LEGACY_EXTRACTOR_TOOLS).
+    # Tool set and order come from config/tool_mapping.py (LEGACY_EXTRACTOR_TOOLS).
     available = {item.name: item for item in [read, grep, symbols, find_definition, resolve_import, query_index, list_files,
                                               list_routes, *draft_tools, read_source, read_sources, search_source,
                                               search_sources, query_context, read_context_record, read_index_record]}

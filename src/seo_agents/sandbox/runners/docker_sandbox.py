@@ -13,7 +13,7 @@ import sys
 import tempfile
 import uuid
 
-from seo_agents.utils.step_logger import done, log, start
+from seo_agents.runtime.step_logger import done, log, start
 
 IMAGE = "python:3.14-slim"
 CONTAINER = "seo-agents-sandbox"  # only used with SEO_SANDBOX_REUSE=1

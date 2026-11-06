@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 
-from seo_agents.utils.step_logger import log
+from seo_agents.runtime.step_logger import log
 from seo_agents.repo_analysis.agents.gap_workers.gap_task_prompts import LIMITS
 from seo_agents.repo_analysis.agents.gap_workers.gap_task_solver import GAP_CODE_VERSION, solve
 

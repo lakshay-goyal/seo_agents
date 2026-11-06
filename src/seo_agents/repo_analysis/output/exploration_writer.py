@@ -33,7 +33,7 @@ from urllib.parse import urlsplit
 
 from seo_agents.repo_analysis.output.issue_ranking import build_issues
 from seo_agents.repo_analysis.output.schema_validation import SCHEMA_VERSION, SCHEMAS, schema_for, validate
-from seo_agents.utils.step_logger import log
+from seo_agents.runtime.step_logger import log
 
 SUMMARY_TOKEN_BUDGET = 4000
 MAX_EVIDENCE = 3000
@@ -321,7 +321,7 @@ class Builder:
 
     def recipe(self, page):
         try:
-            from seo_agents.repo_analysis.tools.routing.head_recipes import head_recipe
+            from seo_agents.config.framework_head_recipes import head_recipe
             value = head_recipe(self.site.get('framework') or {}, 'title', page)
             if value:
                 return value

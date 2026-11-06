@@ -10,7 +10,7 @@ from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
-from seo_agents.utils.step_logger import progress
+from seo_agents.runtime.step_logger import progress
 from seo_agents.sandbox.host_pipeline import run_pipeline_in_sandbox
 from seo_agents.sandbox.runners.docker_sandbox import DockerResult, DockerSandbox
 
@@ -107,7 +107,7 @@ class LiveProgressTests(unittest.TestCase):
                     if 'waiting (' in message:
                         waiting.set()
 
-                with patch('seo_agents.utils.step_logger.log', side_effect=collect):
+                with patch('seo_agents.runtime.step_logger.log', side_effect=collect):
                     try:
                         with progress('model call', interval=0.005):
                             self.assertTrue(waiting.wait(1))

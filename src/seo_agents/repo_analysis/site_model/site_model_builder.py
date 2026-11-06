@@ -28,8 +28,8 @@ from urllib.parse import urljoin, urlsplit
 
 from seo_agents.repo_analysis.site_model.source_lens import CHROME
 from seo_agents.repo_analysis.site_model.url_manifest import normalize_path
-from seo_agents.utils.env_settings import env_flag
-from seo_agents.utils.step_logger import log, progress
+from seo_agents.config.env_settings import env_flag
+from seo_agents.runtime.step_logger import log, progress
 
 SCHEMA = 'seo-site-model/1.0'
 EXTRACTOR_VERSION = '1.0.0'
@@ -536,7 +536,7 @@ def annotate_scope(pages, fingerprint=None):
 
 def head_scope_for(page, pages, fingerprint):
     try:
-        from seo_agents.repo_analysis.tools.routing.head_recipes import head_scope
+        from seo_agents.config.framework_head_recipes import head_scope
         value = head_scope(page, fingerprint, pages)
         if value:
             return value
@@ -831,7 +831,7 @@ def link_state(result):
 
 def site_facts(snapshot, fingerprint, index, manifest_notes, served, probes, deterministic, pages, duplicates, link_health,
                gap_report, validation, limitations, begun):
-    from seo_agents.llm.usage_tracking import usage_summary
+    from seo_agents.infrastructure.llm.usage_tracking import usage_summary
     deterministic = deterministic or {}
     summary = {}
     for name in ('sitemap_robots', 'canonicals_redirects', 'https_security_headers', 'structured_data', 'hreflang_i18n',

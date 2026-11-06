@@ -10,7 +10,7 @@ import os
 from seo_agents.sandbox.github_url_validation import GitHubUrlValidator
 from seo_agents.sandbox.host_pipeline import SandboxPipeline
 from seo_agents.sandbox.runners.docker_sandbox import create_sandbox
-from seo_agents.utils.step_logger import done, log, start
+from seo_agents.runtime.step_logger import done, log, start
 
 DEFAULT_REPO = "https://github.com/lakshay-goyal/my-portfolio"
 FORWARDED_ENV = (

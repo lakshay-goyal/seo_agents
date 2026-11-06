@@ -21,7 +21,7 @@ import os
 from seo_agents.keyword_research.contracts import (Decision, Intent, KeywordKind, PageKeywordPlan, RejectionCode, Source,
                                                    Tail)
 from seo_agents.keyword_research.keyword_text import coverage, jaccard, normalize, tokens
-from seo_agents.utils.step_logger import log
+from seo_agents.runtime.step_logger import log
 
 SLOTS = ('primary', 'secondary', 'question', 'conversational', 'short_tail')
 INTENT_JOURNEY = {Intent.INFORMATIONAL: 'awareness', Intent.COMMERCIAL: 'consideration', Intent.TRANSACTIONAL: 'decision',

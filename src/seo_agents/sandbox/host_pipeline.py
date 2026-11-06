@@ -14,7 +14,7 @@ import shlex
 import tomllib
 from pathlib import Path
 
-from seo_agents.utils.step_logger import done, log, start
+from seo_agents.runtime.step_logger import done, log, start
 
 CONTAINER_SRC = "/opt/seo_agents/src"
 RUNTIME_MARKER = "/opt/seo_agents/.runtime_ready_agents_v3"

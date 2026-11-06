@@ -19,9 +19,9 @@ from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from seo_agents.lib.prompts import LEGACY_EXTRACTOR_PROMPTS_DIR
-from seo_agents.utils.state_reducers import merge_dicts
-from seo_agents.utils.step_logger import done, log, progress, start
+from seo_agents.config.prompts import LEGACY_EXTRACTOR_PROMPTS_DIR
+from seo_agents.runtime.state_reducers import merge_dicts
+from seo_agents.runtime.step_logger import done, log, progress, start
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.category_extractor_agent import (CategoryExtractorAgent,
                                                                                            ExtractionFailed)
 from seo_agents.repo_analysis.tools.repository.repository_snapshot import RepositorySnapshotTool

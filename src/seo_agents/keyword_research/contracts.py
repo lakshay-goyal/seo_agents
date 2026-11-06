@@ -2,7 +2,7 @@
 
 Stage position:  repo_analysis (seo_reports/exploration)  ->  keyword_research (seo_reports/keywords)  ->  onpage
 
-    providers/    ResearchToolkit       third-party data (DataForSEO, Google Ads, Search Console, Trends, questions)
+    evidence/     ResearchToolkit       third-party data (DataForSEO, Google Ads, Search Console, Trends, questions)
     generation/   KeywordGenerator      LLM: business profile + candidate keywords per page (never invents metrics)
     judge/        KeywordJudge          deterministic gates + Jev (TypeSafe) judgments + decision table in code
     mapping/      KeywordMapper         site-wide page <-> keyword assignment, cannibalization guard
@@ -270,7 +270,7 @@ def to_dict(obj):
 
 # ---------------------------------------------------------------- component interfaces
 class ResearchToolkit(Protocol):
-    """providers/research_toolkit.py. Aggregates every configured provider; missing credentials -> provider skipped."""
+    """evidence/research_toolkit.py (clients in infrastructure/seo_providers/). Aggregates every configured provider; missing credentials -> provider skipped."""
 
     def available_providers(self) -> list[str]: ...
     def enrich(self, keywords: list[str], market: Market, *, page: PageBrief | None = None) -> dict[str, KeywordEvidence]: ...

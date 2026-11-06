@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 
 from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import signal_profiles_identity
-from seo_agents.utils.step_logger import log
+from seo_agents.runtime.step_logger import log
 
 SCHEMA_VERSION = 'repo-context/1.0'
 CODE_EXCERPT_LINES = 12

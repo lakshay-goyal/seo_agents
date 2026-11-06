@@ -8,7 +8,7 @@ commit SHA is recorded so the PR is based on exactly what was measured.
 import re
 import shlex
 
-from seo_agents.utils.step_logger import done, start
+from seo_agents.runtime.step_logger import done, start
 from seo_agents.sandbox.github_url_validation import is_valid_github_url
 
 CLONE_ROOT = "/tmp/seo-agents"

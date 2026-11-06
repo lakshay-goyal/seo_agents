@@ -10,8 +10,8 @@ from seo_agents.keyword_research.generation import (LlmKeywordGenerator, normali
                                                     validate_candidates)
 from seo_agents.keyword_research.generation import llm_writer
 from seo_agents.keyword_research.generation.llm_writer import KeywordWriter, load_skill, skill_ladder
-from seo_agents.lib.models import AGENT_MODELS
-from seo_agents.lib.prompts import KEYWORD_RESEARCH_PROMPTS_DIR
+from seo_agents.config.models import AGENT_MODELS
+from seo_agents.config.prompts import KEYWORD_RESEARCH_PROMPTS_DIR
 
 
 def text_of(content):
@@ -301,7 +301,7 @@ class ModelLayerTests(unittest.TestCase):
         self.assertEqual(skill_ladder('keyword-ideation'), ['mid', 'mid'])
 
     def test_mid_reasoning_effort(self):
-        with mock.patch('seo_agents.llm.chat_model_factory.get_chat_model') as get_model, \
+        with mock.patch('seo_agents.infrastructure.llm.chat_model_factory.get_chat_model') as get_model, \
                 mock.patch.dict('os.environ', {}, clear=False) as env:
             env.pop('SEO_KEYWORD_REASONING_EFFORT', None)
             llm_writer.default_factory('mid', 'keyword_research:keyword-ideation', temperature=0.4)

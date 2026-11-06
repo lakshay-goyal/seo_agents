@@ -11,10 +11,10 @@ from pathlib import Path
 import re
 import threading
 
-from seo_agents.lib.models import gap_worker_max_tokens
-from seo_agents.lib.prompts.system_prompts import gap_worker_retry_feedback
-from seo_agents.utils.json_parsing import parse_json_object
-from seo_agents.utils.step_logger import log
+from seo_agents.config.models import gap_worker_max_tokens
+from seo_agents.config.prompts.system_prompts import gap_worker_retry_feedback
+from seo_agents.infrastructure.llm.json_parsing import parse_json_object
+from seo_agents.runtime.step_logger import log
 from seo_agents.repo_analysis.agents.gap_workers.gap_answer_validation import ENUM_KEYS, SCHEMAS, validate
 from seo_agents.repo_analysis.agents.gap_workers.gap_task_prompts import TASK_SKILL, load_skill
 
@@ -32,7 +32,7 @@ def reset_auth_failure():
 
 # ---------------------------------------------------------------- model calls
 def default_factory(tier, temperature=0, label=None, escalation=False):
-    from seo_agents.llm.chat_model_factory import get_chat_model
+    from seo_agents.infrastructure.llm.chat_model_factory import get_chat_model
     return get_chat_model(tier, max_tokens=gap_worker_max_tokens(tier), label=label, temperature=temperature,
                           escalation=escalation)
 
@@ -49,8 +49,8 @@ def ask(model, system, packet, feedback=None, schema=None, name='answer'):
     """One validated-shape call. Transport errors back off; a provider that rejects response_format
     falls back to prompt-only JSON (brace scan)."""
     from langchain_core.messages import HumanMessage
-    from seo_agents.llm.call_errors import call_with_backoff
-    from seo_agents.llm.prompt_caching import cached_system_message, with_json_schema
+    from seo_agents.infrastructure.llm.call_errors import call_with_backoff
+    from seo_agents.infrastructure.llm.prompt_caching import cached_system_message, with_json_schema
     content = json.dumps(packet, ensure_ascii=False)
     if feedback:
         content += gap_worker_retry_feedback(feedback)
@@ -69,7 +69,7 @@ GAP_CACHE = Path(os.getenv('SEO_GAP_CACHE') if os.getenv('SEO_GAP_CACHE') not in
 
 
 def cache_key(task, skill):
-    from seo_agents.llm.model_tiers import model_for_tier
+    from seo_agents.infrastructure.llm.model_tiers import model_for_tier
     payload = json.dumps([GAP_CODE_VERSION, task['task'], task['packet'], task.get('scope'), skill,
                           model_for_tier('small'), model_for_tier('haiku'), model_for_tier('mid')],
                          sort_keys=True, ensure_ascii=False, default=str)
@@ -101,7 +101,7 @@ def solve(task, family=None, *, model_factory=None):
 
 
 def _provider_failure(error, errors, tier, attempt):
-    from seo_agents.llm.call_errors import AuthError, TransportError, classify_error
+    from seo_agents.infrastructure.llm.call_errors import AuthError, TransportError, classify_error
     kind = 'auth' if isinstance(error, AuthError) else 'transport' if isinstance(error, TransportError) else classify_error(error)
     if kind is None:
         return None
@@ -116,7 +116,7 @@ def _provider_failure(error, errors, tier, attempt):
 
 def solve_uncached(task, family=None, *, model_factory=None):
     """Validation ladder (default small -> small+feedback -> mid). Provider failures stop the task."""
-    from seo_agents.llm.model_tiers import ladder_for_skill
+    from seo_agents.infrastructure.llm.model_tiers import ladder_for_skill
     factory = model_factory or default_factory
     skill, meta = load_skill(TASK_SKILL[task['task']], family)
     tiers = ladder_for_skill(meta)

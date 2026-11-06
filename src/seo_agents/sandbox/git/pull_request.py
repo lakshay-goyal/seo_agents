@@ -12,7 +12,7 @@ import shlex
 
 from seo_agents.repo_analysis.tools.repository.repository_constants import REPORT_FILES
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.report_contracts import validate_report
-from seo_agents.utils.step_logger import done, log, start
+from seo_agents.runtime.step_logger import done, log, start
 from seo_agents.sandbox.github_url_validation import is_valid_github_url
 
 PR_TITLE = "chore(seo-agents): SEO exploration summary"

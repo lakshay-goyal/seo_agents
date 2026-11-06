@@ -27,7 +27,7 @@ from pathlib import Path
 
 from langgraph.graph import END, START, StateGraph
 
-from seo_agents.utils.step_logger import done, log, start
+from seo_agents.runtime.step_logger import done, log, start
 
 
 # ---------------------------------------------------------------- state shared by every step

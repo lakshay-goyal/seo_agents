@@ -15,9 +15,9 @@ from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.checks.checklist import CHECKS
 from seo_agents.onpage.onpage_analysis import run_onpage
 from seo_agents.onpage.writer.content_writer import ContentWriter, load_skill, skill_catalog
-from seo_agents.onpage.content.competitor_fetcher import CompetitorFetcher, SerpSource
-from seo_agents.onpage.content.competitor_research import CompetitorResearch
-from seo_agents.onpage.content.content_studio import ArticleStudio
+from seo_agents.onpage.content_studio.competitor_fetcher import CompetitorFetcher, SerpSource
+from seo_agents.onpage.content_studio.competitor_research import CompetitorResearch
+from seo_agents.onpage.content_studio.content_studio import ArticleStudio
 
 OFFLINE_RESEARCH = CompetitorResearch(fetcher=CompetitorFetcher(enabled=False, cache=False), serp=SerpSource(enabled=False))
 

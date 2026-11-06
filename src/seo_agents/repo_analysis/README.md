@@ -13,8 +13,8 @@ python -m seo_agents.repo_analysis <checkout> --render --build        # build+se
 python -m seo_agents.repo_analysis <checkout> --with-llm-agents       # + 7 legacy LLM reports
 ```
 
-Model per agent: [`lib/models.py`](../lib/models.py). Tools per agent: [`lib/tool_mapping.py`](../lib/tool_mapping.py).
-Prompts: [`lib/prompts/`](../lib/prompts). Signal profiles: [`lib/signal_profiles/`](../lib/signal_profiles).
+Model per agent: [`config/models.py`](../config/models.py). Tools per agent: [`config/tool_mapping.py`](../config/tool_mapping.py).
+Prompts: [`config/prompts/`](../config/prompts). Signal profiles: [`config/signal_profiles/`](../config/signal_profiles).
 
 ```
 repo_analysis/
@@ -40,7 +40,7 @@ repo_analysis/
 │   ├── parsing/                    ElementIndexBuilder, SourceContextBuilder, SafeXmlParser
 │   ├── routing/                    FrameworkRouteAdapters, HeadRecipeTool, RouteDiscoveryTool
 │   ├── content/                    PageInventoryTool, KeywordExtractionTool, AssetProbe
-│   ├── signal_profiles/            SignalProfileRunner (applies lib/signal_profiles/profiles/<name>.json)
+│   ├── signal_profiles/            SignalProfileRunner (applies config/signal_profiles/profiles/<name>.json)
 │   └── http/                       HttpProbe (isolated worker), InitialResponseParser, RuntimeObserver
 │
 ├── measurement/                runtime lenses (no model)

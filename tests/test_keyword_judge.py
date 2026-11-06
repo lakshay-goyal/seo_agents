@@ -11,7 +11,7 @@ from seo_agents.keyword_research.contracts import (BusinessProfile, Decision, Ju
 from seo_agents.keyword_research.judge import HEURISTIC_MODE, JevError, JevKeywordJudge, JevResult
 from seo_agents.keyword_research.judge import jev_questions as jq
 from seo_agents.keyword_research.judge.gates import keyword_key, run_gates
-from seo_agents.keyword_research.judge.jev_client import JevClient
+from seo_agents.infrastructure.typesafe.jev_client import JevClient
 from seo_agents.keyword_research.judge.scoring import WEIGHTS, composite_score, factor_scores
 
 PROV = Provenance(provider='dataforseo', endpoint='keywords_data', retrieved_at='2026-11-03T10:00:00Z')

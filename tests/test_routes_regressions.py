@@ -7,7 +7,7 @@ from pathlib import Path
 
 from seo_agents.repo_analysis.tools.routing import framework_route_adapters as adapters
 from seo_agents.repo_analysis.tools.repository.framework_detection import detect_frameworks
-from seo_agents.repo_analysis.tools.routing.head_recipes import head_recipe, head_scope
+from seo_agents.config.framework_head_recipes import head_recipe, head_scope
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.static_mode.react_source_evaluator import discover_app
 from seo_agents.repo_analysis.tools.repository.repository_snapshot import snapshot_repository
 from seo_agents.repo_analysis.tools.routing.route_discovery import normalize_route, parse_object_routes

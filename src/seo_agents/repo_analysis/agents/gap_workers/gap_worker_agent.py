@@ -5,17 +5,17 @@ answers with a constrained JSON object (candidate IDs and enums, never coordinat
 it and derives kind/file/line/col from the chosen candidate.
 
     gap_task_builder.py       gaps -> task packets
-    gap_task_prompts.py       task -> SKILL.md prompt (lib/prompts/gap_workers)
+    gap_task_prompts.py       task -> SKILL.md prompt (config/prompts/gap_workers)
     gap_task_solver.py        model calls: validation ladder, votes, backoff, auth fail-fast, result cache
     gap_answer_validation.py  JSON response schemas + validators
     gap_result_applier.py     resolved answer -> page model edit
     route_adapter_learner.py  URL rules for unrecognised frameworks (route-adapter task)
 
-Model tiers per task: lib/models.py (AGENT_MODELS['gap_worker.<skill>']).
+Model tiers per task: config/models.py (AGENT_MODELS['gap_worker.<skill>']).
 """
 
-from seo_agents.lib.models import agent_model
-from seo_agents.lib.tool_mapping import tools_for
+from seo_agents.config.models import agent_model
+from seo_agents.config.tool_mapping import tools_for
 from seo_agents.repo_analysis.agents.gap_workers import gap_result_applier, gap_task_builder, gap_task_solver
 from seo_agents.repo_analysis.agents.gap_workers import route_adapter_learner
 from seo_agents.repo_analysis.agents.gap_workers.gap_task_prompts import TASK_SKILL
@@ -28,7 +28,7 @@ class GapWorkerAgent:
 
     @staticmethod
     def model_settings(task):
-        """lib/models.py settings for a task type such as 'attribute_value'."""
+        """config/models.py settings for a task type such as 'attribute_value'."""
         return agent_model('gap_worker.' + TASK_SKILL[task])
 
     @staticmethod

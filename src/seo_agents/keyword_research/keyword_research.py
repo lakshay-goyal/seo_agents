@@ -36,7 +36,7 @@ Why a per-page subgraph rather than one big batch state: pages are independent u
 different iteration, and a subgraph keeps the loop a plain LangGraph conditional edge over one page's state while
 the outer graph stays linear. The research_loop node fans the pages out over a ThreadPoolExecutor exactly like the
 on-page CheckNode does. Components (toolkit, generator, judge) are injected or built lazily from their modules
-(providers/, generation/, judge/), so this module imports before they exist. Tools: lib/tool_mapping.py.
+(evidence/, generation/, judge/), so this module imports before they exist. Tools: config/tool_mapping.py.
 """
 
 from __future__ import annotations
@@ -59,8 +59,8 @@ from seo_agents.keyword_research.keyword_text import domain_of, normalize, token
 from seo_agents.keyword_research.mapping.keyword_mapper import KeywordMapper, final_status, slot_of
 from seo_agents.keyword_research.output.keyword_output_writer import KeywordOutputWriter
 from seo_agents.keyword_research.page_selection import PageSelector, seed_queries
-from seo_agents.utils.state_reducers import merge_dicts
-from seo_agents.utils.step_logger import done, log, start
+from seo_agents.runtime.state_reducers import merge_dicts
+from seo_agents.runtime.step_logger import done, log, start
 
 WORKFLOW_NODES = ('load', 'business_profile', 'competitor_discovery', 'research_loop', 'map', 'write')
 PAGE_LOOP_NODES = ('generate', 'expand', 'enrich', 'judge', 'finish')
@@ -587,7 +587,7 @@ class WriteNode:
 
 # ---------------------------------------------------------------- workflow
 def default_toolkit():
-    from seo_agents.keyword_research.providers.research_toolkit import ProviderResearchToolkit
+    from seo_agents.keyword_research.evidence.research_toolkit import ProviderResearchToolkit
     return ProviderResearchToolkit.from_env()
 
 

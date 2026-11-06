@@ -53,8 +53,8 @@ def dump(path, data):
 
 def model_info():
     try:
-        from seo_agents.llm.model_tiers import model_for_tier
-        from seo_agents.llm.usage_tracking import usage_summary
+        from seo_agents.infrastructure.llm.model_tiers import model_for_tier
+        from seo_agents.infrastructure.llm.usage_tracking import usage_summary
         return {'tier_override': os.getenv('SEO_ONPAGE_TIER'), 'small': model_for_tier('small'), 'mid': model_for_tier('mid'),
                 'usage': usage_summary()}
     except Exception as error:  # noqa: BLE001

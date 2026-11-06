@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from seo_agents.onpage.changes import head_recipes as recipes
+from seo_agents.site_reports import head_recipes as recipes
 from seo_agents.onpage.validation.content_policy import HEAD_FIELDS, IMPACT_RANK, LIMITS, PAGE_SPECIFIC, priority_for
 
 PLACEHOLDER_LINE = 1

@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from seo_agents.lib.models import agent_model
-from seo_agents.lib.tool_mapping import tools_for
+from seo_agents.config.models import agent_model
+from seo_agents.config.tool_mapping import tools_for
 
 
 class OnpageCheck:
     """One on-page checklist item.
 
     name        LangGraph node name and the key of this check's result per page
-    skill       lib/prompts/onpage/<skill>/SKILL.md (the prompt for model checks, the documentation otherwise)
-    uses_model  True when the check calls the content writer (model settings: lib/models.py 'onpage.<skill>')
+    skill       config/prompts/onpage/<skill>/SKILL.md (the prompt for model checks, the documentation otherwise)
+    uses_model  True when the check calls the content writer (model settings: config/models.py 'onpage.<skill>')
     depends_on  checks that must have finished ('done') for the page, else this check is skipped for it
     """
 

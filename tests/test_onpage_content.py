@@ -11,13 +11,13 @@ import shutil
 import tempfile
 import unittest
 
-from seo_agents.onpage.content import article_rules as rules
-from seo_agents.onpage.content.article_publisher import publish
-from seo_agents.onpage.content.competitor_analyzer import analyze
-from seo_agents.onpage.content.competitor_fetcher import CompetitorFetcher
-from seo_agents.onpage.content.competitor_research import CompetitorResearch
-from seo_agents.onpage.content.content_studio import ArticleStudio, url_prefix
-from seo_agents.onpage.content.html_extractor import extract
+from seo_agents.onpage.content_studio import article_rules as rules
+from seo_agents.onpage.content_studio.article_publisher import publish
+from seo_agents.onpage.content_studio.competitor_analyzer import analyze
+from seo_agents.onpage.content_studio.competitor_fetcher import CompetitorFetcher
+from seo_agents.onpage.content_studio.competitor_research import CompetitorResearch
+from seo_agents.onpage.content_studio.content_studio import ArticleStudio, url_prefix
+from seo_agents.onpage.content_studio.html_extractor import extract
 from seo_agents.onpage.onpage_analysis import run_onpage
 from seo_agents.onpage.writer.content_writer import ContentWriter, load_skill
 from seo_agents.onpage.structured_data import schema_rules

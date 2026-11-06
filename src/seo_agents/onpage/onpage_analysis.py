@@ -33,8 +33,8 @@
       -> write             OnpageOutputWriter -> seo_reports/onpage/ (incl. competitors/ and articles/)
     END
 
-The check order is checks/checklist.py (CHECKS). A failed check is recorded with its validator errors; later checks
-that depend on it are skipped for that page, others still run. Model tiers: lib/models.py; tools: lib/tool_mapping.py.
+The check order is checks/checklist.py (CHECKS; check modules live in checks/on_page/ and checks/technical/). A failed check is recorded with its validator errors; later checks
+that depend on it are skipped for that page, others still run. Model tiers: config/models.py; tools: config/tool_mapping.py.
 """
 
 from __future__ import annotations
@@ -47,16 +47,16 @@ from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from seo_agents.utils.state_reducers import merge_page_results
-from seo_agents.utils.step_logger import done, log, start
+from seo_agents.runtime.state_reducers import merge_page_results
+from seo_agents.runtime.step_logger import done, log, start
 from seo_agents.onpage.checks.check_helpers import result
 from seo_agents.onpage.checks.checklist import CHECKS, DEPENDS
-from seo_agents.onpage.content.competitor_research import CompetitorResearch, page_insights
-from seo_agents.onpage.content.content_studio import ArticleStudio, market_of
+from seo_agents.onpage.content_studio.competitor_research import CompetitorResearch, page_insights
+from seo_agents.onpage.content_studio.content_studio import ArticleStudio, market_of
 from seo_agents.onpage.output.onpage_output_writer import OnpageOutputWriter
 from seo_agents.onpage.output.site_level_builder import SiteLevelBuilder
-from seo_agents.onpage.page_context.page_context_builder import PageContextBuilder
-from seo_agents.onpage.reports.exploration_reports import ExplorationReportsLoader
+from seo_agents.site_reports.page_context_builder import PageContextBuilder
+from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, select_page_ids, selectable  # noqa: F401
 from seo_agents.onpage.writer.content_writer import ContentWriter, WriterFailed
 
 
@@ -75,12 +75,6 @@ class OnpageState(TypedDict, total=False):
     written: dict
 
 
-def selectable(page):
-    """Real pages only: no route templates, no non-page rows, no 4xx/5xx responses."""
-    status = (page.get('http') or {}).get('http_status')
-    return page.get('instance_status') != 'template' and page.get('kind', 'page') == 'page' and not (isinstance(status, int) and status >= 400)
-
-
 # ---------------------------------------------------------------- graph nodes
 class LoadReportsNode:
     """Node: load the exploration JSON and build one page context per selected page (SEO_ONPAGE_MAX_PAGES)."""
@@ -95,8 +89,7 @@ class LoadReportsNode:
         run_date = state.get('run_date') or date.today().isoformat()
         limit = int(os.getenv('SEO_ONPAGE_MAX_PAGES', '50'))
         only = set(state.get('only_pages') or [])
-        ids = [r['id'] for r in reports.page_rows() if r['id'] in reports.pages and selectable(reports.pages[r['id']])
-               and (not only or r['id'] in only or r.get('url') in only)][:limit]
+        ids = select_page_ids(reports, only, limit)
         builder = PageContextBuilder()
         contexts = {pid: builder.build(reports, pid, origin=origin, run_date=run_date, site_url=state.get('site_url')) for pid in ids}
         # exactly one selected page emits site-wide advice: the home page when selected, else the first selected page

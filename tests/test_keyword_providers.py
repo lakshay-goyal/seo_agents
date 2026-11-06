@@ -12,13 +12,13 @@ from unittest import mock
 import httpx
 
 from seo_agents.keyword_research.contracts import KeywordKind, Market, PageBrief, SerpResult, Source, Tail
-from seo_agents.keyword_research.providers import metrics_compute as mc
-from seo_agents.keyword_research.providers.dataforseo import DataForSEOClient
-from seo_agents.keyword_research.providers.google_ads import GoogleAdsClient
-from seo_agents.keyword_research.providers.http_cache import HttpTransport, JsonCache
-from seo_agents.keyword_research.providers.questions import AutocompleteQuestions
-from seo_agents.keyword_research.providers.research_toolkit import ProviderResearchToolkit
-from seo_agents.keyword_research.providers.search_console import SearchConsoleClient
+from seo_agents.keyword_research.evidence import metrics_compute as mc
+from seo_agents.infrastructure.seo_providers.dataforseo import DataForSEOClient
+from seo_agents.infrastructure.seo_providers.google_ads import GoogleAdsClient
+from seo_agents.infrastructure.seo_providers.http_cache import HttpTransport, JsonCache
+from seo_agents.infrastructure.seo_providers.questions import AutocompleteQuestions
+from seo_agents.keyword_research.evidence.research_toolkit import ProviderResearchToolkit
+from seo_agents.infrastructure.seo_providers.search_console import SearchConsoleClient
 
 MARKET = Market()
 

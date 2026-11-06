@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import unittest
 
-ROOT = Path(__file__).parents[1] / 'src' / 'seo_agents' / 'lib' / 'signal_profiles'
+ROOT = Path(__file__).parents[1] / 'src' / 'seo_agents' / 'config' / 'signal_profiles'
 PY_ROOT = Path(__file__).parents[1] / 'src' / 'seo_agents' / 'repo_analysis'
 TOKEN = re.compile(r'`([^`\n]+)`')
 IGNORED_PREFIXES = ('profiles/', 'tests/', 'agents/')

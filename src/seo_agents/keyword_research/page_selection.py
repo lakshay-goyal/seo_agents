@@ -7,18 +7,11 @@ import re
 
 from seo_agents.keyword_research.contracts import PageBrief
 from seo_agents.keyword_research.keyword_text import domain_of
-from seo_agents.onpage.page_context.page_context_builder import PageContextBuilder, page_brief
-from seo_agents.onpage.reports import exploration_reports as m
-from seo_agents.onpage.reports.exploration_reports import ExplorationReportsLoader
+from seo_agents.site_reports.page_context_builder import PageContextBuilder, page_brief
+from seo_agents.site_reports import exploration_reports as m
+from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, select_page_ids, selectable  # noqa: F401
 
 TITLE_SPLIT = re.compile(r'\s+[|—–-]\s+|\s*\|\s*')
-
-
-def selectable(page):
-    """Real pages only: no route templates, no non-page rows, no 4xx/5xx responses (same rule as the on-page stage)."""
-    status = (page.get('http') or {}).get('http_status')
-    return page.get('instance_status') != 'template' and page.get('kind', 'page') == 'page' \
-        and not (isinstance(status, int) and status >= 400)
 
 
 def page_type_guess(url):
@@ -101,8 +94,7 @@ class PageSelector:
         reports = loader.load(reports_dir)
         origin = loader.site_origin(reports, site_url)
         only = set(only or [])
-        ids = [r['id'] for r in reports.page_rows() if r['id'] in reports.pages and selectable(reports.pages[r['id']])
-               and (not only or r['id'] in only or r.get('url') in only)][:limit]
+        ids = select_page_ids(reports, only, limit)
         builder = PageContextBuilder()
         contexts = {pid: builder.build(reports, pid, origin=origin, site_url=site_url) for pid in ids}
         briefs = {pid: brief_from_context(ctx) for pid, ctx in contexts.items()}

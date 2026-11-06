@@ -9,13 +9,13 @@ from __future__ import annotations
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.changes import page_preview_renderer as render
-from seo_agents.onpage.reports.exploration_reports import value
+from seo_agents.site_reports.exploration_reports import value
 from seo_agents.onpage.validation.content_policy import LIMITS
 from seo_agents.onpage.checks.check_helpers import keywords_of, names_of, result
-from seo_agents.onpage.checks.media_links_check import alt_status
-from seo_agents.onpage.checks.heading_structure_check import outline, skipped_levels, structural
-from seo_agents.onpage.checks.link_hygiene_check import internal_nofollow
-from seo_agents.onpage.checks.technical_check import platform_change
+from seo_agents.onpage.checks.on_page.media_links_check import alt_status
+from seo_agents.onpage.checks.on_page.heading_structure_check import outline, skipped_levels, structural
+from seo_agents.onpage.checks.technical.link_hygiene_check import internal_nofollow
+from seo_agents.onpage.checks.technical.technical_check import platform_change
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 12. QA: scope gate + consolidation + checklist (deterministic)

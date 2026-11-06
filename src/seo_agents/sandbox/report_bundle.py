@@ -46,7 +46,7 @@ def report_files(repo_path, *, site_model_dir=None, keywords_dir=None, onpage_di
 def write_bundle(github_url, sha, repo_path, files, legacy_reports=None, bundle_dir=BUNDLE_DIR):
     """Scrub local paths, choose what fits in the PR, write the bundle JSON (mode 600). Returns its path."""
     from seo_agents.sandbox.git.pull_request import PullRequestPublisher, scrub_paths
-    from seo_agents.utils.step_logger import log
+    from seo_agents.runtime.step_logger import log
 
     local_paths = (str(repo_path), str(Path(repo_path).resolve()))
     files = {path: scrub_paths(text, local_paths) for path, text in files.items()}

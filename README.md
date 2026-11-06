@@ -9,6 +9,33 @@ it came from and exactly where to change it. A reports PR is opened through the 
 Design: [`docs/seo-agents-analysis.html`](docs/seo-agents-analysis.html). Output contract:
 [`docs/site-model.md`](docs/site-model.md).
 
+## Architecture at a glance
+
+```
+src/seo_agents/
+├── __init__.py          load_dotenv() at import
+├── main.py              `seo-agents` CLI: validate GitHub URL -> DockerSandbox -> SandboxPipeline
+├── orchestrator.py      6-step LangGraph pipeline (in the container): clone -> install -> explore -> keywords -> onpage -> bundle
+├── sandbox/             Docker sandbox, git clone, PR publisher, container entrypoint (analyze / publish), report bundle
+├── repo_analysis/       step 3: RepoAnalysisWorkflow (17 deterministic agents, site model, gap workers) -> seo_reports/
+├── keyword_research/    step 4: KeywordResearchWorkflow (generation/, evidence/, judge/, mapping/, output/) -> seo_reports/keywords/
+├── onpage/              step 5: OnpageAnalysisWorkflow -> seo_reports/onpage/
+│   ├── checks/          base_check.py, checklist.py (order), qa_consolidation_check.py, on_page/, technical/
+│   ├── content_studio/  competitor research + ArticleStudio new-article writer
+│   └── structured_data/ changes/ validation/ writer/ output/
+├── site_reports/        shared read side of seo_reports/: ExplorationReportsLoader, PageContextBuilder, head recipes
+├── infrastructure/      external services: llm/ (OpenRouter), seo_providers/ (DataForSEO, Ads, GSC, Trends, autocomplete), typesafe/ (Jev)
+├── config/              models.py (model per agent), tool_mapping.py, prompts/, signal_profiles/, env_settings.py, framework_head_recipes.py
+└── runtime/             step_logger.py, state_reducers.py
+```
+
+To move an agent to a cheaper or stronger model, edit `config/models.py`. To see which tools an agent gets, read
+`config/tool_mapping.py` (a test keeps it in sync with the code). Prompts are only in `config/prompts/`.
+
+More detail: [overview and capability map](docs/architecture/overview.md),
+[execution flow](docs/architecture/execution-flow.md), [dependency rules](docs/architecture/dependency-rules.md),
+[decisions](docs/decisions/).
+
 ## Install and run
 
 ```sh
@@ -39,44 +66,6 @@ only the compact planner files (`seo_reports/exploration/manifest.json`, `summar
 and on-page proposals within a 50 KB budget (`SEO_PR_COMMIT_BUDGET`; `SEO_PR_COMMIT_FULL=1`
 commits everything), and puts the summary in the PR body.
 
-## Code layout
-
-```
-src/seo_agents/
-├── main.py                    `seo-agents` CLI: validate URL -> DockerSandbox -> SandboxPipeline -> reports PR
-├── lib/                       everything you tune by hand
-│   ├── models.py              model tier per agent (AGENT_MODELS), tier defaults, token caps, prices
-│   ├── tool_mapping.py        agent / stage -> tools it uses; LangChain tools of the legacy extractors
-│   ├── prompts/               every prompt sent to a model (SKILL.md files + system_prompts.py)
-│   └── signal_profiles/       regex profiles used by the deterministic agents (+ their docs)
-├── llm/                       shared model layer: ChatModelFactory, tiers, prompt caching, errors, usage/cost
-├── utils/                     helpers used in several places (logger, LangGraph reducers, JSON parsing, env, prompt files)
-├── repo_analysis/             stage 1: explore the repository (no model except gap workers)
-│   ├── repo_analysis.py       RepoAnalysisWorkflow: the sequential LangGraph that calls every agent below
-│   ├── agents/                one class per agent (codebase, crawling_indexing, rendering_performance, security,
-│   │                          entity_signals, gap_workers, legacy_llm_extractors)
-│   ├── tools/                 one class per tool (repository, parsing, routing, content, signal_profiles, http)
-│   ├── measurement/           runtime lenses: SiteServer, PageRenderer, HtmlSummarizer, LighthouseAuditor, LinkChecker
-│   ├── site_model/            SiteModelWorkflow (map-reduce LangGraph, one class per stage) + its building blocks
-│   ├── repo_context/          RepoContextBuilder -> seo_reports/repo_context.json
-│   ├── evidence/              legacy evidence bundle + inspect CLI
-│   └── output/                sharded seo_reports/exploration/ writer, issue ranking, JSON schemas
-├── keyword_research/          stage 2: keyword research (providers + LLM ideas + Jev judge) -> seo_reports/keywords
-│   ├── keyword_research.py    KeywordResearchWorkflow: load -> profile -> competitors -> page loop -> map -> write
-│   ├── contracts.py           shared dataclasses + Protocols (ResearchToolkit, KeywordGenerator, KeywordJudge)
-│   ├── providers/ generation/ judge/ mapping/ output/
-├── onpage/                    stage 3: on-page proposals from the exploration JSON (+ keyword_map.json)
-│   ├── onpage_analysis.py     OnpageAnalysisWorkflow: load -> competitors -> 21 checks -> site -> articles -> write
-│   ├── checks/                one class per checklist item + checklist.py (execution order)
-│   ├── content/               content studio: competitor research + new blog articles (see below)
-│   ├── writer/                ContentWriter (skill prompt -> model -> validator -> repair loop)
-│   ├── reports/ page_context/ changes/ validation/ output/
-└── sandbox/                   Docker sandbox, container entrypoint, clone + PR
-```
-
-To move an agent to a cheaper or stronger model, edit `lib/models.py`. To see which tools an agent gets, read
-`lib/tool_mapping.py` (a test keeps it in sync with the code). Prompts are only in `lib/prompts/`.
-
 ## How exploration works
 
 Deterministic code produces the facts; cheap models resolve only what code cannot. Works on
@@ -86,10 +75,10 @@ any stack: the rendered site (when available) is ground truth, framework adapter
 | --- | --- | --- |
 | A acquire | one snapshot (source dirs first; assets have their own budget; build output skipped; README/docs tagged `role: doc` and never treated as page content) → framework fingerprint (every framework above threshold, per package root for monorepos) → unified element index (JSX/TSX via tree-sitter; Vue/Svelte/Astro; HTML and every server template language; Markdown; JSON/YAML/TOML/PO data and i18n catalogs; composition edges). Every value has an exact span (`line, col, end_line, end_col`), content-anchored ids, same-file constant / prop / namespaced-i18n data flow, loop context (`in_loop`, `template_n`, `data_source` JSON pointers) and `shared`/`used_by` flags | `tools/repository/framework_detection.py`, `tools/parsing/element_index.py` |
 | B build/serve | `site_url`, else opt-in install+build+serve (per-tool port flags, yarn berry/corepack, workspace-root installs, readiness = 2xx), else pre-built HTML (flagged possibly stale), else source-only (degraded-mode banner in `manifest.json`). `SEO_INSTRUMENT=1` stamps `data-seo-src="file:line:col"` on rendered Vite/React elements for exact attribution | `measurement/site_server.py` |
-| C URL manifest | adapters for every detected framework (file routes, router configs incl. route constants, pathname-switch SPAs, nav arrays, Next intercepting/parallel/`[locale]`, Remix v1, Gatsby `createPage`, Shopify, WordPress, Hugo/Jekyll/11ty front matter incl. TOML/aliases, Django/Laravel/Rails/Flask/Express/Razor) ∪ static params ∪ content collections ∪ sitemaps ∪ build output ∪ crawl ∪ gap-worker suggestions; every row has `discovered_by[]`; catch-all rewrites / client not-found views recorded as soft-404 risks | `tools/routing/framework_route_adapters.py`, `site_model/url_manifest.py`, `tools/routing/head_recipes.py` |
+| C URL manifest | adapters for every detected framework (file routes, router configs incl. route constants, pathname-switch SPAs, nav arrays, Next intercepting/parallel/`[locale]`, Remix v1, Gatsby `createPage`, Shopify, WordPress, Hugo/Jekyll/11ty front matter incl. TOML/aliases, Django/Laravel/Rails/Flask/Express/Razor) ∪ static params ∪ content collections ∪ sitemaps ∪ build output ∪ crawl ∪ gap-worker suggestions; every row has `discovered_by[]`; catch-all rewrites / client not-found views recorded as soft-404 risks | `tools/routing/framework_route_adapters.py`, `site_model/url_manifest.py`, `config/framework_head_recipes.py` |
 | D measure | canonical host resolved first (apex→www, http→https chain), then per URL in parallel: raw HTML + headers, rendered DOM desktop+mobile (pooled Chromium), Lighthouse (parallel, partial runs kept), link status (`ok/broken/blocked/error`), served probes on the final host (robots/sitemap incl. `spa-shell-fallback`, soft 404, trailing slash on a real route, HSTS, X-Robots-Tag) | `measurement/*`, `site_model/site_model_workflow.py` |
 | E attribute | served value → file:line:col: `data-seo-src` hint → lens agreement → exact literal → data/i18n → composed; links match href + anchor + DOM order; no `line:1` placeholders (unresolved → gap) | `site_model/source_lens.py`, `site_model/value_attribution.py` |
-| F gap workers | typed small-model tasks with JSON-schema structured output, closed-set candidate ids, edit kind derived in code; transport retries separate from validation retries; small → haiku → mid only after 2 validation failures; caches keyed by repo + snapshot + code version | `agents/gap_workers/`, `lib/prompts/gap_workers/` |
+| F gap workers | typed small-model tasks with JSON-schema structured output, closed-set candidate ids, edit kind derived in code; transport retries separate from validation retries; small → haiku → mid only after 2 validation failures; caches keyed by repo + snapshot + code version | `agents/gap_workers/`, `config/prompts/gap_workers/` |
 | G assemble + verify | grounding validator (`verify: grounded/heuristic/failed` on every EDIT), scope pass (`scope: shell/layout/template/data/literal`, `shared_by`, `template_n`, per-route `head_scope`), coverage ledger reflecting failures, JSON Schema + referential-integrity validation | `site_model/site_model_builder.py`, `output/` |
 
 ### Output: `seo_reports/exploration/` (sharded, the execution-stage contract)
@@ -139,7 +128,7 @@ repetition cap, no synonym swaps of the client's own terms, FAQ ∩ H2 = ∅, no
 Settings: `SEO_ONPAGE_TIER`, `SEO_ONPAGE_ATTEMPTS`, `SEO_ONPAGE_ADVICE`,
 `SEO_ONPAGE_REASONING_EFFORT`, `SEO_ONPAGE_CONCURRENCY`, `SEO_ONPAGE_MAX_PAGES`.
 
-### Competitor research and new articles (`onpage/content/`)
+### Competitor research and new articles (`onpage/content_studio/`)
 
 The only on-page step that reads the web (never the client source):
 
@@ -155,7 +144,7 @@ The only on-page step that reads the web (never the client source):
    each: live SERP for its primary keyword -> competitor fetch + patterns + title inspiration + dated fact passages ->
    `article-writer` (mid) -> deterministic validator with repair loop -> fact check -> Markdown + JSON-LD.
 
-Enforced on every article (`content/article_rules.py`, `content/article_writer.py`):
+Enforced on every article (`content_studio/article_rules.py`, `content_studio/article_writer.py`):
 
 | Area | Rule |
 | --- | --- |
@@ -174,7 +163,7 @@ Outputs: `onpage/competitors/index.json`, `onpage/articles/index.json`, `article
 `SEO_CONTENT_COMPETITORS` (pages per topic, default 5), `SEO_CONTENT_FETCH` (0 = no network),
 `SEO_CONTENT_CACHE_DIR`, `SEO_CONTENT_CACHE_TTL_DAYS`, `SEO_ARTICLE_MAX_TOKENS`.
 
-Apply step (explicit, after review): `python -m seo_agents.onpage.content.article_publisher seo_reports/onpage/articles
+Apply step (explicit, after review): `python -m seo_agents.onpage.content_studio.article_publisher seo_reports/onpage/articles
 <app>` copies every `done` + fact-check `pass` article into a static-Markdown blog (`public/blog/<slug>.md`,
 `<slug>.ld.json`, `blog.json` entry with `description`, `tags`, `linkFrom`) and draws an SVG illustration for any image
 the app does not have yet. The app renders tag pages and "related articles" links from `blog.json`.
@@ -191,8 +180,8 @@ python -m seo_agents.keyword_research path/to/seo_reports [--country US --locati
     [--competitor rival.com ...] [--pages ID|URL ...] [--max-iterations N] [--out DIR] [--site-url URL]
 ```
 
-In the sandbox, `SEO_KEYWORD_RESEARCH=1` runs it right after the exploration and commits `seo_reports/keywords/`
-on the same PR (`SEO_KEYWORD_*`, `DATAFORSEO_*`, `GOOGLE_ADS_*`, `GSC_*`, `TYPESAFE_*` are forwarded).
+In the sandbox it always runs right after the exploration (orchestrator step 4) and commits `seo_reports/keywords/`
+on the same PR; a failure is recorded and the run continues (`SEO_KEYWORD_*`, `DATAFORSEO_*`, `GOOGLE_ADS_*`, `GSC_*`, `TYPESAFE_*` are forwarded).
 
 ```
 START -> load -> business_profile -> competitor_discovery -> research_loop -> map -> write -> END
@@ -269,7 +258,7 @@ read/write multipliers.
 ## Repository context (`repo_context.json`)
 
 The deterministic skill runners (`repo_analysis.explore_codebase()`, profiles in
-[`lib/signal_profiles/profiles/`](src/seo_agents/lib/signal_profiles/profiles)) still write
+[`config/signal_profiles/profiles/`](src/seo_agents/config/signal_profiles/profiles)) still write
 `seo_reports/repo_context.json`: per-concern signals (sitemap/robots, canonicals/redirects,
 rendering, client diagnostics, state, Core Web Vitals causes, security headers,
 structured data, mobile, i18n, shareability, brand/entity, local business, AI-search
@@ -282,7 +271,7 @@ Deprecated: the site model covers this data more cheaply. A legacy-agent failure
 blocks publishing the site model or repo_context.
 
 Each category has its own LangChain agent and packaged
-[`SKILL.md`](src/seo_agents/lib/prompts/legacy_extractors): URLs, content, page
+[`SKILL.md`](src/seo_agents/config/prompts/legacy_extractors): URLs, content, page
 structure, internal links, metadata, media and E-E-A-T. The URL agent runs first;
 its verified route/template catalog is shared with the other agents so all reports
 cover the same pages. Each remaining agent has a fresh conversation, its own domain
@@ -568,7 +557,7 @@ use temporary directories outside this codebase and keep generated reports in me
 ## Local checks
 
 ```sh
-PYTHONPATH=src python -m unittest discover -s tests -v
+uv run pytest -q
 PYTHONPATH=src python scripts/benchmark_exploration.py
 ```
 

@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 
-from seo_agents.lib.signal_profiles import SIGNAL_PROFILE_DOCS_DIR, SIGNAL_PROFILES_DIR
+from seo_agents.config.signal_profiles import SIGNAL_PROFILE_DOCS_DIR, SIGNAL_PROFILES_DIR
 from seo_agents.repo_analysis.tools.repository.source_index import glob_match, language_of
 
 PROFILES_DIR = SIGNAL_PROFILES_DIR
@@ -350,7 +350,7 @@ def records_of(result, *signal_ids):
 
 
 class SignalProfileRunner:
-    """Tool: apply one regex signal profile (lib/signal_profiles/profiles/<name>.json) to a SourceIndex."""
+    """Tool: apply one regex signal profile (config/signal_profiles/profiles/<name>.json) to a SourceIndex."""
 
     name = 'signal_profile_runner'
 

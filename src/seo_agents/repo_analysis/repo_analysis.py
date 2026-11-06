@@ -26,7 +26,7 @@
       -> finish                        rewrite repo_context.json with the site-model / legacy summaries
     END
 
-The deterministic agents never call a model; their tools are listed in lib/tool_mapping.py. Each artifact is written
+The deterministic agents never call a model; their tools are listed in config/tool_mapping.py. Each artifact is written
 as soon as it exists, so a later failure keeps earlier outputs. A legacy-extractor failure never blocks the rest.
 
 CLI (no clone, no PR): python -m seo_agents.repo_analysis /path/to/site [--site-url URL] [--render] [--build]
@@ -58,8 +58,8 @@ from seo_agents.repo_analysis.agents.security.https_security_headers_agent impor
 from seo_agents.repo_analysis.repo_context.repo_context_builder import RepoContextBuilder
 from seo_agents.repo_analysis.tools.repository.repository_snapshot import RepositorySnapshotTool
 from seo_agents.repo_analysis.tools.repository.source_index import SourceIndex
-from seo_agents.utils.state_reducers import merge_dicts
-from seo_agents.utils.step_logger import done, log, progress, start
+from seo_agents.runtime.state_reducers import merge_dicts
+from seo_agents.runtime.step_logger import done, log, progress, start
 
 DEFAULT_OUTPUT = 'seo_reports/repo_context.json'
 DEFAULT_SITE_MODEL = 'seo_reports/site_model'
