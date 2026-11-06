@@ -39,7 +39,8 @@ repo_analysis/
 │   ├── repository/                 RepositorySnapshotTool, SourceIndex, FrameworkDetector, ProjectProfileTool, constants,
 │   │                               hosting_rules.py (redirect/rewrite parsers shared by agents)
 │   ├── parsing/                    ElementIndexBuilder, SourceContextBuilder, SafeXmlParser
-│   ├── routing/                    FrameworkRouteAdapters, HeadRecipeTool, RouteDiscoveryTool
+│   ├── routing/                    FrameworkRouteAdapters, RouteDiscoveryTool (HeadRecipeTool lives in
+│   │                               config/framework_head_recipes.py, shared with site_reports)
 │   ├── content/                    PageInventoryTool, KeywordExtractionTool, AssetProbe,
 │   │                               robots_sitemap.py (robots.txt / sitemap parsers shared by agents)
 │   ├── signal_profiles/            SignalProfileRunner (applies config/signal_profiles/profiles/<name>.json)
@@ -57,12 +58,14 @@ repo_analysis/
 │   ├── site_model_workflow.py      SiteModelWorkflow: AcquireStage -> BuildServeStage -> UrlManifestStage ->
 │   │                               MeasurePageStage (Send) <-> CrawlDiscoveryStage -> AttributionStage ->
 │   │                               GapWorkerStage (Send) -> AssembleStage
-│   ├── site_model_builder.py       SiteModelBuilder / explore_site(): config, page assembly, validators, site facts, writers
+│   ├── site_model_builder.py       SiteModelBuilder / explore_site(): config, page assembly, validators, site facts
 │   ├── url_manifest.py             UrlManifestBuilder: adapters ∪ static params ∪ content ∪ sitemaps ∪ build output ∪ crawl
 │   ├── source_lens.py              SourceLens: per-page values + edit locations from source
-│   └── value_attribution.py        Attributor: served value -> file:line:col / data pointer / i18n key; ambiguity -> gap
+│   ├── value_attribution.py        Attributor: served value -> file:line:col / data pointer / i18n key; ambiguity -> gap
+│   └── issue_ranking.py            IssueRanker: ranked issues (severity, fact refs, fix target) for exploration summary.json
 │
 ├── repo_context/               RepoContextBuilder -> seo_reports/repo_context.json (references + hashes)
 ├── evidence/                   EvidenceBundleBuilder (legacy reports + corpus) and the read-only inspect CLI
-└── output/                     ExplorationWriter (sharded seo_reports/exploration/), IssueRanker, JSON schema validation
+└── output/                     ExplorationWriter (sharded seo_reports/exploration/), site_model_writer (site_model/*.json),
+                                JSON schema validation
 ```

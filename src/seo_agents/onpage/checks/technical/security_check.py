@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.site_reports.head_recipes import REDIRECT_WHERE, headers_where
-from seo_agents.onpage.checks.check_helpers import owns_site_items, page_headers, platform_change, result
+from seo_agents.onpage.checks.check_helpers import bare_host, owns_site_items, page_headers, platform_change, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 CHECK = 'security'
@@ -41,10 +41,6 @@ def host_of(url):
         return (urlsplit(url).hostname or '').lower() if isinstance(url, str) else ''
     except ValueError:
         return ''
-
-
-def bare(host):
-    return re.sub(r'^www\.', '', host or '')
 
 
 def site_or_advice(ctx, local, site_changes, advice, topic, text, change):
@@ -128,7 +124,7 @@ def mixed_content_findings(ctx, origin_host, advice, changes):
         if not insecure:
             continue
         target = ops.target_of(image.get('edit'), attr='src') if src.lower().startswith('http://') else None
-        if bare(host_of(insecure)) == bare(origin_host) and target:
+        if bare_host(host_of(insecure)) == bare_host(origin_host) and target:
             changes.append(ops.make_change(ctx, CHECK, 'images.src', src, 'https://' + src[len('http://'):], op='set_attr',
                                            target=target, confidence=0.85, impact='high',
                                            rationale='Mixed content: an http:// image on an https page is blocked or flagged by browsers'))

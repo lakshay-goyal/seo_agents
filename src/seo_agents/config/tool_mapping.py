@@ -49,7 +49,7 @@ TOOL_CLASSES = {
     'repo_context': f'{_RA}.repo_context.repo_context_builder:RepoContextBuilder',
     'evidence_bundle': f'{_RA}.evidence.evidence_bundle:EvidenceBundleBuilder',
     'exploration_writer': f'{_RA}.output.exploration_writer:ExplorationWriter',
-    'issue_ranking': f'{_RA}.output.issue_ranking:IssueRanker',
+    'issue_ranking': f'{_RA}.site_model.issue_ranking:IssueRanker',
     # ---- models (seo_agents/infrastructure/llm)
     'chat_model_factory': 'seo_agents.infrastructure.llm.chat_model_factory:ChatModelFactory',
     # ---- on-page stage (seo_agents/onpage)
@@ -59,7 +59,7 @@ TOOL_CLASSES = {
     'change_operations': 'seo_agents.onpage.changes.change_operations:ChangeOperations',
     'content_validators': 'seo_agents.onpage.validation.content_validators:ContentValidators',
     'page_preview_renderer': 'seo_agents.onpage.changes.page_preview_renderer:PagePreviewRenderer',
-    'site_level_builder': 'seo_agents.onpage.output.site_level_builder:SiteLevelBuilder',
+    'site_level_builder': 'seo_agents.onpage.changes.site_level_builder:SiteLevelBuilder',
     'onpage_output_writer': 'seo_agents.onpage.output.onpage_output_writer:OnpageOutputWriter',
     'pr_publisher': 'seo_agents.onpage.output.pr_publisher:OnpagePrPublisher',
     # ---- on-page content studio (seo_agents/onpage/content_studio)

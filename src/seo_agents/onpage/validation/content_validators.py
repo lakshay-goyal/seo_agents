@@ -17,6 +17,9 @@ VERIFY = re.compile(r'\[VERIFY:[^\]]*\]')
 INLINE_LINK = re.compile(r'<a\s+href="([^"]+)"\s*>(.*?)</a>', re.I | re.S)
 NUMBER = re.compile(r'(?<![\w/#.-])(?:[$€£₹]\s?)?\d[\d,]*(?:\.\d+)?\s?(?:%|\+|k|m|x)?(?![\w])', re.I)
 SELF_REFERENCE = re.compile(r'\b(this page|on this page|click here|see above|below you will find|welcome to)\b', re.I)
+WEAK_ALT = re.compile(r'(?i)^(?:image|img|photo|picture|screenshot|banner|icon|logo|untitled|[\w-]+\.(?:png|jpe?g|webp|gif|svg|avif))$')
+YEAR = re.compile(r'\b(19|20)\d{2}\b')
+SENTENCE_SPLIT = re.compile(r'(?<=[.!?])\s+')
 
 
 def strip_markup(text):

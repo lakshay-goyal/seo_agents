@@ -3,44 +3,12 @@
 from collections import Counter, defaultdict
 import hashlib
 import json
-from pathlib import PurePosixPath
 import re
-from urllib.parse import urljoin, urlsplit, urlunsplit
 
+from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import page_records, text_chunk
+from seo_agents.repo_analysis.tools.http.initial_response import resolve_destination, route_pattern
 from seo_agents.repo_analysis.tools.repository.repository_constants import REPORT_FILES
-from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape
-
-
-def origin(url):
-    parsed = urlsplit(url)
-    if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
-        return None
-    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
-    return parsed.scheme.lower(), parsed.hostname.lower(), port
-
-
-def route_pattern(url):
-    return bool(re.search(r'[\[\]{}*]|(?:^|/):[^/]+', urlsplit(url).path))
-
-
-def resolve_destination(raw, page_url, site_url=None, base_href=None):
-    base = urljoin(site_url or '', page_url)
-    if base_href:
-        base = urljoin(base, base_href)
-    resolved = urljoin(base, raw)
-    parsed = urlsplit(resolved)
-    if parsed.scheme and parsed.scheme not in {'http', 'https'}:
-        kind = 'action'
-    elif parsed.netloc:
-        kind = 'internal' if site_url and origin(resolved) == origin(site_url) else 'external' if site_url else 'absolute-unclassified'
-    else:
-        kind = 'internal'
-    if kind == 'internal' and PurePosixPath(parsed.path).suffix.lower() in {
-            '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif', '.zip', '.mp4', '.mp3', '.css', '.js'}:
-        kind = 'resource'
-    return {'resolved_url': resolved, 'destination': urlunsplit(parsed._replace(fragment='')),
-            'kind': kind, 'query': parsed.query, 'fragment': parsed.fragment,
-            'health': 'not-checked'}
+from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape, pointer_unescape
 
 
 def refs(value):
@@ -219,13 +187,11 @@ def build_evidence(state, *, site_url=None):
 
 def query_evidence(bundle, pointer='', *, offset=0):
     """Bounded JSON-pointer query; no re-extraction or model calls."""
-    # Lazy: keeps the legacy package (and langchain_core) out of the measurement / site-model import path.
-    from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import page_records, text_chunk
     value = bundle
     if pointer and not pointer.startswith('/'):
         raise ValueError('Expected a JSON pointer beginning with /')
     for token in pointer.split('/')[1:]:
-        token = token.replace('~1', '/').replace('~0', '~')
+        token = pointer_unescape(token)
         value = value[int(token)] if isinstance(value, list) else value[token]
     if isinstance(value, list):
         # Return compact record previews; each complete item remains addressable.

@@ -10,7 +10,8 @@
   F gap workers cheap-model sub-agents on small task packets (optional)
   G assemble    index.json (planning view) + site.json (site-level facts) + pages/<id>.json; validators
 
-Output files (when `output_dir` is given): index.json, site.json, pages/<page_id>.json.
+Output files (when `output_dir` is given, written by `output/site_model_writer.py`): index.json, site.json,
+pages/<page_id>.json.
 Every head/heading/link/image value carries `{value, method, edit, confidence}` where
 `edit.kind` is literal | json | yaml | markdown | i18n | prop | computed | cms | add.
 """
@@ -20,16 +21,18 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
 import re
 from urllib.parse import urljoin, urlsplit
 
-from seo_agents.repo_analysis.site_model.source_lens import CHROME
+from seo_agents.repo_analysis.measurement.html_summary import CHROME
+from seo_agents.repo_analysis.site_model.source_lens import field
 from seo_agents.repo_analysis.site_model.url_manifest import normalize_path
 from seo_agents.config.env_settings import env_flag
-from seo_agents.runtime.step_logger import log, progress
+from seo_agents.runtime.step_logger import progress
 
 SCHEMA = 'seo-site-model/1.0'
 EDIT_KINDS = {'literal', 'json', 'yaml', 'toml', 'markdown', 'i18n', 'prop', 'computed', 'cms', 'add'}
@@ -203,8 +206,7 @@ def grounding_issue(files, edit, value):
 
 
 def norm(value):
-    import html as _html
-    return ' '.join(_html.unescape(str(value)).split()).casefold()
+    return ' '.join(html.unescape(str(value)).split()).casefold()
 
 
 # ---------------------------------------------------------------- assembly
@@ -248,7 +250,6 @@ def explore_site(repo_path=None, *, site_url=None, render=None, build=None, run_
 
 
 def empty_page():
-    from seo_agents.repo_analysis.site_model.source_lens import field
     return {'composition': [], 'head': {'title': field(), 'description': field(), 'canonical': field(), 'robots': field(),
             'lang': field(), 'viewport': field(), 'og': {}, 'twitter': {}, 'hreflang': [], 'json_ld': [], 'keywords': field()},
             'headings': [], 'content': {'main_words': None, 'blocks': []}, 'links': {'out': [], 'in_count': None, 'click_depth': None},
@@ -686,20 +687,6 @@ def planning_index(snapshot, fingerprint, pages, site):
                            'Every value has {value, method, edit, confidence}; edit.kind tells how to change it '
                            '(literal|json|yaml|markdown|i18n|prop|computed|cms|add) and edit.file/line where.'),
             'pages': rows}
-
-
-def write_model(model, output_dir):
-    directory = Path(output_dir)
-    (directory / 'pages').mkdir(parents=True, exist_ok=True)
-    for stale in (directory / 'pages').glob('*.json'):
-        if stale.stem not in model['pages']:
-            stale.unlink()
-    for pid, page in model['pages'].items():
-        (directory / 'pages' / (pid + '.json')).write_text(json.dumps(page, indent=2, ensure_ascii=False, default=str) + '\n')
-    (directory / 'site.json').write_text(json.dumps(model['site'], indent=2, ensure_ascii=False, default=str) + '\n')
-    (directory / 'index.json').write_text(json.dumps(model['index'], indent=2, ensure_ascii=False, default=str) + '\n')
-    log('site model written: ' + str(directory) + ' (' + str(len(model['pages'])) + ' pages)')
-    return directory
 
 
 class SiteModelBuilder:

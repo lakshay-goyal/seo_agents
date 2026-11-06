@@ -11,7 +11,7 @@ from seo_agents.onpage.validation.content_policy import LIMITS
 from seo_agents.onpage.checks.check_helpers import brand, keywords_of, owns_site_items, researched_plan, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
-# ====================================================================== 13. head hygiene (deterministic)
+# ====================================================================== 12. head hygiene (deterministic)
 TITLE_MAX_PX = 580        # Google desktop SERP title, Arial 20px
 DESCRIPTION_MAX_PX = 920  # Google desktop SERP snippet, Arial 14px
 NEAR_DUPLICATE = 0.8

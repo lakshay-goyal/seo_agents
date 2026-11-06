@@ -6,10 +6,10 @@ batches are not comparable, so each keyword's result carries its `batch` (the ke
 
 from __future__ import annotations
 
-from seo_agents.infrastructure.seo_providers.dataforseo import EP_TRENDS, DataForSEOClient
+from seo_agents.infrastructure.seo_providers.dataforseo import BATCH_LIMITS, EP_TRENDS, DataForSEOClient
 from seo_agents.infrastructure.seo_providers.http_cache import utc_now
 
-BATCH = 5
+BATCH = BATCH_LIMITS[EP_TRENDS]
 
 
 class GoogleTrendsProvider:

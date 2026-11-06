@@ -20,17 +20,10 @@ from __future__ import annotations
 from datetime import date
 import re
 
-from seo_agents.onpage.checks.check_helpers import WEAK_ALT
 from seo_agents.onpage.validation import content_validators as v
-from seo_agents.onpage.validation.content_validators import shingles  # also imported from here by article_writer and tests
+from seo_agents.onpage.validation.content_policy import ARTICLE_LIMITS
+from seo_agents.onpage.validation.content_validators import WEAK_ALT, shingles  # shingles: tests import it from here
 
-ARTICLE_LIMITS = {
-    'TITLE_CHARS': (30, 60), 'H1_CHARS': (20, 75), 'DESCRIPTION_CHARS': (120, 160), 'INTRO_WORDS': (40, 70),
-    'H2_COUNT': (4, 12), 'WORDS': (900, 3500), 'TAKEAWAYS': (3, 5), 'TAGS': (3, 6), 'FAQ_ITEMS': (0, 6),
-    'FAQ_ANSWER_WORDS': (25, 70), 'LIST_ITEMS': (2, 10), 'LIST_ITEM_WORDS': (1, 40), 'SLUG_WORDS': (2, 6),
-    'SLUG_CHARS': (5, 60), 'ALT_CHARS': (5, 125), 'INTERNAL_LINKS': (3, 12), 'LINK_FROM': (1, 3),
-    'SOURCE_MAX_AGE_DAYS': (0, 730), 'SMALL_NUMBER': (0, 12), 'COPY_SHINGLE_WORDS': (12, 12),
-}
 SLUG_STOPWORDS = {'a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'for', 'on', 'with', 'your', 'our', 'is', 'are', 'how',
                   'what', 'why', 'best', 'guide'}
 CTR_POWER = ('how to', 'guide', 'checklist', 'step-by-step', 'step by step', 'examples', 'template', 'mistakes', ' vs ',
@@ -43,14 +36,9 @@ ALT_LEAD = re.compile(r'^(?:an?\s+)?(?:image|picture|photo|graphic|screenshot|il
 CITATION = re.compile(r'\[(S\d+)\]')
 IMAGE_FILE = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)+\.(?:webp|png|jpe?g|avif|svg)$')
 YEAR = re.compile(r'^(?:19|20)\d{2}$')
-
-
-def render_article_limits(text):
-    """Replace `{{A.NAME}}` with "low-high" and `{{A.NAME.max}}` / `{{A.NAME.min}}` with one bound (article skills)."""
-    for name, (low, high) in ARTICLE_LIMITS.items():
-        text = text.replace('{{A.' + name + '.max}}', str(high)).replace('{{A.' + name + '.min}}', str(low))
-        text = text.replace('{{A.' + name + '}}', f'{low}-{high}')
-    return text
+# JSON-schema fragments shared by the article planner and writer response schemas
+JSON_STR = {'type': 'string'}
+JSON_STRS = {'type': 'array', 'items': JSON_STR}
 
 
 # ---------------------------------------------------------------- URL

@@ -5,9 +5,8 @@ from datetime import datetime, timezone
 import platform
 from urllib.parse import urlsplit
 
-from seo_agents.repo_analysis.evidence.evidence_bundle import origin
 from seo_agents.repo_analysis.tools.http.http_probe import fetch_baseline
-from seo_agents.repo_analysis.tools.http.initial_response import extract_initial_response, reconcile_initial_responses
+from seo_agents.repo_analysis.tools.http.initial_response import extract_initial_response, origin, reconcile_initial_responses
 
 
 def validate_runtime_config(site_url, max_pages, timeout):

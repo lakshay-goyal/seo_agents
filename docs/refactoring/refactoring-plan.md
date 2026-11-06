@@ -4,6 +4,7 @@ Source of tasks: [repository-audit.md](repository-audit.md) (approved items only
 Evidence of completion: [acceptance-checklist.md](acceptance-checklist.md).
 
 **Status (2026-11-06): all tasks below are done and verified** (785 tests, behaviour snapshot identical); see the checklist.
+Review 2 re-verified them and fixed the remaining gaps: [remediation-checklist.md](remediation-checklist.md).
 
 ## Principles applied
 

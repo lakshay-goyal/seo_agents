@@ -12,7 +12,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ..contracts import (BusinessProfile, Decision, JudgeVerdict, KeywordCandidate, KeywordEvidence, KeywordRecord,
+from ..contracts import (BusinessProfile, JudgeVerdict, KeywordCandidate, KeywordEvidence, KeywordRecord,
                          PageBrief, ResearchTargets)
 from . import jev_questions as jq
 from .decision import decide, fill_quota, gate_verdict

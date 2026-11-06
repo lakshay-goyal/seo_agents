@@ -6,7 +6,8 @@ from pathlib import PurePosixPath
 import re
 import tomllib
 
-from seo_agents.repo_analysis.tools.repository.source_index import language_of
+from seo_agents.repo_analysis.tools.repository.source_index import glob_match, language_of
+from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import signal_profile
 
 DEPLOY_FILES = ('vercel.json', 'netlify.toml', '_redirects', '_headers', 'Dockerfile', 'firebase.json',
                 'app.yaml', 'wrangler.toml', 'render.yaml', 'fly.toml', 'Procfile', '.htaccess',
@@ -102,8 +103,6 @@ def _composer(index, path, deps, manifests):
 
 def framework_hints(index, deps):
     """Descriptive labels from the code-exploration skill; no agent depends on them."""
-    from seo_agents.repo_analysis.tools.repository.source_index import glob_match
-    from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import signal_profile
     hints = []
     for label, rule in signal_profile('code-exploration')['profile']['framework_markers'].items():
         evidence = [{'type': 'dependency', 'name': deps[d]['name'], 'version': deps[d].get('version'),

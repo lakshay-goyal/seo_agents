@@ -1,9 +1,45 @@
-"""Derived initial-HTML views. No rendering, crawl expansion or SEO verdicts."""
+"""Derived initial-HTML views, plus URL origin / destination resolution (also used by the evidence bundle).
+
+No rendering, crawl expansion or SEO verdicts."""
 
 from collections import Counter
+from pathlib import PurePosixPath
+import re
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from seo_agents.repo_analysis.tools.parsing.source_context import SourceHTML
-from seo_agents.repo_analysis.evidence.evidence_bundle import resolve_destination
+
+
+def origin(url):
+    parsed = urlsplit(url)
+    if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
+        return None
+    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    return parsed.scheme.lower(), parsed.hostname.lower(), port
+
+
+def route_pattern(url):
+    return bool(re.search(r'[\[\]{}*]|(?:^|/):[^/]+', urlsplit(url).path))
+
+
+def resolve_destination(raw, page_url, site_url=None, base_href=None):
+    base = urljoin(site_url or '', page_url)
+    if base_href:
+        base = urljoin(base, base_href)
+    resolved = urljoin(base, raw)
+    parsed = urlsplit(resolved)
+    if parsed.scheme and parsed.scheme not in {'http', 'https'}:
+        kind = 'action'
+    elif parsed.netloc:
+        kind = 'internal' if site_url and origin(resolved) == origin(site_url) else 'external' if site_url else 'absolute-unclassified'
+    else:
+        kind = 'internal'
+    if kind == 'internal' and PurePosixPath(parsed.path).suffix.lower() in {
+            '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif', '.zip', '.mp4', '.mp3', '.css', '.js'}:
+        kind = 'resource'
+    return {'resolved_url': resolved, 'destination': urlunsplit(parsed._replace(fragment='')),
+            'kind': kind, 'query': parsed.query, 'fragment': parsed.fragment,
+            'health': 'not-checked'}
 
 
 def extract_initial_response(response, response_ref, *, site_url):

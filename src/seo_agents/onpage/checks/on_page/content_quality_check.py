@@ -11,7 +11,7 @@ from seo_agents.onpage.validation.content_policy import LIMITS
 from seo_agents.onpage.checks.check_helpers import page_type, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
-# ====================================================================== 15. content quality (deterministic)
+# ====================================================================== 14. content quality (deterministic)
 THIN_WORDS = {'home': 250, 'article': 600, 'about': 150, 'contact': 150, 'collection': 150}
 THIN_DEFAULT = 300
 PARAGRAPH_MAX_WORDS = (LIMITS.get('PARAGRAPH_MAX_WORDS') or (1, 70))[1]
@@ -21,7 +21,6 @@ WORDS_PER_HEADING_MIN = 20
 BOILERPLATE_REPEATS = 3
 PLACEHOLDER = re.compile(r'(?i)\b(lorem ipsum|dolor sit amet|your text here|sample text|insert (?:text|content) here|'
                          r'placeholder text)\b')
-SENTENCE_SPLIT = re.compile(r'(?<=[.!?])\s+')
 
 
 def number(item):
@@ -143,7 +142,7 @@ def check_content_quality(ctx, prior=None, writer=None):
     # ---- repeated boilerplate sentences
     counts, sample = {}, {}
     for text in texts(ctx):
-        for sentence in SENTENCE_SPLIT.split(text):
+        for sentence in v.SENTENCE_SPLIT.split(text):
             key = v.normalize(sentence)
             if len(key.split()) >= 5:
                 counts[key] = counts.get(key, 0) + 1

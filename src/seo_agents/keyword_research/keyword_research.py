@@ -36,7 +36,7 @@ Why a per-page subgraph rather than one big batch state: pages are independent u
 different iteration, and a subgraph keeps the loop a plain LangGraph conditional edge over one page's state while
 the outer graph stays linear. The research_loop node fans the pages out over a ThreadPoolExecutor exactly like the
 on-page CheckNode does. Components (toolkit, generator, judge) are injected or built lazily from their modules
-(evidence/, generation/, judge/), so this module imports before they exist. Tools: config/tool_mapping.py.
+(evidence/, generation/, judge/), so importing this module does not load them. Tools: config/tool_mapping.py.
 """
 
 from __future__ import annotations
@@ -59,6 +59,7 @@ from seo_agents.keyword_research.keyword_text import domain_of, normalize, token
 from seo_agents.keyword_research.mapping.keyword_mapper import KeywordMapper, final_status, slot_of
 from seo_agents.keyword_research.output.keyword_output_writer import KeywordOutputWriter
 from seo_agents.keyword_research.page_selection import PageSelector, seed_queries
+from seo_agents.infrastructure.seo_providers.trends import BATCH as TRENDS_BATCH
 from seo_agents.runtime.state_reducers import merge_dicts
 from seo_agents.runtime.step_logger import done, log, start
 
@@ -68,7 +69,7 @@ SLOT_TARGETS = ('primary', 'secondary', 'question', 'conversational', 'short_tai
 LANGUAGE_NAMES = {'en': 'English', 'es': 'Spanish', 'fr': 'French', 'de': 'German', 'it': 'Italian', 'pt': 'Portuguese',
                   'nl': 'Dutch', 'hi': 'Hindi', 'ja': 'Japanese', 'ko': 'Korean', 'zh': 'Chinese', 'ar': 'Arabic',
                   'ru': 'Russian', 'pl': 'Polish', 'sv': 'Swedish', 'tr': 'Turkish'}
-TREND_GROUP = 5   # Google Trends compares at most 5 terms per request (the toolkit enforces trends.BATCH)
+TREND_GROUP = TRENDS_BATCH   # Google Trends compares at most 5 terms per request
 NOT_METRICS = {'provenance', 'error', 'errors', 'keyword', 'batch'}
 
 

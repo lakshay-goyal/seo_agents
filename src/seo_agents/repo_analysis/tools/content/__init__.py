@@ -1,1 +1,1 @@
-"""Content tools: page inventory, keyword extraction, local asset probing."""
+"""Content tools: page inventory, keyword extraction, robots.txt / sitemap parsing, local asset probing."""

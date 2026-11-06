@@ -10,10 +10,13 @@ from __future__ import annotations
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.site_reports.page_context_builder import page_brief
 from seo_agents.onpage.validation.content_policy import PAGE_TYPES, SITE_TYPES
-from seo_agents.onpage.checks.check_helpers import HYPOTHESIS, INTENTS, RESEARCHED, ROLES, STAGES, researched_plan, result, site_url_set
+from seo_agents.onpage.checks.check_helpers import HYPOTHESIS, RESEARCHED, researched_plan, result, site_url_set
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 1. search intent (small)
+INTENTS = {'informational', 'commercial', 'transactional', 'navigational', 'local'}
+STAGES = {'awareness', 'consideration', 'decision', 'retention'}
+ROLES = {'pillar', 'cluster', 'standalone'}
 INTENT_SCHEMA = {'type': 'object', 'required': ['primary_topic', 'intent', 'journey_stage', 'primary_query', 'secondary_queries',
                                                  'entities', 'user_questions', 'cluster', 'brand_name', 'site_type', 'page_type']}
 RESEARCHED_SCHEMA = {'type': 'object', 'required': ['primary_topic', 'entities', 'brand_name', 'site_type', 'page_type', 'answer_gap']}

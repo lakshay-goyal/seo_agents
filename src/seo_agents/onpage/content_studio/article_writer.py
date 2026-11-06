@@ -11,28 +11,25 @@ from __future__ import annotations
 
 import re
 
-from seo_agents.onpage.content_studio.article_rules import (ARTICLE_LIMITS, IMAGE_FILE, check_alt, check_ctr_title, check_facts,
-                                                     check_list, check_mermaid, check_overlap, check_table, check_title,
-                                                     shingles)
+from seo_agents.onpage.content_studio.article_rules import (IMAGE_FILE, JSON_STR, JSON_STRS, check_alt, check_ctr_title, check_facts,
+                                                     check_list, check_mermaid, check_overlap, check_table, check_title)
 from seo_agents.onpage.validation import content_validators as v
-from seo_agents.onpage.validation.content_policy import LIMITS
+from seo_agents.onpage.validation.content_policy import ARTICLE_LIMITS, LIMITS
 
-_STR = {'type': 'string'}
-_STRS = {'type': 'array', 'items': _STR}
 _BLOCK = {'type': 'object', 'required': ['tag'], 'properties': {
     'tag': {'type': 'string', 'enum': ['p', 'ul', 'ol', 'table', 'figure', 'image_brief', 'diagram', 'h3', 'blockquote']},
-    'text': _STR, 'items': _STRS, 'caption': _STR, 'header': _STRS, 'rows': {'type': 'array', 'items': _STRS},
-    'src': _STR, 'alt': _STR, 'filename': _STR, 'prompt': _STR, 'code': _STR}}
+    'text': JSON_STR, 'items': JSON_STRS, 'caption': JSON_STR, 'header': JSON_STRS, 'rows': {'type': 'array', 'items': JSON_STRS},
+    'src': JSON_STR, 'alt': JSON_STR, 'filename': JSON_STR, 'prompt': JSON_STR, 'code': JSON_STR}}
 ARTICLE_SCHEMA = {'type': 'object', 'required': ['title', 'h1', 'meta_description', 'intro', 'key_takeaways', 'sections', 'faq',
                                                  'tags', 'category', 'link_from'], 'properties': {
-    'title': _STR, 'h1': _STR, 'meta_description': _STR, 'intro': _STR, 'key_takeaways': _STRS,
+    'title': JSON_STR, 'h1': JSON_STR, 'meta_description': JSON_STR, 'intro': JSON_STR, 'key_takeaways': JSON_STRS,
     'sections': {'type': 'array', 'items': {'type': 'object', 'required': ['heading', 'blocks'],
-                                            'properties': {'heading': _STR, 'blocks': {'type': 'array', 'items': _BLOCK}}}},
+                                            'properties': {'heading': JSON_STR, 'blocks': {'type': 'array', 'items': _BLOCK}}}},
     'faq': {'type': 'array', 'items': {'type': 'object', 'required': ['question', 'answer'],
-                                       'properties': {'question': _STR, 'answer': _STR}}},
-    'tags': _STRS, 'category': _STR,
+                                       'properties': {'question': JSON_STR, 'answer': JSON_STR}}},
+    'tags': JSON_STRS, 'category': JSON_STR,
     'link_from': {'type': 'array', 'items': {'type': 'object', 'required': ['url', 'anchor'],
-                                             'properties': {'url': _STR, 'anchor': _STR}}}}}
+                                             'properties': {'url': JSON_STR, 'anchor': JSON_STR}}}}}
 BLOCKS = {'p', 'ul', 'ol', 'table', 'figure', 'image_brief', 'diagram', 'h3', 'blockquote'}
 
 
@@ -53,7 +50,7 @@ class ArticleValidator:
         self.brief = brief
         self.sources = research.get('sources') or []
         self.competitor_titles = research.get('titles') or []
-        self.copy_guard = set().union(*[shingles(t, ARTICLE_LIMITS['COPY_SHINGLE_WORDS'][0]) for t in research.get('texts') or []]) \
+        self.copy_guard = set().union(*[v.shingles(t, ARTICLE_LIMITS['COPY_SHINGLE_WORDS'][0]) for t in research.get('texts') or []]) \
             if research.get('texts') else set()
         self.links = links                  # {path: title}
         self.assets = assets                # {src: {...}}

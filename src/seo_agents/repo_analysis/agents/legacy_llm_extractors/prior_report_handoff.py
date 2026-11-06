@@ -1,7 +1,7 @@
 """Select useful earlier evidence for the next task without sharing conversations."""
 
 
-# Dependency DAG (graph.py): urls -> {page_structure, internal_links, media, metadata} -> content -> eeat.
+# Dependency DAG (legacy_extraction_workflow.py): urls -> {page_structure, internal_links, media, metadata} -> content -> eeat.
 # A category may only consult reports that are guaranteed complete before it starts.
 PRIOR_WORK = {
     'urls': {},

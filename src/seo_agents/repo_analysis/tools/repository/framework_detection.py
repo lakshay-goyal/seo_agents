@@ -7,7 +7,7 @@ Every detection keeps the evidence that triggered it; nothing is guessed silentl
 
 The fingerprint drives three later stages:
 - which route adapter / composition rules apply (`element_index`, `routes`);
-- how to build and serve the site (`runtime/build_serve.py`);
+- how to build and serve the site (`measurement/site_server.py`);
 - which few-shot examples a gap worker receives (progressive skill disclosure).
 """
 
@@ -225,7 +225,7 @@ def package_roots(paths):
     return sorted(found, key=lambda d: (d.count('/') if d else -1, d))
 
 
-def detect_sites(files, paths, deps_for=None):
+def detect_sites(files, paths):
     """Per package root: every framework above threshold. [{root, primary, family, score, frameworks}]"""
     sites = []
     for root in package_roots(paths):

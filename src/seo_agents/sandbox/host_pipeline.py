@@ -21,8 +21,6 @@ RUNTIME_MARKER = "/opt/seo_agents/.runtime_ready_agents_v3"
 RENDER_MARKER = "/opt/seo_agents/.runtime_ready_render_v1"
 SYNC_SUFFIXES = {'.py', '.md', '.json'}
 
-PR_URL_RE = re.compile(r"SEO_PR_URL=(\S+)")
-
 
 def host_src_dir():
     return Path(__file__).resolve().parents[2]

@@ -204,7 +204,6 @@ def write_research(out, state, files):
     return competitors_file, {'status': studio.get('status'), 'reason': studio.get('reason'), 'rows': rows} if studio else None
 
 
-
 def merge_site_inputs(rows):
     """Site-wide facts (scope 'site', same id on every page) are asked once, listing every page that needs them."""
     out, by_id = [], {}
@@ -217,6 +216,7 @@ def merge_site_inputs(rows):
             by_id[row['id']] = {**row, 'urls': [row.get('url')]}
             out.append(by_id[row['id']])
     return out
+
 
 class OnpageOutputWriter:
     """Tool: write seo_reports/onpage/ (index, pages/<id>.json, site.json, client_inputs.json)."""

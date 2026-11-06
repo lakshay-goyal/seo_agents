@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.validation.content_policy import LIMITS
-from seo_agents.onpage.checks.check_helpers import brand, intent_of, keywords_of, names_of, question_coverage, result
+from seo_agents.onpage.checks.check_helpers import brand, intent_of, keywords_of, names_of, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 PLACEMENTS_REQUIRED = ['title', 'h1', 'first_100_words', 'meta_description']
@@ -17,6 +17,15 @@ SELF_START = ('it ', 'this ', 'these ', 'they ', 'he ', 'she ', 'we ', 'here ', 
 
 
 # ====================================================================== 2. keyword plan (deterministic)
+def question_coverage(ctx, question, ignore=()):
+    """Is the question answered today: an H2/H3 that covers it, followed by a paragraph?"""
+    for s in ctx['sections']:
+        if s.get('heading') and (s.get('level') or 2) in (2, 3) and v.covers_question(question, s['heading'], ignore=ignore):
+            para = next((b['text'] for b in s['blocks'] if b.get('tag') in ('p', 'li', 'dd', None) and b.get('text')), None)
+            return {'heading': s['heading'], 'answered': bool(para), 'answer_words': len(v.words(para or ''))}
+    return {'heading': None, 'answered': False, 'answer_words': 0}
+
+
 def placements(ctx, query, copy, first_100, h1, h2):
     return {
         'title': v.contains_query(ctx['title'], query), 'h1': any(v.contains_query(t, query) for t in h1),

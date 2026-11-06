@@ -54,7 +54,7 @@ from seo_agents.onpage.checks.checklist import CHECKS
 from seo_agents.onpage.content_studio.competitor_research import CompetitorResearch, page_insights
 from seo_agents.onpage.content_studio.content_studio import ArticleStudio, market_of
 from seo_agents.onpage.output.onpage_output_writer import OnpageOutputWriter
-from seo_agents.onpage.output.site_level_builder import SiteLevelBuilder
+from seo_agents.onpage.changes.site_level_builder import SiteLevelBuilder
 from seo_agents.site_reports.page_context_builder import PageContextBuilder
 from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, select_page_ids
 from seo_agents.onpage.writer.content_writer import ContentWriter, WriterFailed

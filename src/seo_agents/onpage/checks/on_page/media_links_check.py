@@ -9,7 +9,7 @@ from seo_agents.onpage.changes import page_preview_renderer as render
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.site_reports.exploration_reports import clean
 from seo_agents.onpage.validation.content_policy import LIMITS
-from seo_agents.onpage.checks.check_helpers import WEAK_ALT, brand, intent_of, plan_of, result
+from seo_agents.onpage.checks.check_helpers import brand, intent_of, plan_of, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 4. image alts + anchors + new links (small)
@@ -22,7 +22,7 @@ def alt_status(image):
         return 'missing'
     if not clean(alt):
         return 'empty'
-    if WEAK_ALT.match(clean(alt)) or len(clean(alt)) < 5:
+    if v.WEAK_ALT.match(clean(alt)) or len(clean(alt)) < 5:
         return 'generic'
     edit = image.get('alt_edit') or {}
     if edit.get('composed_from') or edit.get('kind') == 'computed':

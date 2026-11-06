@@ -17,6 +17,7 @@ from seo_agents.infrastructure.llm.json_parsing import parse_json_object
 from seo_agents.runtime.step_logger import log
 from seo_agents.repo_analysis.agents.gap_workers.gap_answer_validation import ENUM_KEYS, SCHEMAS, validate
 from seo_agents.repo_analysis.agents.gap_workers.gap_task_prompts import TASK_SKILL, load_skill
+from seo_agents.repo_analysis.tools.routing.framework_route_adapters import substitute
 
 GAP_CODE_VERSION = '2.0.0'  # bump when packets, validators or apply() change: invalidates both caches
 
@@ -159,12 +160,15 @@ def solve_uncached(task, family=None, *, model_factory=None):
 def finish(task, result):
     """Attach derived outputs (instances_suggested) so the orchestrator can feed them back to the manifest."""
     if task['task'] == 'enumerate_instances' and result['answer'].get('group') not in {None, 'none'}:
-        from seo_agents.repo_analysis.site_model.url_manifest import substitute
         group = next((g for g in task.get('_groups') or [] if g['id'] == result['answer']['group']), None)
         if group:
-            route = task['packet']['route']
-            result['instances_suggested'] = [substitute(route, str(v)) for v in group['values'][:500]]
+            result['instances_suggested'] = suggested_urls(task['packet']['route'], group)
     return result
+
+
+def suggested_urls(route, group):
+    """Concrete URLs for a route pattern from an enumerated group's values (first 500)."""
+    return [substitute(route, str(v)) for v in group['values'][:500]]
 
 
 def majority(answers, enum_keys=None):

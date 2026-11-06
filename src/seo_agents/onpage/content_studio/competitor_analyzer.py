@@ -23,11 +23,11 @@ import re
 from statistics import median
 
 from seo_agents.onpage.validation import content_validators as v
+from seo_agents.onpage.validation.content_validators import YEAR
 
 POWER_WORDS = ('guide', 'checklist', 'how to', 'best', 'step-by-step', 'step by step', 'examples', 'template', 'mistakes',
                ' vs ', 'explained', 'complete', 'ultimate', 'proven', 'free', 'quick', 'easy', 'simple', 'tips', 'ways',
                'why', 'what is', 'tutorial', 'beginner', 'comparison', 'checklist', 'strategies', 'tools')
-YEAR = re.compile(r'\b(19|20)\d{2}\b')
 STALE_DAYS = 730
 
 

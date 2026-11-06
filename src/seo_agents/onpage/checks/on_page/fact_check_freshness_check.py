@@ -13,13 +13,13 @@ import re
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.validation.content_policy import LIMITS
+from seo_agents.onpage.validation.content_validators import YEAR
 from seo_agents.onpage.checks.check_helpers import (brand, first_main_edit, intent_of, keywords_of, names_of, numbers_allowed, page_type,
                                                     plan_of, result, strings_in)
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 11. fact-check + freshness (deterministic)
 FRESH_CONTEXT = re.compile(r'(?i)(©|copyright|updated|as of|latest|since|in (19|20)\d\d|current|new|this year)')
-YEAR = re.compile(r'\b(19|20)\d{2}\b')
 SKIP_STRING_KEYS = {'@id', '@type', 'url', 'src', 'href', '@context', 'image', 'logo', 'item', 'sameAs', 'dateModified', 'email',
                     'isPartOf', 'mainEntityOfPage', 'inLanguage'}
 # Fields whose text is a claim about the client (alts describe an image, anchors name a link target).

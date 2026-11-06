@@ -15,12 +15,11 @@ from seo_agents.onpage.content_studio.article_rules import CITATION
 from seo_agents.onpage.structured_data import schema_facts as facts
 from seo_agents.onpage.structured_data import schema_nodes as nodes
 from seo_agents.onpage.structured_data import schema_rules as rules
-
-LINK = re.compile(r'<a\s+href="([^"]+)"\s*>(.*?)</a>', re.I | re.S)
+from seo_agents.onpage.validation.content_validators import INLINE_LINK
 
 
 def inline(text, numbering, sources):
-    text = LINK.sub(lambda m: f'[{m.group(2).strip()}]({m.group(1)})', text or '')
+    text = INLINE_LINK.sub(lambda m: f'[{m.group(2).strip()}]({m.group(1)})', text or '')
     text = re.sub(r'</?strong>', '**', text)
     text = re.sub(r'</?em>', '*', text)
     text = re.sub(r'</?code>', '`', text)

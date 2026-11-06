@@ -10,6 +10,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from seo_agents.repo_analysis.tools.content.asset_probe import probe_asset
 from seo_agents.repo_analysis.tools.repository.repository_constants import SKIP_DIRS
 
 MAX_FILES = 2000          # source/text files loaded; binary assets have their own budget below
@@ -209,7 +210,6 @@ def snapshot_repository(repo_path=None, *, max_files=None, max_file_bytes=None, 
                     # Content hash, not mtime: identity must survive a fresh clone.
                     assets[relative]['sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
                 if path.suffix.lower() in {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'}:
-                    from seo_agents.repo_analysis.tools.content.asset_probe import probe_asset
                     asset_probes += 1
                     assets[relative].update(probe_asset(path))
                 row.update(status='asset', mtime_ns=info.st_mtime_ns)

@@ -5,7 +5,6 @@ Used by `onpage/writer/content_writer.py` (ContentWriter) and `keyword_research/
 holds the plumbing both of them run:
 
     split_principle_sections(text, id_prefix)  '## P1 ...' sections of a _principles.md, keyed by id
-    system_message(system, model)              cacheable system message (prompt_caching.cached_system_message)
     SkillWriter                                the attempt / escalation / repair loop
 
 A subclass sets `label_prefix` and `attempts_env`, and implements `load_skill(name)`, `skill_ladder(name)` and
@@ -34,10 +33,6 @@ def split_principle_sections(text, id_prefix):
         key = title.split()[0] if re.match(re.escape(id_prefix) + r'\d+\b', title) else 'output'
         sections[key] = '## ' + part.strip()
     return sections
-
-
-def system_message(system, model=None):
-    return cached_system_message(system, model)
 
 
 class SkillWriter:
@@ -92,7 +87,7 @@ class SkillWriter:
 
     def ask(self, model, system, packet, history):
         from langchain_core.messages import AIMessage, HumanMessage
-        messages = [system_message(system, getattr(model, 'bound', model)),
+        messages = [cached_system_message(system, getattr(model, 'bound', model)),
                     HumanMessage(content=json.dumps(packet, ensure_ascii=False, default=self.packet_json_default))]
         for raw, feedback in history:
             messages += [AIMessage(content=raw), HumanMessage(content=onpage_writer_retry_feedback(feedback))]

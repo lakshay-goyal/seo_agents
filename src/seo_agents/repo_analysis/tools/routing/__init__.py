@@ -1,1 +1,1 @@
-"""Routing tools: framework route adapters, head recipes, generic route discovery."""
+"""Routing tools: framework route adapters, generic route discovery."""

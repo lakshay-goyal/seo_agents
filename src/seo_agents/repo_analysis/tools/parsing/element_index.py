@@ -34,7 +34,7 @@ import posixpath
 import re
 from pathlib import PurePosixPath
 
-from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape
+from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape, pointer_unescape
 
 MASK = ''
 SEMANTIC = {'main', 'nav', 'header', 'footer', 'aside', 'article', 'section'}
@@ -42,8 +42,6 @@ COMPONENT_SECTIONS = {'header': 'header', 'siteheader': 'header', 'topbar': 'hea
                       'navigation': 'nav', 'menu': 'nav', 'mainnav': 'nav', 'sidebar': 'aside', 'footer': 'footer',
                       'sitefooter': 'footer', 'main': 'main', 'article': 'article', 'layout': None}
 VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}
-TEXT_TAGS = {'title', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'p', 'li', 'label', 'figcaption', 'summary',
-             'th', 'td', 'dt', 'dd', 'blockquote', 'span', 'strong', 'em', 'option', 'caption', 'legend', 'small', 'time'}
 MAX_ELEMENTS_PER_FILE = 6000
 MAX_TEXT = 1500
 
@@ -1255,7 +1253,7 @@ def index_data_file(file, source, data_sink, i18n):
         line = line or first_line(source, value)
         record = data_record(file, pointer, value, line, 'i18n' if is_i18n else 'data', **scalar_span(source_lines, line, value))
         if is_i18n:
-            tokens = [t.replace('~1', '/').replace('~0', '~') for t in pointer.split('/')[1:]]
+            tokens = [pointer_unescape(t) for t in pointer.split('/')[1:]]
             # Rails/Shopify catalogs nest under the locale code; strip it from the key.
             if tokens and re.fullmatch(r'[a-z]{2}(?:[-_][A-Za-z]{2})?', tokens[0]) and suffix in {'.yml', '.yaml'}:
                 tokens = tokens[1:]

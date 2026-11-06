@@ -54,10 +54,6 @@ def keyword_key(keyword: str) -> frozenset[str]:
     return frozenset(meaningful or tokens)
 
 
-def is_variant(a: str, b: str) -> bool:
-    return keyword_key(a) == keyword_key(b)
-
-
 # ---------------------------------------------------------------- provenance in reasons
 def cite(evidence: KeywordEvidence, name: str) -> str:
     metric = evidence.metrics.get(name)

@@ -12,7 +12,7 @@ from seo_agents.onpage.validation.content_policy import LIMITS
 from seo_agents.onpage.checks.check_helpers import result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
-# ====================================================================== 14. heading structure (deterministic)
+# ====================================================================== 13. heading structure (deterministic)
 NO_H2_WORDS = 300
 
 

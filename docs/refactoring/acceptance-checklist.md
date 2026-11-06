@@ -87,7 +87,7 @@ files green.
 | K2 | [x] | `research_toolkit` imports `keyword_text.normalize`; identical output checked over every Unicode code point |
 | K3 | [x] | `labs_intent`, `volume_kd_note` used in 3 places; strings byte-identical |
 | K4 | [x] | `_enrich_serp`; metric write order unchanged |
-| K5 | [x] | `attempt()` used 9x; `except Exception` in `keyword_research.py` 13 -> 7 (the rest do more than record); new `ProviderErrorTests` pins all 7 labels, the 200-char cut and order, passed before and after |
+| K5 | [x] | `attempt()` called at 8 sites (review 2 corrected the earlier "9x", which counted the definition); `except Exception` in `keyword_research.py` 13 -> 7 (the rest do more than record); new `ProviderErrorTests` pins all 7 labels, the 200-char cut and order, passed before and after |
 | K6 | [x] | one `CommandResult`; `LocalResult`/`DockerResult` aliases (imported by tests) |
 | K7 | [x] | `docker_stdout` 0 refs; `run_docker` |
 | K8 | [x] | `prepare_pr` (validation + content), `create_pr` git/gh sequence unchanged; `test_sandbox_security` |
@@ -120,3 +120,20 @@ files green.
 
 - All DEFER/REJECT items in the audit (look-alike helpers with different semantics, legacy extractor internals,
   `env_flag` variants, splitting `keyword_research.py`, narrowing fallback excepts, lazy `PIP_DEPS`).
+
+## Review 2 (independent structural review, 2026-11-06)
+
+Details and per-item evidence: [remediation-checklist.md](remediation-checklist.md).
+
+| Gate | Result |
+| --- | --- |
+| Plan-task re-verification | all tasks confirmed; K5 (count), K12 (constant still tripled) and the B3 follow-up (undocumented `discovered_by` effect) were partial and are fixed / documented |
+| New findings | 45 (P1 21, P2 8, P3 16 groups); all feasible ones done |
+| G1 tests | 796 passed (8 new boundary rules) |
+| G2 behaviour | 1,056 snapshot files, 0 differences except embedded offline-error traceback line numbers (41 files) |
+| G3 imports | `test_import_boundaries.py` now also enforces sub-package directions inside `onpage` and `repo_analysis` |
+| G5 legacy package | 0 `legacy_llm_extractors` modules on the site-model path |
+| G6 orchestrator / main | identical |
+| G8 lint | `ruff --select F src` clean (the pre-existing `Decision` import is gone) |
+| Open | see remediation-checklist "Open items" (B3 aliasing choice, K20 needs a `main.py` docstring edit) |
+

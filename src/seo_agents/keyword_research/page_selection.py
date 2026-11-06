@@ -1,5 +1,5 @@
 """Exploration JSON (seo_reports/) -> one contracts.PageBrief per selectable page, plus the site packet the business
-profiler reads. Reuses the on-page loader and context builder so both stages see the same page."""
+profiler reads. Reuses the shared loader and PageContextBuilder from site_reports/ so both stages see the same page."""
 
 from __future__ import annotations
 
@@ -7,10 +7,8 @@ import re
 
 from seo_agents.keyword_research.contracts import PageBrief
 from seo_agents.keyword_research.keyword_text import domain_of
-from seo_agents.site_reports.page_context_builder import PageContextBuilder, page_brief
+from seo_agents.site_reports.page_context_builder import TITLE_SPLIT, PageContextBuilder, page_brief
 from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, clean, select_page_ids
-
-TITLE_SPLIT = re.compile(r'\s+[|—–-]\s+|\s*\|\s*')
 
 
 def page_type_guess(url):

@@ -13,11 +13,15 @@ import re
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.site_reports.page_context_builder import facts
-from seo_agents.onpage.checks.check_helpers import (ADVICE_TOPICS, brand, intent_of, keywords_of, numbers_allowed, page_type,
-                                                    plan_of, result, site_type)
+from seo_agents.onpage.checks.check_helpers import (brand, intent_of, keywords_of, numbers_allowed, page_type, plan_of, result,
+                                                    site_type)
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 5. E-E-A-T / AEO advice (small, optional)
+ADVICE_TOPICS = {'eeat.authorship', 'eeat.experience', 'eeat.expertise', 'eeat.authority', 'eeat.trust', 'eeat.citations',
+                 'eeat.contact', 'eeat.policies',
+                 'aeo.definition', 'aeo.summary', 'aeo.entity_consistency', 'aeo.questions', 'aeo.faq_schema', 'aeo.howto',
+                 'geo.llms_txt', 'geo.same_as', 'geo.entity_statements', 'content.depth', 'content.freshness'}
 ADVICE_SCHEMA = {'type': 'object', 'required': ['advice', 'missing_facts']}
 
 

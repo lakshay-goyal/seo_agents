@@ -42,11 +42,15 @@ def pointer_escape(token):
     return str(token).replace('~', '~0').replace('/', '~1')
 
 
+def pointer_unescape(token):
+    return token.replace('~1', '/').replace('~0', '~')
+
+
 def resolve_pointer(document, pointer):
     """Strict RFC 6901 lookup: raises KeyError / IndexError / ValueError when the pointer does not resolve."""
     value = document
     for token in pointer.split('/')[1:]:
-        token = token.replace('~1', '/').replace('~0', '~')
+        token = pointer_unescape(token)
         if isinstance(value, list):
             if not token.isascii() or not token.isdigit() or str(int(token)) != token:
                 raise ValueError('Invalid JSON array index')

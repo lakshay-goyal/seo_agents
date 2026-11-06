@@ -56,8 +56,6 @@ class JsonCache:
         self.directory = Path(directory)
         self.ttl_seconds = ttl_days * 86400
         self.enabled = enabled
-        self.hits = 0
-        self.misses = 0
 
     @classmethod
     def from_env(cls):
@@ -80,12 +78,9 @@ class JsonCache:
         try:
             entry = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
-            self.misses += 1
             return None
         if time.time() - entry.get('stored_at', 0) > self.ttl_seconds:
-            self.misses += 1
             return None
-        self.hits += 1
         return entry.get('data')
 
     def set(self, key: str, data: Any, *, endpoint: str = ''):

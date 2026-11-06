@@ -22,31 +22,48 @@ Paths are relative to `src/seo_agents/`.
 The table describes the intended direction. Only the rules below are enforced, by
 `tests/test_import_boundaries.py`, which parses imports (including imports inside functions) and fails on:
 
+- `main.py` importing `repo_analysis`, `keyword_research`, `onpage` or `site_reports`
 - `repo_analysis` importing `keyword_research`, `onpage`, `site_reports` or `sandbox`
-- `keyword_research` importing `onpage`
+- `keyword_research` importing `onpage`, `repo_analysis` or `sandbox`
+- `onpage` importing `repo_analysis` or `sandbox`
 - `sandbox` importing `keyword_research` or `onpage`
-- `site_reports` importing a feature package
+- `site_reports` importing a feature package or `infrastructure`
 - `infrastructure` importing a feature package (`infrastructure/llm` may use `config` and `runtime`)
 - `config` or `runtime` importing a feature package or `infrastructure`
 - `onpage/checks/on_page` or `onpage/checks/technical` importing `onpage/content_studio`
+- `onpage/writer`, `onpage/validation`, `onpage/changes` or `onpage/structured_data` importing `onpage/checks`,
+  `onpage/content_studio` or `onpage/output` (and `validation` importing `writer`)
+- `repo_analysis/tools` importing `agents`, `evidence`, `site_model`, `measurement` or `output`;
+  `repo_analysis/agents` importing `site_model`, `output` or `measurement`; `repo_analysis/measurement` importing
+  `agents`, `site_model`, `output` or `evidence`; `repo_analysis/output` importing `agents`
 
 Not enforced: `config/tool_mapping.py` names feature classes as `'module:Class'` strings (a registry, resolved
-lazily), and the "May import" columns (only the "Must not import" directions are checked; `sandbox` reaching
-`keyword_research` / `onpage` transitively through `orchestrator` is allowed).
+lazily), the `orchestrator.py` row, and the rest of the "May import" columns; `sandbox` reaching
+`keyword_research` / `onpage` transitively through `orchestrator` is allowed.
 
 `onpage` depending on `keyword_research` is allowed (one direction only): `onpage/content_studio/` uses
 `keyword_research.contracts.Market`, `keyword_research.evidence.ProviderResearchToolkit` (for live SERP results) and
 `keyword_research.evidence.metrics_compute`.
 
 Inside `repo_analysis`, agents (`agents/**`) import parsers from `tools/**`, never from another agent; pure
-text parsers shared by several agents live in `tools/` (for example `tools/repository/hosting_rules.py`,
-`tools/content/robots_sitemap.py`). Inside `onpage`, shared change builders (`platform_change`,
+text parsers shared by several agents live in `tools/` (for example `tools/repository/hosting_rules.py` for hosting
+redirects and response headers, `tools/content/robots_sitemap.py`). `tools/` never imports `agents/`, `evidence/`,
+`site_model/`, `measurement/` or `output/`; agents and `measurement/` never import `site_model/` or `output/`
+(enforced). Issue ranking (an SEO rule set) lives in `site_model/issue_ranking.py`; `output/` only writes files. Inside `onpage`, `writer/`, `validation/`, `changes/` and `structured_data/` are building blocks: they never import
+`checks/`, `content_studio/` or `output/` (enforced). Content limits (`LIMITS`, `ARTICLE_LIMITS`) live in
+`validation/content_policy.py`, shared regexes (`WEAK_ALT`, `YEAR`, `SENTENCE_SPLIT`, `INLINE_LINK`) in
+`validation/content_validators.py`, and site-level change building in `changes/site_level_builder.py`. Shared change builders (`platform_change`,
 `page_headers`, `owns_site_items`, ...) live in `checks/check_helpers.py` and hosting tables (`HEADERS_WHERE`,
 `REDIRECT_WHERE`, ...) in `site_reports/head_recipes.py`. A check may reuse another check's pure predicates in one
 direction only (`technical_check` -> `indexability_check` robots helpers, `page_plan_check` ->
-`heading_structure_check.primary_h1`, and `qa_consolidation_check` reads the checks it consolidates); no cycles.
+`heading_structure_check.primary_h1`, and `qa_consolidation_check` reads the checks it consolidates); no other
+cycles.
 
-Known exceptions: none. The framework head-recipe table (`config/framework_head_recipes.py`) is shared data, so both
+Known exceptions: `checks/qa_consolidation_check.py` (`check_qa`) and
+`checks/on_page/fact_check_freshness_check.py` import `checks/checklist.CHECKS` inside a function. `checklist` imports
+both modules, so these function-level imports are the only import cycles in `onpage`; both read the global `CHECKS`
+rather than the workflow's `checks=` tuple (audit C-D6, deferred because fixing it changes the graph state shape).
+No package-level exception exists. The framework head-recipe table (`config/framework_head_recipes.py`) is shared data, so both
 `repo_analysis` and `site_reports/head_recipes.py` import it from `config`. An exception would be added as a
 `(module, imported)` pair to `ALLOWED` in the test (a test fails if an entry no longer matches a real import).
 
@@ -66,6 +83,7 @@ Known exceptions: none. The framework head-recipe table (`config/framework_head_
 | git clone / commit / push, GitHub PR | `sandbox/git/repository_clone.py`, `sandbox/git/pull_request.py` | orchestrator step 1, publish phase |
 | git commit / push of `seo_reports/onpage/` (`onpage --publish`) | `onpage/output/pr_publisher.py` | `python -m seo_agents.onpage --publish` only |
 | Served-site HTTP probes (canonical host, robots/sitemap, served files) | `repo_analysis/measurement/served_probes.py` | site model (`probe_site`, `live_sitemap_urls`) |
+| Served-site HTTP baseline (one URL per isolated worker, redirects recorded) | `repo_analysis/tools/http/http_probe.py` (`fetch_baseline`) | site model, `measurement/page_renderer.py`, `measurement/served_probes.py` |
 | Playwright rendering | `repo_analysis/measurement/page_renderer.py` | site model |
 | Lighthouse CLI / PageSpeed Insights API | `repo_analysis/measurement/lighthouse_audit.py` | site model |
 | Competitor page fetch, DuckDuckGo HTML fallback | `onpage/content_studio/competitor_fetcher.py` | `CompetitorResearch`, `ArticleStudio` |

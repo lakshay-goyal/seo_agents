@@ -10,7 +10,7 @@ Shopify themes (JSON + Liquid templates), WordPress classic and block themes
 (template hierarchy), Ghost, Django, Flask/FastAPI, Laravel, Rails, Express,
 ASP.NET Razor Pages, static HTML and code-declared SPA routers (React Router,
 Vue Router, Angular, Solid/Preact routers) including nested `children`.
-Unknown stacks fall back to the generic routes skill (`tools/routes.py`).
+Unknown stacks fall back to the generic routes skill (`tools/routing/route_discovery.py`).
 """
 
 from __future__ import annotations
@@ -22,9 +22,16 @@ from pathlib import PurePosixPath
 from seo_agents.repo_analysis.tools.parsing.element_index import load_aliases, resolve_module, tree_sitter_parser
 
 DYNAMIC = re.compile(r'\[[^\]]+\]|(?:^|/):\w+|\{[^}]+\}|<[^>]+>|\*')
+# One route placeholder in any framework syntax: [[...x]], [...x], [x], :x(?), {x}, <x> / <conv:x>, *
+PLACEHOLDER = re.compile(r'\[\[?\.\.\.[^\]/]+\]?\]|\[[^\]/]+\]|:[A-Za-z_]\w*\??|\{[^}/]+\}|<(?:[^:>/]+:)?[^>/]+>|\*')
 INTERCEPTING = re.compile(r'^\((?:\.{1,3}|\.\.\)\(\.\.)\)')  # Next intercepting routes: (.)x (..)x (..)(..)x (...)x
 I18N_PARAMS = {'locale', 'lang', 'lng', 'language', 'hl'}
 TEST_PATH = re.compile(r'(?:^|/)(?:tests?|__tests__|fixtures|spec|e2e|cypress|playwright|stories|node_modules)/|\.(?:test|spec|stories)\.')
+
+
+def substitute(pattern, value):
+    """Fill the first placeholder of a route pattern with `value`."""
+    return PLACEHOLDER.sub(lambda _: str(value), pattern, count=1)
 
 
 def row(url, template, adapter, kind='page', **extra):
@@ -550,7 +557,7 @@ def find_template(files, name, directories):
     return matches[0] if len(matches) == 1 else None
 
 
-def python_view_template(files, view_ref, decl_file):
+def python_view_template(files, view_ref):
     """views.home -> render(request, 'home.html') -> templates/home.html."""
     module, _, function = view_ref.rpartition('.')
     candidates = [p for p in files if p.endswith('views.py') or p.endswith('/views/' + function + '.py')]
@@ -584,7 +591,7 @@ def django_routes(files):
                 name = re.search(r'''template_name\s*=\s*['"]([^'"]+)''', target + files[path][match.end():match.end() + 200])
                 template = find_template(files, name.group(1), ['templates/']) if name else None
             else:
-                template = python_view_template(files, target.replace('.as_view()', ''), path)
+                template = python_view_template(files, target.replace('.as_view()', ''))
             url = '/' + (prefix + pattern).lstrip('^').rstrip('$')
             rows.append(row(url, template or path, 'django-urls', line=line, declared_in=path, template_resolved=bool(template)))
     for path in sorted(p for p in files if p.endswith('urls.py')):
@@ -665,7 +672,7 @@ def laravel_routes(files):
 
 
 def rails_routes(files):
-    """config/routes.rb with namespace/scope/nested resources (structural parser in tools/routes.py)."""
+    """config/routes.rb with namespace/scope/nested resources (structural parser in tools/routing/route_discovery.py)."""
     from seo_agents.repo_analysis.tools.routing.route_discovery import rails_routes as nested_rails_routes
     rows = []
     source = files.get('config/routes.rb', '')

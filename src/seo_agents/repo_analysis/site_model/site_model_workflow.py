@@ -16,7 +16,7 @@ Map-reduce fan-out with `Send`:
     CrawlDiscoveryStage (pure Python)
     AttributionStage    UrlManifestBuilder, SourceLens, Attributor, Lighthouse / link checks / probes, GapWorkerAgent.build_tasks
     GapWorkerStage      GapWorkerAgent.solve
-    AssembleStage       GapWorkerAgent.apply, site_model_builder helpers, ExplorationWriter
+    AssembleStage       GapWorkerAgent.apply, site_model_builder helpers, site_model_writer, ExplorationWriter
 """
 
 from __future__ import annotations
@@ -333,10 +333,11 @@ class AssembleStage:
     name = 'assemble'
 
     def __call__(self, state):
-        from seo_agents.repo_analysis.site_model import site_model_builder as sm
         from seo_agents.repo_analysis.agents.gap_workers.gap_worker_agent import GapWorkerAgent
+        from seo_agents.repo_analysis.measurement.html_summary import CHROME
+        from seo_agents.repo_analysis.output.site_model_writer import write_model
+        from seo_agents.repo_analysis.site_model import site_model_builder as sm
         gap_worker = GapWorkerAgent()
-        from seo_agents.repo_analysis.site_model.source_lens import CHROME
         config = state['config']
         model_pages = state['model_pages']
         by_id = {page['id']: page for page in model_pages}
@@ -367,7 +368,7 @@ class AssembleStage:
         site['timings'] = dict(config.get('_timings') or {})
         model = {'index': index_view, 'site': site, 'pages': {page['id']: page for page in model_pages}}
         if config.get('output_dir'):
-            sm.write_model(model, config['output_dir'])
+            write_model(model, config['output_dir'])
             from seo_agents.repo_analysis.output.exploration_writer import ExplorationWriter
             exploration_dir = os.getenv('SEO_EXPLORATION_DIR') or Path(config['output_dir']).parent / 'exploration'
             ExplorationWriter().write(model, exploration_dir, root=config.get('root'), files=state['snapshot']['files'],
@@ -417,7 +418,9 @@ def crawl_errors(measured, found):
 
 def expand_suggested_instances(model_pages, manifest_pages, config):
     """Gap feedback loop (one pass, no recursion): instances a gap worker found for a dynamic route
-    (e.g. slugs in a data file) become source-only pages instead of being dropped."""
+    (e.g. slugs in a data file) become source-only pages instead of being dropped. A suggested URL that is
+    already a page adds 'gap-suggested' to its manifest row's discovered_by, and so to the model page's too,
+    because the page shares that list with the manifest row."""
     import copy
     from seo_agents.repo_analysis.site_model.url_manifest import merge_suggested_instances, page_id
     sources = [page for page in model_pages if page.get('instances_suggested')]
@@ -551,13 +554,8 @@ class SiteModelWorkflow:
     CrawlDiscoveryStage, AttributionStage, GapWorkerStage, AssembleStage. Tools per stage: config/tool_mapping.py.
     """
 
-    stages = STAGES
-
     def __init__(self, config):
         self.config = config
-
-    def build_graph(self, checkpointer=None):
-        return build_site_graph(checkpointer)
 
     def run(self, snapshot=None):
         return run_site_graph(self.config, snapshot=snapshot)

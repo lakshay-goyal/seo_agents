@@ -1,7 +1,7 @@
-"""Hosting and framework redirect/rewrite rules parsed from config files (pure text parsing).
+"""Hosting and framework redirect/rewrite rules and response headers parsed from config files (pure text parsing).
 
 Every rule becomes one row `{from, to, status, kind: redirect|rewrite, file, line}`. Rewrites (internal,
-URL unchanged) are never reported as redirects.
+URL unchanged) are never reported as redirects. Header rows are `{for, name, value, file, line?}`.
 """
 
 import json
@@ -249,3 +249,61 @@ def redirect_rules(index):
             seen.add(key)
             unique.append(rule)
     return unique
+
+
+# ---------------------------------------------------------------- response headers
+def headers_file(index, path):
+    rows, current = [], None
+    for number, line in enumerate(index.lines(path), 1):
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        if not line[:1].isspace():
+            current = line.strip()
+            continue
+        if ':' in line and current:
+            name, value = line.strip().split(':', 1)
+            rows.append({'for': current, 'name': name.strip(), 'value': value.strip(), 'file': path, 'line': number})
+    return rows
+
+
+def headers_json(index, path):
+    try:
+        document = json.loads(index.files[path])
+    except ValueError:
+        return []
+    hosting = document.get('hosting', document) if isinstance(document, dict) else {}
+    if isinstance(hosting, list):
+        hosting = hosting[0] if hosting else {}
+    rows = []
+    for entry in (hosting.get('headers') or []) if isinstance(hosting, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        source = entry.get('source') or entry.get('route')
+        headers = entry.get('headers') or []
+        items = headers.items() if isinstance(headers, dict) else ((h.get('key'), h.get('value')) for h in headers if isinstance(h, dict))
+        for name, value in items:
+            rows.append({'for': source, 'name': name, 'value': value, 'file': path})
+    global_headers = (document.get('globalHeaders') or {}) if isinstance(document, dict) else {}
+    rows += [{'for': '/*', 'name': k, 'value': v, 'file': path} for k, v in global_headers.items()]
+    return rows
+
+
+def headers_toml(index, path):
+    try:
+        document = tomllib.loads(index.files[path])
+    except (tomllib.TOMLDecodeError, ValueError):
+        return []
+    rows = []
+    for entry in document.get('headers', []) or []:
+        for name, value in ((entry.get('values') or {}) if isinstance(entry, dict) else {}).items():
+            rows.append({'for': entry.get('for'), 'name': name, 'value': value, 'file': path})
+    return rows
+
+
+def headers_server(index, path):
+    rows = []
+    for number, line in enumerate(index.lines(path), 1):
+        match = re.match(r'\s*(?:add_header|Header\s+(?:always\s+)?set)\s+"?([\w-]+)"?\s+"?([^";]+)', line)
+        if match:
+            rows.append({'for': None, 'name': match.group(1), 'value': match.group(2).strip(), 'file': path, 'line': number})
+    return rows

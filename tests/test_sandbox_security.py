@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from seo_agents.sandbox.git.repository_clone import clone_command, clone_repo, repo_folder
-from seo_agents.sandbox.container_entrypoint import site_model_files
+from seo_agents.sandbox.report_bundle import site_model_files
 from seo_agents.sandbox.git.pull_request import create_pr, safe_relative
 from seo_agents.sandbox.runners.local_runner import LocalResult
 from seo_agents.sandbox.github_url_validation import is_valid_github_url

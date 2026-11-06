@@ -13,11 +13,11 @@ import re
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from seo_agents.repo_analysis.tools.routing.framework_route_adapters import adapter_routes, content_instances, static_params
+from seo_agents.repo_analysis.tools.routing.framework_route_adapters import (PLACEHOLDER, adapter_routes, content_instances,
+                                                                            static_params, substitute)
 from seo_agents.repo_analysis.tools.parsing.safe_xml_parser import safe_xml_fromstring as safe_fromstring
 
 PAGE_KINDS = {'page', 'content-page', 'archive', 'alternate-template', 'template', 'server-route'}
-PLACEHOLDER = re.compile(r'\[\[?\.\.\.[^\]/]+\]?\]|\[[^\]/]+\]|:[A-Za-z_]\w*\??|\{[^}/]+\}|<(?:[^:>/]+:)?[^>/]+>|\*')
 
 
 def page_id(url):
@@ -115,10 +115,6 @@ def pattern_regex(pattern, optional_rest=False):
     return re.compile('^' + (''.join(parts) or '/') + '/?$')
 
 
-def substitute(pattern, value):
-    return PLACEHOLDER.sub(lambda _: str(value), pattern, count=1)
-
-
 def sitemap_urls_from_source(files):
     urls = []
     for path, text in sorted(files.items()):
@@ -130,8 +126,6 @@ def sitemap_urls_from_source(files):
             for element in root.iter():
                 if element.tag.rsplit('}', 1)[-1] == 'loc' and element.text:
                     urls.append((element.text.strip(), 'sitemap:' + path))
-        elif PurePosixPath(path).name == 'robots.txt':
-            continue
     return urls
 
 

@@ -1,7 +1,7 @@
 """Single source of truth for on-page limits, priorities and field groups.
 
-Validators, skill prompts (via `{{NAME}}` placeholders in SKILL.md) and the consolidation pass all read these
-constants, so a prompt can never promise a limit the validator does not enforce (audit §8, §13).
+Validators, skill prompts (via `{{NAME}}` / article `{{A.NAME}}` placeholders in SKILL.md) and the consolidation pass
+all read these constants, so a prompt can never promise a limit the validator does not enforce (audit §8, §13).
 """
 
 from __future__ import annotations
@@ -37,6 +37,24 @@ def render_limits(text):
     for name, (low, high) in LIMITS.items():
         text = text.replace('{{' + name + '.max}}', str(high)).replace('{{' + name + '.min}}', str(low))
         text = text.replace('{{' + name + '}}', f'{low}-{high}')
+    return text
+
+
+# ------------------------------------------------------------------ new articles (content studio, `{{A.NAME}}` in skills)
+ARTICLE_LIMITS = {
+    'TITLE_CHARS': (30, 60), 'H1_CHARS': (20, 75), 'DESCRIPTION_CHARS': (120, 160), 'INTRO_WORDS': (40, 70),
+    'H2_COUNT': (4, 12), 'WORDS': (900, 3500), 'TAKEAWAYS': (3, 5), 'TAGS': (3, 6), 'FAQ_ITEMS': (0, 6),
+    'FAQ_ANSWER_WORDS': (25, 70), 'LIST_ITEMS': (2, 10), 'LIST_ITEM_WORDS': (1, 40), 'SLUG_WORDS': (2, 6),
+    'SLUG_CHARS': (5, 60), 'ALT_CHARS': (5, 125), 'INTERNAL_LINKS': (3, 12), 'LINK_FROM': (1, 3),
+    'SOURCE_MAX_AGE_DAYS': (0, 730), 'SMALL_NUMBER': (0, 12), 'COPY_SHINGLE_WORDS': (12, 12),
+}
+
+
+def render_article_limits(text):
+    """Replace `{{A.NAME}}` with "low-high" and `{{A.NAME.max}}` / `{{A.NAME.min}}` with one bound (article skills)."""
+    for name, (low, high) in ARTICLE_LIMITS.items():
+        text = text.replace('{{A.' + name + '.max}}', str(high)).replace('{{A.' + name + '.min}}', str(low))
+        text = text.replace('{{A.' + name + '}}', f'{low}-{high}')
     return text
 
 

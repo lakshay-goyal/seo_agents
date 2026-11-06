@@ -17,7 +17,6 @@ from seo_agents.onpage.validation import content_validators as v
 
 SUPPORT_MIN = 0.25
 REVIEW_AFTER_DAYS = 180
-SENTENCE = re.compile(r'(?<=[.!?])\s+')
 
 
 def article_texts(article):
@@ -36,7 +35,7 @@ def fact_check(article, sources, run_date):
     by_id = {s['id']: s for s in sources}
     cited_sentences, weak = [], []
     for where, text in article_texts(article):
-        for sentence in SENTENCE.split(v.strip_markup(text)):
+        for sentence in v.SENTENCE_SPLIT.split(v.strip_markup(text)):
             ids = CITATION.findall(sentence)
             if not ids:
                 continue

@@ -823,7 +823,8 @@ Inconsistencies (small):
   `exploration_reports._url_key:87`, `schema_facts._path:510`, `hreflang.norm:78`. Also `www.`-stripping host helpers in
   `competitor_research.domain:27`, `competitor_fetcher.SerpSource.fallback:195`, `accessibility_check.link_name:22`,
   `page_context_builder._host_of:188`. Merging them is a behaviour change per call site. DEFER. Rejected as a single sweep.
-- C-D6: `check_qa` (`qa_consolidation_check.py:170`, lazy import to break a cycle) and `write_outputs` (`:81`) iterate the
+- C-D6: `check_qa` (`qa_consolidation_check.py:170`, lazy import to break a cycle), `fact_check_freshness_check`
+  (same lazy import; added in review 2) and `write_outputs` (`:81`) iterate the
   global `CHECKS`. Passing the workflow's check order through state would be cleaner but touches state shape. DEFER.
 - C-D7: Results are mutated in place downstream. `check_qa:179` writes `change['serves']` into earlier checks' change dicts,
   and `build_site` rewrites QA changes (C13 documents that). Copying would change object identity that later

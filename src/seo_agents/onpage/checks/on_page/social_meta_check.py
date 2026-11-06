@@ -11,6 +11,7 @@ from seo_agents.site_reports.exploration_reports import value
 from seo_agents.onpage.checks.check_helpers import add_target, brand, page_type, plan_of, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
+
 # ====================================================================== 10. social meta (deterministic)
 def absolute(ctx, src):
     """Absolute URL for a share image (social crawlers do not resolve relative og:image paths)."""

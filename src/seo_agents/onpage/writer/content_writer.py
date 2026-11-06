@@ -1,7 +1,7 @@
 """Skill-guided LLM writer: relevant principles + one skill -> JSON answer -> validator -> repair loop.
 
 The system prompt holds only the principle sections a skill lists in its `principles:` frontmatter (audit §8: the full
-_principles.md was ~19% of input and mostly irrelevant), with numeric limits rendered from `policy.LIMITS` so the prompt
+_principles.md was ~19% of input and mostly irrelevant), with numeric limits rendered from `content_policy.LIMITS` so the prompt
 and the validator can never disagree. The system block is marked cacheable when the model layer supports it.
 
 Environment:
@@ -22,8 +22,7 @@ from seo_agents.config.models import (ARTICLE_WRITER_MAX_TOKENS, ONPAGE_MID_REAS
 from seo_agents.config.prompts import ONPAGE_PROMPTS_DIR
 from seo_agents.config.prompts.prompt_files import split_frontmatter
 from seo_agents.infrastructure.llm.skill_writer import SkillWriter, split_principle_sections
-from seo_agents.onpage.content_studio.article_rules import render_article_limits
-from seo_agents.onpage.validation.content_policy import render_limits
+from seo_agents.onpage.validation.content_policy import render_article_limits, render_limits
 
 SKILLS_DIR = ONPAGE_PROMPTS_DIR
 TIERS = ('small', 'haiku', 'mid')
@@ -51,7 +50,7 @@ def load_skill(name):
     parts = [sections['intro']] + [sections[p] for p in wanted if p in sections]
     if meta.get('kind') == 'llm':
         parts.append(sections.get('output', ''))
-    body = render_article_limits(render_limits(body.strip()))  # article skills use {{A.NAME}} (content/article_rules)
+    body = render_article_limits(render_limits(body.strip()))  # article skills use {{A.NAME}} (content_policy.ARTICLE_LIMITS)
     return '\n\n'.join(p for p in parts if p) + '\n\n# Skill: ' + name + '\n' + body, meta
 
 
@@ -65,8 +64,8 @@ def skill_catalog():
 
 
 def skill_ladder(name):
-    """Tier per attempt: the skill's `tier:`/`ladder:` frontmatter (tools/llm.py helpers), escalating to mid only
-    after two validation failures. SEO_ONPAGE_TIER forces the starting tier for every skill."""
+    """Tier per attempt: the skill's `tier:`/`ladder:` frontmatter (infrastructure/llm/model_tiers.ladder_for_skill),
+    escalating to mid only after two validation failures. SEO_ONPAGE_TIER forces the starting tier for every skill."""
     meta = dict(load_skill(name)[1])
     forced = os.getenv('SEO_ONPAGE_TIER')
     if forced:

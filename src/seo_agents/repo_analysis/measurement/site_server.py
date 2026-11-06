@@ -624,7 +624,8 @@ def build_and_serve(repo_path, fingerprint, *, site_url=None, build=None, timeou
 
 
 def start_preview(manager, preview, package_dir, fingerprint, identity, log, limitations):
-    """Run the package's preview script and wait for it; None when it never answered (limitation recorded)."""
+    """Run the package's preview script and wait for it; None when it did not start or never answered
+    (limitation recorded; the caller then falls back to source-only)."""
     port = free_port()
     scripts = read_json(package_dir / 'package.json').get('scripts') or {}
     argv, extra = preview_command(manager, preview, scripts.get(preview), port)
@@ -637,7 +638,7 @@ def start_preview(manager, preview, package_dir, fingerprint, identity, log, lim
     except OSError as error:
         log_file.close()
         limitations.append('Preview server could not start (' + type(error).__name__ + '); source-only mode.')
-        return Served('source-only', log=log, limitations=limitations)
+        return None
     log_file.close()
     base = f'http://127.0.0.1:{port}'
     if wait_for(base, 90, paths=known_routes(fingerprint), process=process):

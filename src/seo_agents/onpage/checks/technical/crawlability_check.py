@@ -1,10 +1,10 @@
 """Check 20 (deterministic): site crawlability - robots.txt rules, sitemap coverage, host consolidation, crawl errors,
 orphans / click depth, redirected / blocked links, favicon, custom 404, pagination, AMP.
 
-Site-wide items are emitted as `site_changes` with fixed change ids (site_level_builder dedupes them across pages) or as
+Site-wide items are emitted as `site_changes` with fixed change ids (changes/site_level_builder dedupes them across pages) or as
 advice emitted once per run (from the home page, or the first model URL when the home page is not in the model).
 Per-page advice only for page-specific facts (sitemap coverage of this URL, pagination). `indexability` owns per-URL
-robots.txt blocking; `link_hygiene` owns per-page orphan / depth notes; `site_level_builder` creates missing
+robots.txt blocking; `link_hygiene` owns per-page orphan / depth notes; `changes/site_level_builder` creates missing
 robots.txt / sitemap.xml / llms.txt files.
 """
 

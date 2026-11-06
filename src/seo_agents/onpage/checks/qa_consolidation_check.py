@@ -17,7 +17,8 @@ from seo_agents.onpage.checks.on_page.heading_structure_check import outline, sk
 from seo_agents.onpage.checks.technical.link_hygiene_check import internal_nofollow
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
-# ====================================================================== 12. QA: scope gate + consolidation + checklist (deterministic)
+
+# ====================================================================== 21. QA: scope gate + consolidation + checklist (deterministic)
 def outcome(changes, *fields):
     return change_state([c for c in changes if c['field'].startswith(fields)])
 

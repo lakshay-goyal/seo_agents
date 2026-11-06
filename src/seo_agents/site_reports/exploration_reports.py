@@ -180,9 +180,6 @@ def blocks(page):
     return [b for b in (page.get('content') or {}).get('blocks') or [] if isinstance(b, dict)]
 
 
-TEXT_TAGS = {'p', 'li', 'span', 'div', 'td', 'th', 'dd', 'dt', 'blockquote', 'figcaption', 'label', 'small', 'strong', 'em', 'a', 'button', 'summary'}
-
-
 def copy_text(page, limit=1800):
     """Visible copy in document order (headings + text blocks), capped by words."""
     parts, total = [], 0

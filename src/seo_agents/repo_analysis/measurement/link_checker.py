@@ -13,7 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
+
+from seo_agents.repo_analysis.tools.http.http_probe import NoRedirect
 
 USER_AGENT = 'Mozilla/5.0 (compatible; seo-agents-linkcheck/1.0)'
 RETRY_WITH_GET = {403, 404, 405, 429, 501}
@@ -24,11 +26,6 @@ BOT_WALL_HOSTS = ('linkedin.com', 'twitter.com', 'x.com', 'instagram.com', 'face
                   'crunchbase.com', 'cloudflare.com')
 BOT_WALL_STATUS = {999, 401, 403, 429, 503}
 CHALLENGE_HEADERS = ('cf-mitigated', 'x-amzn-waf-action', 'x-datadome', 'x-px-blocked')
-
-
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 def bot_wall(url, status, headers=None):
@@ -56,7 +53,7 @@ def _request(opener, url, method, timeout):
 
 
 def check_url(url, timeout=10, opener=None):
-    opener = opener or build_opener(_NoRedirect())
+    opener = opener or build_opener(NoRedirect())
     chain, current = [], url
     for _ in range(7):
         try:

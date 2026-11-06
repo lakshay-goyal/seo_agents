@@ -58,6 +58,12 @@ This layout is already in place (ADR 0001). The refactor works **inside** these 
 Shared helpers: a helper used by two or more modules of one package lives in that package's helper module (e.g.
 `onpage/checks/check_helpers.py`); a helper used across packages lives in the lowest layer both may import.
 
+Accepted residuals (review 2, recorded rather than moved): `repo_analysis/output/exploration_writer.py`
+`Builder.structured_data` (recommended schema types per URL) and `Builder.images` (DPR overserve / LCP-candidate flag)
+derive two small view fields inside the writer; `site_model/site_model_builder.py` still orchestrates the Lighthouse
+and link-check runs (`run_lighthouse`, `run_link_checks`). Moving them would split one-line rules from the only view
+that uses them.
+
 ## 5. Dependency rules
 
 Unchanged from [dependency-rules.md](../architecture/dependency-rules.md) and enforced by

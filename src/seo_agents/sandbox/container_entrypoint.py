@@ -15,7 +15,6 @@ import sys
 
 sys.path.insert(0, "/opt/seo_agents/src")
 
-from seo_agents.sandbox.report_bundle import BUNDLE_DIR, directory_files, site_model_files  # noqa: F401 - re-exported
 from seo_agents.runtime.step_logger import done, log, start
 
 

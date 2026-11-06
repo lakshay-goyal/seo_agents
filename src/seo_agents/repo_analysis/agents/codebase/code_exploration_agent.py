@@ -8,9 +8,9 @@ config: many SEO fixes (redirect status, soft 404, headers) live there rather th
 import json
 from pathlib import PurePosixPath
 import re
-import tomllib
 
-from seo_agents.repo_analysis.tools.repository.hosting_rules import redirect_rules
+from seo_agents.repo_analysis.tools.repository.hosting_rules import (headers_file, headers_json, headers_server, headers_toml,
+                                                                   redirect_rules)
 from seo_agents.repo_analysis.tools.repository.project_profile import analyze_project
 from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import run_signal_profile
 from seo_agents.repo_analysis.agents.base_agent import RepoAnalysisAgent
@@ -22,76 +22,19 @@ HOSTS = [('vercel.json', 'vercel'), ('netlify.toml', 'netlify'), ('wrangler.toml
          ('.htaccess', 'apache'), ('nginx.conf', 'nginx'), ('Caddyfile', 'caddy')]
 
 
-def _headers_file(index, path):
-    rows, current = [], None
-    for number, line in enumerate(index.lines(path), 1):
-        if not line.strip() or line.lstrip().startswith('#'):
-            continue
-        if not line[:1].isspace():
-            current = line.strip()
-            continue
-        if ':' in line and current:
-            name, value = line.strip().split(':', 1)
-            rows.append({'for': current, 'name': name.strip(), 'value': value.strip(), 'file': path, 'line': number})
-    return rows
-
-
-def _headers_json(index, path):
-    try:
-        document = json.loads(index.files[path])
-    except ValueError:
-        return []
-    hosting = document.get('hosting', document) if isinstance(document, dict) else {}
-    if isinstance(hosting, list):
-        hosting = hosting[0] if hosting else {}
-    rows = []
-    for entry in (hosting.get('headers') or []) if isinstance(hosting, dict) else []:
-        if not isinstance(entry, dict):
-            continue
-        source = entry.get('source') or entry.get('route')
-        headers = entry.get('headers') or []
-        items = headers.items() if isinstance(headers, dict) else ((h.get('key'), h.get('value')) for h in headers if isinstance(h, dict))
-        for name, value in items:
-            rows.append({'for': source, 'name': name, 'value': value, 'file': path})
-    global_headers = (document.get('globalHeaders') or {}) if isinstance(document, dict) else {}
-    rows += [{'for': '/*', 'name': k, 'value': v, 'file': path} for k, v in global_headers.items()]
-    return rows
-
-
-def _headers_toml(index, path):
-    try:
-        document = tomllib.loads(index.files[path])
-    except (tomllib.TOMLDecodeError, ValueError):
-        return []
-    rows = []
-    for entry in document.get('headers', []) or []:
-        for name, value in ((entry.get('values') or {}) if isinstance(entry, dict) else {}).items():
-            rows.append({'for': entry.get('for'), 'name': name, 'value': value, 'file': path})
-    return rows
-
-
-def _headers_server(index, path):
-    rows = []
-    for number, line in enumerate(index.lines(path), 1):
-        match = re.match(r'\s*(?:add_header|Header\s+(?:always\s+)?set)\s+"?([\w-]+)"?\s+"?([^";]+)', line)
-        if match:
-            rows.append({'for': None, 'name': match.group(1), 'value': match.group(2).strip(), 'file': path, 'line': number})
-    return rows
-
-
 def deployment_config(index):
     names = {PurePosixPath(p).name: p for p in index.paths(exclude_tests=True)}
     hosts = [host for name, host in HOSTS if name in names]
     headers = []
     for name, path in names.items():
         if name == '_headers':
-            headers += _headers_file(index, path)
+            headers += headers_file(index, path)
         elif name in {'vercel.json', 'firebase.json', 'staticwebapp.config.json'}:
-            headers += _headers_json(index, path)
+            headers += headers_json(index, path)
         elif name == 'netlify.toml':
-            headers += _headers_toml(index, path)
+            headers += headers_toml(index, path)
         elif name == '.htaccess' or re.match(r'nginx.*\.conf$', name):
-            headers += _headers_server(index, path)
+            headers += headers_server(index, path)
     rules = redirect_rules(index)
     trailing = None
     for name in ('vercel.json',):

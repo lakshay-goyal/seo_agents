@@ -3,11 +3,17 @@
 Layers (allowed direction ->):
     config, runtime                    no feature package
     infrastructure                     config, runtime (adapters for external services)
-    site_reports                       read side of the exploration JSON; no feature package
-    repo_analysis                      feature; no other feature package
-    keyword_research                   feature; never imports onpage
-    onpage                             feature; checks/on_page + checks/technical never import content_studio
-    orchestrator, main, sandbox        composition roots; sandbox never imports keyword_research or onpage
+    site_reports                       read side of the exploration JSON; no feature package, no infrastructure
+    repo_analysis                      feature; no other feature package; tools never import agents, evidence,
+                                       site_model, measurement or output; agents and measurement never import
+                                       site_model or output
+    keyword_research                   feature; never imports onpage, repo_analysis or sandbox
+    onpage                             feature; never imports repo_analysis or sandbox;
+                                       checks/on_page + checks/technical never import content_studio;
+                                       writer / validation / changes / structured_data never import checks,
+                                       content_studio or output
+    orchestrator, main, sandbox        composition roots; sandbox never imports keyword_research or onpage;
+                                       main never imports a stage package directly
 """
 
 import ast
@@ -71,21 +77,37 @@ def test_every_module_imports(module):
 
 
 RULES = [
+    ('seo_agents.main', ('seo_agents.repo_analysis', 'seo_agents.keyword_research', 'seo_agents.onpage',
+                         'seo_agents.site_reports')),
     ('seo_agents.repo_analysis', ('seo_agents.keyword_research', 'seo_agents.onpage', 'seo_agents.site_reports',
                                   'seo_agents.sandbox')),
-    ('seo_agents.keyword_research', ('seo_agents.onpage',)),
+    ('seo_agents.keyword_research', ('seo_agents.onpage', 'seo_agents.repo_analysis', 'seo_agents.sandbox')),
+    ('seo_agents.onpage', ('seo_agents.repo_analysis', 'seo_agents.sandbox')),
     ('seo_agents.sandbox', ('seo_agents.keyword_research', 'seo_agents.onpage')),
-    ('seo_agents.site_reports', tuple(f for f in FEATURES if f != 'seo_agents.site_reports')),
+    ('seo_agents.site_reports', tuple(f for f in FEATURES if f != 'seo_agents.site_reports')
+     + ('seo_agents.infrastructure',)),
     ('seo_agents.infrastructure', FEATURES),
-    # adapters for third-party data / Jev import no feature package at all
-    ('seo_agents.infrastructure.seo_providers', FEATURES),
-    ('seo_agents.infrastructure.typesafe', FEATURES),
-    # the model layer may use config + runtime only
-    ('seo_agents.infrastructure.llm', FEATURES),
     ('seo_agents.config', FEATURES + ('seo_agents.infrastructure',)),
     ('seo_agents.runtime', FEATURES + ('seo_agents.infrastructure',)),
     ('seo_agents.onpage.checks.on_page', ('seo_agents.onpage.content_studio',)),
     ('seo_agents.onpage.checks.technical', ('seo_agents.onpage.content_studio',)),
+    # onpage building blocks sit below the checks, the content studio and the output writers
+    ('seo_agents.onpage.writer', ('seo_agents.onpage.content_studio', 'seo_agents.onpage.checks')),
+    ('seo_agents.onpage.validation', ('seo_agents.onpage.checks', 'seo_agents.onpage.content_studio',
+                                      'seo_agents.onpage.writer', 'seo_agents.onpage.output')),
+    ('seo_agents.onpage.changes', ('seo_agents.onpage.checks', 'seo_agents.onpage.content_studio',
+                                   'seo_agents.onpage.output')),
+    ('seo_agents.onpage.structured_data', ('seo_agents.onpage.checks', 'seo_agents.onpage.content_studio',
+                                           'seo_agents.onpage.output')),
+    # repo_analysis: tools are the bottom layer; agents and measurement never reach up into the site model or output
+    ('seo_agents.repo_analysis.tools', ('seo_agents.repo_analysis.agents', 'seo_agents.repo_analysis.evidence',
+                                        'seo_agents.repo_analysis.site_model', 'seo_agents.repo_analysis.measurement',
+                                        'seo_agents.repo_analysis.output')),
+    ('seo_agents.repo_analysis.agents', ('seo_agents.repo_analysis.site_model', 'seo_agents.repo_analysis.output',
+                                         'seo_agents.repo_analysis.measurement')),
+    ('seo_agents.repo_analysis.measurement', ('seo_agents.repo_analysis.agents', 'seo_agents.repo_analysis.site_model',
+                                              'seo_agents.repo_analysis.output', 'seo_agents.repo_analysis.evidence')),
+    ('seo_agents.repo_analysis.output', ('seo_agents.repo_analysis.agents',)),
 ]
 
 

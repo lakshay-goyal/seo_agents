@@ -163,6 +163,7 @@ def hosting(site, file_paths=()):
             return name
     return None
 
+
 SOFT_404_WHERE = {
     'vercel': 'vercel.json: replace the catch-all rewrite "/(.*)" -> /index.html with rewrites for real routes only, and ship a '
               '404.html (served with status 404)',

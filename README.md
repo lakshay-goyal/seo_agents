@@ -144,7 +144,8 @@ The only on-page step that reads the web (never the client source):
    each: live SERP for its primary keyword -> competitor fetch + patterns + title inspiration + dated fact passages ->
    `article-writer` (mid) -> deterministic validator with repair loop -> fact check -> Markdown + JSON-LD.
 
-Enforced on every article (`content_studio/article_rules.py`, `content_studio/article_writer.py`):
+Enforced on every article (`content_studio/article_rules.py`, `content_studio/article_writer.py`; numeric limits in
+`validation/content_policy.py` `ARTICLE_LIMITS`):
 
 | Area | Rule |
 | --- | --- |
@@ -346,7 +347,7 @@ Set `OPENROUTER_API_KEY` and a tool-calling `OPENROUTER_MODEL` in `.env`. Agent
 mode is the default (`SEO_EXPLORATION_MODE=agent`) and fails explicitly if the model
 is disabled or extraction cannot be verified. To use the previous deterministic
 React/Next.js extractor offline, set `SEO_EXPLORATION_MODE=static` (or pass
-`mode="static"` to `run_onpage_graph`). `SEO_NO_LLM=1` alone does not select static
+`mode="static"` to `run_legacy_extraction`). `SEO_NO_LLM=1` alone does not select static
 mode. No model key is required for static mode or JSON-only analysis.
 
 Model responses use a combined reasoning/output cap of 32,768 tokens by default
@@ -365,7 +366,7 @@ source snapshot. This setting is configurable (1–100) and invalidates resume r
 
 ## Corpus evidence and read-only exploration
 
-`run_onpage_graph` also returns `state["evidence"]`, a separate version 1.0 bundle.
+`run_legacy_extraction` also returns `state["evidence"]`, a separate version 1.0 bundle.
 It contains the seven reports, complete **captured** textual source corpus, asset
 inventory, file roles/capture states, cached AST import/data-source candidates,
 local JSON values with JSON pointers, Markdown references, literal HTML evidence,

@@ -6,9 +6,11 @@ import re
 
 from seo_agents.repo_analysis.agents.gap_workers.gap_answer_validation import EDIT_KINDS, EEAT_KEYS
 from seo_agents.repo_analysis.agents.gap_workers.gap_task_prompts import LIMITS
+from seo_agents.repo_analysis.agents.gap_workers.gap_task_solver import suggested_urls
 
 # ---------------------------------------------------------------- application
-def resolve_pointer(page, pointer):
+def _page_item(page, pointer):
+    """Lenient page lookup by a slash path (no RFC 6901 unescaping); None when a step is missing."""
     parts = pointer.strip('/').split('/')
     target = page
     for part in parts:
@@ -35,7 +37,7 @@ def apply(task, result, page, ctx):
     answer = result['answer']
     method = 'llm:' + str(result['tier'])
     if task['task'] == 'attribute_value':
-        item = resolve_pointer(page, task['field'])
+        item = _page_item(page, task['field'])
         if item is None or answer['candidate'] == 'none':
             return False
         chosen = next(c for c in task['packet']['candidates'] if c['id'] == answer['candidate'])
@@ -82,8 +84,7 @@ def apply(task, result, page, ctx):
         group = next(g for g in task['_groups'] if g['id'] == answer['group'])
         urls = result.get('instances_suggested')
         if urls is None:
-            from seo_agents.repo_analysis.site_model.url_manifest import substitute
-            urls = [substitute(page['route'], str(v)) for v in group['values'][:500]]
+            urls = suggested_urls(page['route'], group)
         page['instances_suggested'] = {'urls': urls, 'source': {'file': group['file'], 'pointer_pattern': group['pointer_pattern']},
                                        'method': method}
         return True

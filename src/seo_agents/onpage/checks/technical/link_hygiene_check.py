@@ -10,7 +10,7 @@ from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.checks.check_helpers import bare_host, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
-# ====================================================================== 16. link hygiene (deterministic)
+# ====================================================================== 15. link hygiene (deterministic)
 MAX_LINKS = 150
 MAX_CLICK_DEPTH = 3
 

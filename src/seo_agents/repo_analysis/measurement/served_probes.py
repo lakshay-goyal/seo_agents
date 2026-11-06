@@ -9,7 +9,7 @@ import hashlib
 import re
 from urllib.parse import urljoin, urlsplit
 
-from seo_agents.repo_analysis.tools.http.http_probe import fetch_baseline
+from seo_agents.repo_analysis.tools.http.http_probe import NoRedirect, fetch_baseline
 
 
 def _host(url):
@@ -24,11 +24,7 @@ def _origin(url):
 def fetch_text(url, *, timeout=10, max_bytes=2_000_000, max_redirects=3):
     """Small same-origin text fetch (robots.txt, sitemaps). Never follows a redirect to another origin."""
     from urllib.error import HTTPError, URLError
-    from urllib.request import HTTPRedirectHandler, Request, build_opener
-
-    class NoRedirect(HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
+    from urllib.request import Request, build_opener
     opener = build_opener(NoRedirect())
     chain = []
     for _ in range(max_redirects + 1):

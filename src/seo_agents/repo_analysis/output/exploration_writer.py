@@ -33,8 +33,8 @@ from urllib.parse import urlsplit
 
 from seo_agents.config.framework_head_recipes import head_recipe
 from seo_agents.repo_analysis.measurement.html_summary import CHROME
-from seo_agents.repo_analysis.output.issue_ranking import build_issues
 from seo_agents.repo_analysis.output.schema_validation import SCHEMA_VERSION, SCHEMAS, schema_for, validate
+from seo_agents.repo_analysis.site_model.issue_ranking import build_issues
 from seo_agents.runtime.step_logger import log
 
 SUMMARY_TOKEN_BUDGET = 4000
@@ -603,11 +603,6 @@ def load_exploration(directory, *, include=None):
         if path.exists():
             data[name] = json.loads(path.read_text())
     return data
-
-
-def load_evidence(directory, ev_id):
-    path = Path(directory) / 'evidence' / (ev_id + '.json')
-    return json.loads(path.read_text()) if path.exists() else None
 
 
 class ExplorationWriter:

@@ -34,12 +34,15 @@ Rules (checked by `tests/test_import_boundaries.py`): `infrastructure` imports n
 Not moved, on purpose: Docker / git / GitHub stay in `sandbox/` (they are the sandbox's whole job), and
 Playwright / Lighthouse / PageSpeed stay in `repo_analysis/measurement/` (tightly coupled to the site model, and
 `repo_analysis` internals were left unchanged; see ADR 0001). The competitor page fetcher and its DuckDuckGo
-fallback stay in `onpage/content_studio/competitor_fetcher.py` because only the content studio uses them.
+fallback stay in `onpage/content_studio/competitor_fetcher.py` because only the content studio uses them. The
+`onpage --publish` git push stays in `onpage/output/pr_publisher.py`, and the served-site HTTP probes stay in
+`repo_analysis/tools/http/http_probe.py` and `repo_analysis/measurement/served_probes.py` (they talk to the client
+site under test, not a third-party API).
 
 ## Consequences
 
-- One place to look for "what calls the network with an API key": `infrastructure/` (plus the three exceptions
-  above).
+- One place to look for "what calls the network with an API key": `infrastructure/` (plus the exceptions
+  listed above; [dependency-rules.md](../architecture/dependency-rules.md) has the full table).
 - Adapters are reusable by any feature without feature-to-feature imports.
 - Tests replace adapters through constructor injection (`KeywordResearchWorkflow(toolkit=..., judge=...)`,
   `ContentWriter(model_factory=...)`), so the suite stays offline.

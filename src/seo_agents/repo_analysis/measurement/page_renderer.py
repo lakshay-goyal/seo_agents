@@ -20,7 +20,7 @@ import queue
 import threading
 import time
 
-from seo_agents.repo_analysis.measurement.html_summary import finalize, summarize_html
+from seo_agents.repo_analysis.measurement.html_summary import finalize, parse_json_ld, summarize_html
 from seo_agents.repo_analysis.tools.http.http_probe import fetch_baseline
 
 DEVICES = {
@@ -169,7 +169,7 @@ def _pool():
 
 
 def close_browsers(timeout=30):
-    """Stop the render threads and close their browsers (called at the end of a site-graph run)."""
+    """Stop the render threads and close their browsers (registered with atexit; also `PageRenderer.close`)."""
     with _POOL_LOCK:
         jobs, threads = _POOL['queue'], _POOL['threads']
         _POOL.update(queue=None, threads=[])
@@ -201,7 +201,6 @@ def render_url(url, device='desktop', *, timeout=30):
 
 
 def _render_one(browser, url, device, timeout, PlaywrightError):
-    from seo_agents.repo_analysis.measurement.html_summary import parse_json_ld
     profile = DEVICES[device]
     begun = time.perf_counter()
     context = None

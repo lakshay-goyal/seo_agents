@@ -119,8 +119,9 @@ All technical checks are deterministic. The framework lives in `onpage/checks/`:
 | Keyword mapping (cannibalization, clusters) and output | `keyword_research/mapping/`, `keyword_research/output/` |
 | Competitor content research (fetch, extract, patterns) | `onpage/content_studio/competitor_*.py`, `html_extractor.py` |
 | New article planning, writing, fact check, publishing | `onpage/content_studio/article_*.py`, `content_studio.py` (`ArticleStudio`) |
-| Site-level changes, output files, on-page PR push | `onpage/output/` |
-| Change operations, validators, model calls | `onpage/changes/`, `onpage/validation/`, `onpage/writer/` |
+| Site-level changes (cross-page duplicates, platform changes, robots.txt / sitemap.xml / llms.txt) | `onpage/changes/site_level_builder.py` |
+| Output files, on-page PR push | `onpage/output/` |
+| Change operations, limits and validators (incl. article limits), model calls | `onpage/changes/`, `onpage/validation/`, `onpage/writer/` |
 
 ### Not covered
 

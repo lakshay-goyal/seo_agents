@@ -125,7 +125,7 @@ class BusinessProfile:
 
 @dataclass
 class PageBrief:
-    """One page as the keyword stage sees it (built from the on-page PageContextBuilder context)."""
+    """One page as the keyword stage sees it (built from the site_reports PageContextBuilder context)."""
 
     page_id: str
     url: str

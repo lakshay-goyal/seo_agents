@@ -24,8 +24,6 @@ from seo_agents.repo_analysis.agents.gap_workers.gap_task_prompts import TASK_SK
 class GapWorkerAgent:
     """Agent (LLM, small tier first): build gap tasks, solve each one with a validated model answer, apply it."""
 
-    TASKS = tuple(TASK_SKILL)
-
     @staticmethod
     def model_settings(task):
         """config/models.py settings for a task type such as 'attribute_value'."""
