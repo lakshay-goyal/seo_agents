@@ -173,12 +173,16 @@ SOFT_404_WHERE = {
     'apache': '.htaccess: ErrorDocument 404 /404.html and rewrite only real routes',
 }
 
+HEADERS_WHERE = {
+    'vercel': 'vercel.json "headers": [{"source": "/(.*)", "headers": [{"key": ..., "value": ...}]}]',
+    'netlify': 'netlify.toml [[headers]] for = "/*" [headers.values] (or a _headers file in the publish directory)',
+    'cloudflare': 'Cloudflare Pages _headers file, or Rules > Transform Rules > Modify Response Header',
+    'github-pages': 'not configurable on GitHub Pages; put Cloudflare (or another CDN) in front and set the header there',
+    'firebase': 'firebase.json hosting.headers [{"source": "**", "headers": [{"key": ..., "value": ...}]}]',
+    'nginx': 'nginx server block: add_header <Name> "<value>" always;',
+    'apache': '.htaccess: Header always set <Name> "<value>"',
+}
 
-class OnpageHeadRecipes:
-    """Tool: where the framework sets per-route head tags, head scope and hosting for change targets."""
 
-    recipe_key = staticmethod(recipe_key)
-    head_recipe = staticmethod(head_recipe)
-    is_shell_file = staticmethod(is_shell_file)
-    head_scope = staticmethod(head_scope)
-    hosting = staticmethod(hosting)
+def headers_where(hosting):
+    return HEADERS_WHERE.get(str(hosting or '').lower(), 'hosting / CDN / web server response-header configuration')

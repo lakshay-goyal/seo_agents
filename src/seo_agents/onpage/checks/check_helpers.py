@@ -7,6 +7,7 @@ import re
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.validation.content_policy import PAGE_TYPES, SITE_TYPES
+from seo_agents.site_reports.head_recipes import is_shell_file
 
 INTENTS = {'informational', 'commercial', 'transactional', 'navigational', 'local'}
 STAGES = {'awareness', 'consideration', 'decision', 'retention'}
@@ -23,6 +24,42 @@ WEAK_ALT = re.compile(r'(?i)^(?:image|img|photo|picture|screenshot|banner|icon|l
 def result(status='done', data=None, changes=None, errors=None, meta=None, advice=None, client_inputs=None, site_changes=None):
     return {'status': status, 'data': data or {}, 'changes': changes or [], 'advice': advice or [],
             'client_inputs': client_inputs or [], 'site_changes': site_changes or [], 'errors': errors or [], 'meta': meta or {}}
+
+
+def platform_change(field, current, value, *, where, hosting, rationale, change_id, impact='high'):
+    change = ops.make_change(None, 'technical', field, current, value, target=ops.platform_target(where, hosting), op='platform_config',
+                             confidence=0.9, rationale=rationale, impact=impact, change_id_=change_id)
+    change['scope'] = 'site'
+    return change
+
+
+def bare_host(host):
+    return (host or '').lower().removeprefix('www.')
+
+
+def strings_in(obj, skip=frozenset()):
+    """Every string in a JSON-like value, skipping dict entries whose key is in `skip`."""
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for key, item in obj.items():
+            if key not in skip:
+                yield from strings_in(item, skip)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from strings_in(item, skip)
+
+
+def page_headers(ctx):
+    """This page's response headers with lowercased names ({} when the fetch recorded none)."""
+    headers = (ctx.get('http') or {}).get('headers')
+    return {str(key).lower(): value for key, value in headers.items()} if isinstance(headers, dict) else {}
+
+
+def owns_site_items(ctx):
+    """Does this page emit the site-wide items (reported once per run)? Falls back to the home page when LoadReportsNode
+    did not mark an owner. `crawlability_check.emits_site_items` keeps its own, richer fallback for that case."""
+    return ctx.get('site_items_owner', ctx.get('is_home'))
 
 
 def intent_of(prior):
@@ -114,5 +151,5 @@ def add_target(ctx, field):
     """Head insertion point from exploration (`add_target`) - a target, never a bare `line: 1` placeholder."""
     target = ops.target_of(ctx.get('add_target'), kind='add', placement='before </head>')
     if target is not None and target.get('scope') == 'unknown' and target.get('file'):
-        target['scope'] = 'shell' if ops.recipes.is_shell_file(target['file']) else 'page'
+        target['scope'] = 'shell' if is_shell_file(target['file']) else 'page'
     return target

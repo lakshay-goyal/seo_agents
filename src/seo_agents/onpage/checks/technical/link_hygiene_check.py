@@ -7,7 +7,7 @@ from urllib.parse import urljoin, urlsplit
 
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.onpage.validation import content_validators as v
-from seo_agents.onpage.checks.check_helpers import result
+from seo_agents.onpage.checks.check_helpers import bare_host, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 16. link hygiene (deterministic)
@@ -28,10 +28,6 @@ def safe_split(url):
         return urlsplit(url or '')
     except ValueError:
         return urlsplit('')
-
-
-def bare_host(host):
-    return (host or '').lower().removeprefix('www.')
 
 
 def origin_parts(ctx):

@@ -14,7 +14,7 @@ attribute:
 6. known CMS/runtime expression (Shopify, WordPress) -> cms (value null)
 7. anything else                                    -> computed (value null)
 
-When a rendered lens exists, `attribution.py` uses these candidates to explain the
+When a rendered lens exists, `value_attribution.py` uses these candidates to explain the
 rendered value; without one, these values are the page model (source-only mode).
 """
 
@@ -26,7 +26,8 @@ import re
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
-from seo_agents.repo_analysis.tools.parsing.element_index import _parser, layout_chain, norm_text, page_composition
+from seo_agents.repo_analysis.measurement.html_summary import CHROME
+from seo_agents.repo_analysis.tools.parsing.element_index import layout_chain, norm_text, page_composition, tree_sitter_parser
 
 HEAD_TAGS = {'title', 'meta', 'link', 'html', 'base'}
 LINK_TAGS = {'a', 'Link', 'NuxtLink', 'nuxt-link', 'RouterLink', 'router-link', 'NavLink', 'A', 'Anchor', 'GatsbyLink',
@@ -35,12 +36,10 @@ IMAGE_TAGS = {'img', 'Image', 'NuxtImg', 'nuxt-img', 'NuxtPicture', 'nuxt-pictur
               'v-img', 'ion-img', 'amp-img', 'Picture'}
 BLOCK_TAGS = {'p', 'li', 'blockquote', 'td', 'th', 'dd', 'dt', 'figcaption', 'summary', 'caption', 'button', 'label',
               'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
-CHROME = {'header', 'nav', 'footer', 'aside'}
 CMS_EXPR = re.compile(r'\b(?:page_title|page_description|shop\.name|product\.|collection\.|article\.|blog\.|settings\.|section\.settings|'
                       r'block\.settings|the_title|the_content|the_excerpt|wp_title|get_the_title|bloginfo|the_post_thumbnail|'
                       r'get_the_post_thumbnail|the_permalink|get_permalink|single_post_title|the_author|get_field|the_field|'
                       r'@post\.|\$post->|\{\{\s*@?(?:post|page|site|blog)\.\w|\.Content\b|content_for_layout|wp_head)', re.I)
-HEADING_TEXT_PROPS = ('title', 'heading', 'label', 'text', 'name', 'headline', 'children')
 STATIC_URL = [
     (re.compile(r'''\b(?:home_url|site_url|get_home_url|get_site_url|url|asset|secure_url|secure_asset|static|url_for)\s*\(\s*['"]([^'"]*)['"]'''), None),
     (re.compile(r'''\{%-?\s*static\s+['"]([^'"]+)['"]'''), '/static/'),
@@ -134,6 +133,7 @@ class Context:
         self._compositions = {}
         self.page_templates = set()
         self.shells = set(index.get('shells') or [])
+        self.entry_components = {}
         self.file_pages = {}
         from seo_agents.repo_analysis.site_model.url_manifest import site_hosts
         self.own_hosts = site_hosts(snapshot)
@@ -237,7 +237,7 @@ def metadata_objects(path, source, cache):
             continue
         language = 'tsx' if suffix in {'.tsx', '.astro'} else 'ts' if suffix in {'.ts', '.vue'} else 'js'
         data = code.encode()
-        tree = _parser(language).parse(data).root_node
+        tree = tree_sitter_parser(language).parse(data).root_node
         text = lambda n: data[n.start_byte:n.end_byte].decode('utf-8', 'replace')
         stack = [tree]
         while stack:
@@ -284,12 +284,6 @@ def _returned_literal(body, data):
         if node.type not in {'function_declaration', 'arrow_function', 'function_expression'} or node is body:
             stack.extend(reversed(node.named_children))
     return None
-
-
-def _shift(value, offset):
-    if isinstance(value, dict) and 'line' in value:
-        return {**value, 'line': value['line'] + offset}
-    return value
 
 
 def string_at(obj, *keys):
@@ -606,7 +600,7 @@ def scope_to_entry(ctx, page, elements):
     several routes share one template file, each rendering its own component. Keep only elements of the
     route's entry component (plus the components it renders) and of shared non-entry components (App
     shell, header), so /about does not inherit /'s headings and links."""
-    entries = getattr(ctx, 'entry_components', {}).get(page.get('template')) or set()
+    entries = ctx.entry_components.get(page.get('template')) or set()
     mine = page.get('entry_component')
     if not mine or len(entries) < 2:
         return elements
@@ -1231,7 +1225,6 @@ def body_add_location(ctx, page, composition, page_files, elements, in_head):
 def source_lens(snapshot, index, fingerprint, pages):
     ctx = Context(snapshot, index, fingerprint)
     ctx.page_templates = {page['template'] for page in pages if page.get('template')}
-    ctx.shells = set(index.get('shells') or [])
     ctx.entry_components = defaultdict(set)
     route_entry = {}
     for page in pages:

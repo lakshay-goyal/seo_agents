@@ -23,6 +23,17 @@ def link_name(href):
     return KNOWN_NAMES.get(host) or (host.split('.')[0].title() if host else 'Link to ' + href)
 
 
+def is_broken(status):
+    """HTTP error status, except the ones bot-blocking sites answer to crawlers (401, 403, 429, 999)."""
+    return isinstance(status, int) and status >= 400 and status not in (401, 403, 429, 999)
+
+
+def broken_link_change(ctx, link):
+    return ops.make_change(ctx, 'accessibility', 'links.broken', link['href'], '[VERIFY: working URL]',
+                           target=ops.target_of(link.get('edit')), op='set_attr', confidence=0.7,
+                           rationale=f'Link returns HTTP {link.get("status")}', extra={'link_id': link['id']})
+
+
 def check_accessibility(ctx, prior=None, writer=None):
     changes, advice = [], []
     for link in ctx['links']:
@@ -41,17 +52,11 @@ def check_accessibility(ctx, prior=None, writer=None):
                                        target=ops.target_of(edit, attr='aria-label', confidence=link.get('confidence')), op='set_attr',
                                        confidence=0.85, rationale='Icon-only link has no accessible name or anchor context',
                                        extra={'href': href, 'link_id': link['id']}))
-        status = link.get('status')
-        if isinstance(status, int) and status >= 400 and status not in (401, 403, 429, 999):
-            changes.append(ops.make_change(ctx, 'accessibility', 'links.broken', href, '[VERIFY: working URL]',
-                                           target=ops.target_of(link.get('edit')), op='set_attr', confidence=0.7,
-                                           rationale=f'Link returns HTTP {status}', extra={'link_id': link['id']}))
+        if is_broken(link.get('status')):
+            changes.append(broken_link_change(ctx, link))
     for link in ctx['links']:
-        status = link.get('status')
-        if link['renders'] and link['accessible_name'] and isinstance(status, int) and status >= 400 and status not in (401, 403, 429, 999):
-            changes.append(ops.make_change(ctx, 'accessibility', 'links.broken', link['href'], '[VERIFY: working URL]',
-                                           target=ops.target_of(link.get('edit')), op='set_attr', confidence=0.7,
-                                           rationale=f'Link returns HTTP {status}', extra={'link_id': link['id']}))
+        if link['renders'] and link['accessible_name'] and is_broken(link.get('status')):
+            changes.append(broken_link_change(ctx, link))
     return result(changes=changes, advice=advice)
 
 

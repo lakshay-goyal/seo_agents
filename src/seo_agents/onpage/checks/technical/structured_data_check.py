@@ -136,6 +136,116 @@ def merge_existing(graph, rows, url):
     return kept
 
 
+def entity_node(ctx, entity_type, id_of, name, origin, ask, notes):
+    """Person / Organization node, plus the logo ImageObject when there is one. Returns (entity, extra_nodes)."""
+    contact = facts.contact(ctx)
+    profiles = facts.same_as(ctx['profiles'])
+    logo = facts.logo(ctx) if entity_type == 'Organization' else None
+    graph_extra = []
+    if entity_type == 'Person':
+        portrait = next((i for i in ctx.get('images') or [] if i.get('src') and not LOGOISH.search(i['src']) and
+                         re.search(r'(?i)(portrait|headshot|profile|avatar|\bme\b|photo)', i['src'] + ' ' + (i.get('alt') or ''))), None)
+        if not portrait:
+            ask('Portrait photo URL for Person.image (a logo or favicon is not a person image)', site=True)
+        entity = nodes.entity('Person', id_of['entity'], name=name, url=origin + '/', same_as=profiles,
+                              image=facts.absolute(ctx, portrait['src']) if portrait else None,
+                              job_title=job_title(ctx, name), email=contact['email'], telephone=contact['telephone'])
+    else:
+        if logo:
+            graph_extra.append(nodes.image_object(id_of['logo'], logo, caption=name))
+        else:
+            ask('Logo image URL (square, at least 112x112 px, crawlable) for Organization.logo', site=True)
+        entity = nodes.entity('Organization', id_of['entity'], name=name, url=origin + '/', same_as=profiles,
+                              logo_id=id_of['logo'] if logo else None, email=contact['email'], telephone=contact['telephone'])
+        if not profiles and ctx['is_home']:
+            notes.append('Organization.sameAs is empty: link the official social/directory profiles on the page')
+    return entity, graph_extra
+
+
+def article_node(ctx, schema_kind, ptype, id_of, *, url, name, plan, title, description, lang, primary, found_dates, ask):
+    """BlogPosting / Article / TechArticle main entity; asks for a missing post date or content image."""
+    article_type = 'TechArticle' if schema_kind == 'docs' else ('BlogPosting' if BLOG_URL.search(ctx['url'] or '') or
+                                                                ptype == 'article' else 'Article')
+    author_name = facts.author(ctx)
+    if author_name and v.normalize(author_name) != v.normalize(name or ''):
+        author = {'@type': 'Person', 'name': author_name}
+    else:
+        author = nodes.ref(id_of['entity'])
+    keywords = [k for k in [(ctx.get('keyword_plan') or {}).get('primary')] + list((ctx.get('keyword_plan') or {}).get('secondary') or [])
+                if k][:8]
+    node = nodes.article(article_type, id_of['article'], url=url, webpage_id=id_of['webpage'],
+                         title=plan.get('h1') or facts.current_h1(ctx) or title, description=description,
+                         author=author, publisher_id=id_of['entity'], lang=lang,
+                         image_ids=[id_of['image']] if primary else [], published=found_dates['published'],
+                         modified=found_dates['modified'], word_count=ctx.get('main_words'),
+                         keywords=', '.join(keywords) or None)
+    if article_type == 'BlogPosting' and not found_dates['published']:
+        ask('datePublished for this post (no visible date in the page)')
+    if not primary:
+        ask(f'A content image (>= 1200 px wide, not a logo) for {article_type}.image')
+    return node
+
+
+def product_node(ctx, prior, kind, id_of, *, url, name, description, lang, primary, found_offers, ask, notes):
+    """Product / SoftwareApplication / WebApplication main entity; asks for missing price, first-party rating or image."""
+    offering = ((ctx.get('keyword_research') or {}).get('business') or {}).get('offering')
+    software = kind != 'ecommerce' and (facts.is_software(ctx, offering) or facts.subscription(found_offers))
+    product_type = ('WebApplication' if facts.is_web_app(ctx, offering) else 'SoftwareApplication') if software else 'Product'
+    found_rating = facts.rating(ctx)
+    if found_rating and found_rating['third_party']:
+        notes.append('Visible rating is from a third-party review site; not marked up (Google requires ratings '
+                     'collected from your own users)')
+        found_rating = None
+    offers = nodes.offers_of(found_offers, url=url) if found_offers else None
+    node = nodes.product(product_type, id_of['product'], name=product_name(ctx, prior, name), url=url,
+                         description=description, webpage_id=id_of['webpage'], brand_id=id_of['entity'],
+                         image_ids=[id_of['image']] if primary else [], offers=offers, rating=found_rating,
+                         features=facts.features(ctx) if software else None,
+                         category=facts.app_category(ctx, offering) if software else None,
+                         operating_systems=facts.operating_systems(ctx) if software else None,
+                         lang=lang)
+    if not found_offers:
+        ask(f'Visible price for {product_type}.offers (amount + currency per plan, or state "Free")')
+    if software and not found_rating:
+        ask(f'First-party user rating shown on the page (average out of 5 + number of ratings) for '
+            f'{product_type}.aggregateRating - only if real users rated it')
+    if not primary:
+        ask(f'Product screenshot or photo (>= 1200 px wide) for {product_type}.image')
+    return node
+
+
+def type_list(row):
+    """@type values of one existing JSON-LD row (a string or a list in the exploration output)."""
+    found = row.get('types') if isinstance(row, dict) else None
+    found = [found] if isinstance(found, str) else (found if isinstance(found, list) else [])
+    return [t for t in found if isinstance(t, str) and t]
+
+
+def generated_types(data):
+    """Every @type in the generated graph; nested types count too (HowToTool inside HowTo, PostalAddress inside Organization)."""
+    generated = set()
+    stack = list(data['@graph'])
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list):
+            stack += item
+        elif isinstance(item, dict):
+            generated |= rules.types_of(item)
+            stack += [v for v in item.values() if isinstance(v, (dict, list))]
+    return generated
+
+
+def unique_inputs(inputs, change_id):
+    """Client inputs without repeats (first one wins), each linked to the change it unblocks."""
+    seen, unique = set(), []
+    for item in inputs:
+        if item['id'] not in seen:
+            seen.add(item['id'])
+            item['change'] = change_id
+            unique.append(item)
+    return unique
+
+
 def check_structured_data(ctx, prior, writer=None):
     name = brand(ctx, prior)
     origin = (ctx['origin'] or '').rstrip('/')
@@ -162,28 +272,7 @@ def check_structured_data(ctx, prior, writer=None):
     if not origin:
         ask('Production domain (https://...) so JSON-LD @id and url values are absolute', site=True)
 
-    # ---- entity (Person / Organization)
-    contact = facts.contact(ctx)
-    profiles = facts.same_as(ctx['profiles'])
-    logo = facts.logo(ctx) if entity_type == 'Organization' else None
-    graph_extra = []
-    if entity_type == 'Person':
-        portrait = next((i for i in ctx.get('images') or [] if i.get('src') and not LOGOISH.search(i['src']) and
-                         re.search(r'(?i)(portrait|headshot|profile|avatar|\bme\b|photo)', i['src'] + ' ' + (i.get('alt') or ''))), None)
-        if not portrait:
-            ask('Portrait photo URL for Person.image (a logo or favicon is not a person image)', site=True)
-        entity = nodes.entity('Person', id_of['entity'], name=name, url=origin + '/', same_as=profiles,
-                              image=facts.absolute(ctx, portrait['src']) if portrait else None,
-                              job_title=job_title(ctx, name), email=contact['email'], telephone=contact['telephone'])
-    else:
-        if logo:
-            graph_extra.append(nodes.image_object(id_of['logo'], logo, caption=name))
-        else:
-            ask('Logo image URL (square, at least 112x112 px, crawlable) for Organization.logo', site=True)
-        entity = nodes.entity('Organization', id_of['entity'], name=name, url=origin + '/', same_as=profiles,
-                              logo_id=id_of['logo'] if logo else None, email=contact['email'], telephone=contact['telephone'])
-        if not profiles and ctx['is_home']:
-            notes.append('Organization.sameAs is empty: link the official social/directory profiles on the page')
+    entity, graph_extra = entity_node(ctx, entity_type, id_of, name, origin, ask, notes)
 
     # ---- primary image
     images = facts.page_images(ctx)
@@ -201,51 +290,13 @@ def check_structured_data(ctx, prior, writer=None):
 
     # ---- main entity by page kind
     if schema_kind in ('article', 'docs'):
-        article_type = 'TechArticle' if schema_kind == 'docs' else ('BlogPosting' if BLOG_URL.search(ctx['url'] or '') or
-                                                                    ptype == 'article' else 'Article')
-        author_name = facts.author(ctx)
-        if author_name and v.normalize(author_name) != v.normalize(name or ''):
-            author = {'@type': 'Person', 'name': author_name}
-        else:
-            author = nodes.ref(id_of['entity'])
-        keywords = [k for k in [(ctx.get('keyword_plan') or {}).get('primary')] + list((ctx.get('keyword_plan') or {}).get('secondary') or [])
-                    if k][:8]
-        graph.append(nodes.article(article_type, id_of['article'], url=url, webpage_id=id_of['webpage'],
-                                   title=plan.get('h1') or facts.current_h1(ctx) or title, description=description,
-                                   author=author, publisher_id=id_of['entity'], lang=lang,
-                                   image_ids=[id_of['image']] if primary else [], published=found_dates['published'],
-                                   modified=found_dates['modified'], word_count=ctx.get('main_words'),
-                                   keywords=', '.join(keywords) or None))
+        graph.append(article_node(ctx, schema_kind, ptype, id_of, url=url, name=name, plan=plan, title=title,
+                                  description=description, lang=lang, primary=primary, found_dates=found_dates, ask=ask))
         main_entity = nodes.ref(id_of['article'])
-        if article_type == 'BlogPosting' and not found_dates['published']:
-            ask('datePublished for this post (no visible date in the page)')
-        if not primary:
-            ask(f'A content image (>= 1200 px wide, not a logo) for {article_type}.image')
     elif schema_kind == 'product':
-        offering = ((ctx.get('keyword_research') or {}).get('business') or {}).get('offering')
-        software = kind != 'ecommerce' and (facts.is_software(ctx, offering) or facts.subscription(found_offers))
-        product_type = ('WebApplication' if facts.is_web_app(ctx, offering) else 'SoftwareApplication') if software else 'Product'
-        found_rating = facts.rating(ctx)
-        if found_rating and found_rating['third_party']:
-            notes.append('Visible rating is from a third-party review site; not marked up (Google requires ratings '
-                         'collected from your own users)')
-            found_rating = None
-        offers = nodes.offers_of(found_offers, url=url) if found_offers else None
-        graph.append(nodes.product(product_type, id_of['product'], name=product_name(ctx, prior, name), url=url,
-                                   description=description, webpage_id=id_of['webpage'], brand_id=id_of['entity'],
-                                   image_ids=[id_of['image']] if primary else [], offers=offers, rating=found_rating,
-                                   features=facts.features(ctx) if software else None,
-                                   category=facts.app_category(ctx, offering) if software else None,
-                                   operating_systems=facts.operating_systems(ctx) if software else None,
-                                   lang=lang))
+        graph.append(product_node(ctx, prior, kind, id_of, url=url, name=name, description=description, lang=lang,
+                                  primary=primary, found_offers=found_offers, ask=ask, notes=notes))
         main_entity = nodes.ref(id_of['product'])
-        if not found_offers:
-            ask(f'Visible price for {product_type}.offers (amount + currency per plan, or state "Free")')
-        if software and not found_rating:
-            ask(f'First-party user rating shown on the page (average out of 5 + number of ratings) for '
-                f'{product_type}.aggregateRating - only if real users rated it')
-        if not primary:
-            ask(f'Product screenshot or photo (>= 1200 px wide) for {product_type}.image')
     elif schema_kind == 'collection':
         items = [(label, origin + path) for path, label in facts.children(ctx)]
         if items:
@@ -300,22 +351,9 @@ def check_structured_data(ctx, prior, writer=None):
     errors = rules.errors_of(issues)
 
     # ---- existing markup on the page: replaced, so say what is lost or fixed
-    def type_list(row):
-        found = row.get('types') if isinstance(row, dict) else None
-        found = [found] if isinstance(found, str) else (found if isinstance(found, list) else [])
-        return [t for t in found if isinstance(t, str) and t]
-
     current = [{'types': type_list(j), 'valid': j.get('valid')} for j in ctx['json_ld'] if isinstance(j, dict)] or None
     existing_types = {t for j in ctx['json_ld'] for t in type_list(j)}
-    generated = set()
-    stack = list(data['@graph'])
-    while stack:  # nested types count too (HowToTool inside HowTo, PostalAddress inside Organization)
-        item = stack.pop()
-        if isinstance(item, list):
-            stack += item
-        elif isinstance(item, dict):
-            generated |= rules.types_of(item)
-            stack += [v for v in item.values() if isinstance(v, (dict, list))]
+    generated = generated_types(data)
     lost = sorted(existing_types - generated - {'ListItem', 'Question', 'Answer', 'ImageObject', 'Offer', 'HowToStep',
                                                 'AggregateRating', 'SearchAction', 'EntryPoint', 'Brand', 'PostalAddress'})
     if lost:
@@ -333,12 +371,7 @@ def check_structured_data(ctx, prior, writer=None):
     changes = [] if errors else [ops.make_change(ctx, 'structured_data', 'head.json_ld', current, data, target=target,
                                                  op='insert_node' if not current else 'set_text', confidence=0.85,
                                                  html=render.json_ld(data), rationale=rationale[:500])]
-    seen, unique = set(), []
-    for item in inputs:
-        if item['id'] not in seen:
-            seen.add(item['id'])
-            item['change'] = changes[0]['id'] if changes else None
-            unique.append(item)
+    unique = unique_inputs(inputs, changes[0]['id'] if changes else None)
     needs = [f'{"/".join(i["type"])}.{i["prop"]}: {i["message"]}' for i in issues if i['level'] == 'needs_input']
     warnings = [f'{"/".join(i["type"])}.{i["prop"]}: {i["message"]}' for i in issues if i['level'] == 'warning']
     return result(data={'json_ld': data, 'types': types, 'schema_kind': schema_kind,

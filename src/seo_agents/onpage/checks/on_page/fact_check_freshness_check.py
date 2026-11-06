@@ -14,7 +14,7 @@ from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.validation.content_policy import LIMITS
 from seo_agents.onpage.checks.check_helpers import (brand, first_main_edit, intent_of, keywords_of, names_of, numbers_allowed, page_type,
-                                                    plan_of, result)
+                                                    plan_of, result, strings_in)
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 11. fact-check + freshness (deterministic)
@@ -25,18 +25,6 @@ SKIP_STRING_KEYS = {'@id', '@type', 'url', 'src', 'href', '@context', 'image', '
 # Fields whose text is a claim about the client (alts describe an image, anchors name a link target).
 CLAIM_FIELDS = ('head.title', 'head.description', 'headings.', 'content.')
 MIN_CLAIM_TOKENS = 5
-
-
-def _strings(obj):
-    if isinstance(obj, str):
-        yield obj
-    elif isinstance(obj, dict):
-        for k, item in obj.items():
-            if k not in SKIP_STRING_KEYS:
-                yield from _strings(item)
-    elif isinstance(obj, list):
-        for item in obj:
-            yield from _strings(item)
 
 
 def sentences_of(texts):
@@ -57,7 +45,7 @@ def stale_years(texts, run_year):
 
 
 def verify_change(change, ctx, corpus_words, corpus_tokens, allowed_tokens, allowed):
-    texts = list(_strings(change.get('value')))
+    texts = list(strings_in(change.get('value'), SKIP_STRING_KEYS))
     joined = ' '.join(texts)
     sentences = sentences_of(texts)
     numbers_bad = v.ungrounded_numbers(joined, ctx['corpus'], allowed)
@@ -146,7 +134,7 @@ def check_fact_check(ctx, prior, writer=None):
         for change in (res or {}).get('changes') or []:
             found = verify_change(change, ctx, corpus_words, corpus_tokens, allowed_tokens, allowed)
             change['evidence']['fact_check'] = found
-            proposed_texts += list(_strings(change.get('value')))
+            proposed_texts += list(strings_in(change.get('value'), SKIP_STRING_KEYS))
             if found['needs_verification'] or found['unverified_terms'] or found['unsupported_claims']:
                 # Unsupported claim: flagged and the change is blocked until the owner confirms it.
                 change['status'] = 'blocked'

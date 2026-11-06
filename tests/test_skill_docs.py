@@ -18,9 +18,10 @@ IGNORED_PREFIXES = ('profiles/', 'tests/', 'agents/')
 IGNORED = {'COVERED_BY_PYTHON'}
 
 PYTHON = {
-    'ai-search-readiness': ['agents/entity_signals/ai_search_readiness_agent.py', 'agents/crawling_indexing/sitemap_robots_agent.py'],
+    'ai-search-readiness': ['agents/entity_signals/ai_search_readiness_agent.py', 'agents/crawling_indexing/sitemap_robots_agent.py',
+                            'tools/content/robots_sitemap.py'],
     'brand-entity-signals': ['agents/entity_signals/brand_entity_signals_agent.py'],
-    'canonicals-redirects': ['agents/crawling_indexing/canonicals_redirects_agent.py'],
+    'canonicals-redirects': ['agents/crawling_indexing/canonicals_redirects_agent.py', 'tools/repository/hosting_rules.py'],
     'client-diagnostics': ['agents/rendering_performance/rendering_strategy_agent.py'],
     'code-exploration': ['agents/codebase/code_exploration_agent.py', 'tools/repository/project_profile.py'],
     'content': ['tools/content/page_inventory.py'],
@@ -34,7 +35,7 @@ PYTHON = {
     'rendering-strategy': ['agents/rendering_performance/rendering_strategy_agent.py'],
     'routes': ['tools/routing/route_discovery.py', 'tools/routing/framework_route_adapters.py'],
     'shareability-link-assets': [],
-    'sitemap-robots': ['agents/crawling_indexing/sitemap_robots_agent.py'],
+    'sitemap-robots': ['agents/crawling_indexing/sitemap_robots_agent.py', 'tools/content/robots_sitemap.py'],
     'structured-data': ['agents/entity_signals/structured_data_agent.py'],
 }
 

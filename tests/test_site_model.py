@@ -309,3 +309,41 @@ class ReviewRegressionTests(unittest.TestCase):
             served = build_and_serve(root, {'primary': 'react-spa', 'renderer': 'csr', 'package_json': 'package.json',
                                             'build': {'output_dirs': ['dist', 'build']}}, build=False)
             self.assertEqual(served.mode, 'source-only')
+
+
+class HeadRecipeAndGapFeedbackTests(unittest.TestCase):
+    """Regression tests for audit bugs B1-B3 (docs/refactoring/repository-audit.md)."""
+
+    def test_head_scope_for_uses_the_page_title_edit(self):
+        from seo_agents.repo_analysis.site_model.site_model_builder import head_scope_for
+        page = lambda edit: {'head': {'title': {'edit': edit}}}
+        self.assertEqual(head_scope_for(page({'scope': 'shell', 'shared_by': ['/']}), {'primary': 'react-spa'}), 'shared-shell')
+        self.assertEqual(head_scope_for(page({'scope': 'layout', 'shared_by': ['/a', '/b']}), {'primary': 'next'}), 'shared-layout')
+        self.assertEqual(head_scope_for(page({'scope': 'literal'}), {'primary': 'unknown'}), 'per-route')  # never 'mixed'
+
+    def test_recipe_prefers_curated_line_then_shared_framework_recipe(self):
+        from seo_agents.repo_analysis.output.exploration_writer import RECIPES, Builder
+        recipe = lambda primary: Builder({'site': {'framework': {'primary': primary}}, 'pages': {}}).recipe()
+        self.assertEqual(recipe('next'), RECIPES['next'])
+        self.assertIn('overridable head blocks', recipe('express'))   # not in RECIPES: shared server-template recipe
+        self.assertEqual(recipe(None), 'Add per-route tags in the page template <head>.')
+
+    def test_gap_suggested_instances_become_pages(self):
+        from seo_agents.repo_analysis.site_model.site_model_workflow import expand_suggested_instances
+        template = {'id': 't', 'url': '/blog/:slug', 'route': '/blog/:slug', 'template': 'src/Post.tsx', 'instance_status': 'template',
+                    'discovered_by': ['adapter'], 'limitations': ['Route pattern: values describe the template'],
+                    'instances_suggested': {'urls': ['/blog/a', '/blog/b', '/about', '/blog/:slug'],
+                                            'source': {'file': 'posts.json', 'pointer_pattern': '/*/slug'}}}
+        manifest = [{k: v for k, v in template.items() if k != 'instances_suggested'},
+                    {'id': 'h', 'url': '/about', 'route': '/about', 'template': 'src/About.tsx', 'instance_status': 'static',
+                     'discovered_by': ['adapter']}]
+        model = [template, {'id': 'h', 'url': '/about', 'route': '/about'}]
+        with redirect_stdout(io.StringIO()):
+            added = expand_suggested_instances(model, manifest, {'max_pages': 200})
+        self.assertEqual([p['url'] for p in added], ['/blog/a', '/blog/b'])   # known '/about' and the placeholder are skipped
+        self.assertTrue(all(p['instance_status'] == 'concrete' and p['discovered_by'] == ['gap-suggested'] for p in added))
+        self.assertNotIn('instances_suggested', added[0])
+        self.assertEqual(added[0]['limitations'][-1].split(';')[0],
+                         'Instance suggested by a gap worker from {"file": "posts.json", "pointer_pattern": "/*/slug"}')
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(len(expand_suggested_instances(model, manifest, {'max_pages': 3})), 1)  # page budget

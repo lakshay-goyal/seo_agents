@@ -163,9 +163,6 @@ def signal_paths(index, signal):
     return paths
 
 
-_paths_for = signal_paths  # backwards-compatible private name
-
-
 HASH_COMMENT_LANGUAGES = {'python', 'ruby', 'yaml', 'toml', 'server-config', 'text', 'other', 'dockerfile', 'makefile',
                           'procfile', 'gemfile'}
 SLASH_COMMENT_LANGUAGES = {'javascript', 'typescript', 'java', 'kotlin', 'csharp', 'go', 'rust', 'dart', 'scss', 'less'}

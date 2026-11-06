@@ -14,6 +14,7 @@ import tempfile
 import uuid
 
 from seo_agents.runtime.step_logger import done, log, start
+from seo_agents.sandbox.runners.local_runner import CommandResult
 
 IMAGE = "python:3.14-slim"
 CONTAINER = "seo-agents-sandbox"  # only used with SEO_SANDBOX_REUSE=1
@@ -21,15 +22,7 @@ LIMITS = {"cpus": "SEO_SANDBOX_CPUS", "memory": "SEO_SANDBOX_MEMORY", "pids-limi
 DEFAULT_LIMITS = {"cpus": "4", "memory": "8g", "pids-limit": "4096"}
 
 
-class DockerResult:
-    def __init__(self, stdout, stderr, exit_code):
-        self.stdout = stdout
-        self.stderr = stderr
-        self.exit_code = exit_code
-
-    @property
-    def success(self):
-        return self.exit_code == 0
+DockerResult = CommandResult
 
 
 def write_env_file(env):
@@ -82,13 +75,13 @@ class DockerSandbox:
                             sys.stdout.write(line)
                             sys.stdout.flush()
                             output.append(line)
-                        return DockerResult(''.join(output), '', proc.wait())
+                        return CommandResult(''.join(output), '', proc.wait())
                     except BaseException:
                         proc.terminate()
                         proc.wait()
                         raise
             proc = subprocess.run(cmd, capture_output=True, text=True)
-            return DockerResult(proc.stdout, proc.stderr, proc.returncode)
+            return CommandResult(proc.stdout, proc.stderr, proc.returncode)
         finally:
             if env_file:
                 try:
@@ -115,7 +108,7 @@ class DockerSandbox:
     def close(self):
         """Remove a per-run container (no-op for the reusable named one)."""
         if self.ephemeral:
-            docker_stdout(["docker", "rm", "-f", self.container])
+            run_docker(["docker", "rm", "-f", self.container])
 
     def __enter__(self):
         return self
@@ -124,9 +117,8 @@ class DockerSandbox:
         self.close()
 
 
-def docker_stdout(args):
-    proc = subprocess.run(args, capture_output=True, text=True)
-    return proc
+def run_docker(args):
+    return subprocess.run(args, capture_output=True, text=True)
 
 
 def limit_flags(env=None):
@@ -151,11 +143,11 @@ def create_sandbox():
     reuse = os.environ.get("SEO_SANDBOX_REUSE", "0") == "1"
     name = CONTAINER if reuse else "seo-agents-" + uuid.uuid4().hex[:12]
     log("creating local Docker sandbox " + name + ("" if reuse else " (fresh, removed after the run)") + "...")
-    running = docker_stdout(["docker", "ps", "-q", "-f", "name=^" + name + "$"]).stdout.strip() if reuse else ""
+    running = run_docker(["docker", "ps", "-q", "-f", "name=^" + name + "$"]).stdout.strip() if reuse else ""
     if not running:
         if reuse:
-            docker_stdout(["docker", "rm", "-f", name])
-        proc = docker_stdout(run_command(name, reuse=reuse))
+            run_docker(["docker", "rm", "-f", name])
+        proc = run_docker(run_command(name, reuse=reuse))
         if proc.returncode != 0:
             raise RuntimeError(
                 "Could not start the container. Is Docker Desktop running?\n"

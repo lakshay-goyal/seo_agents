@@ -21,6 +21,7 @@ Map-reduce fan-out with `Send`:
 
 from __future__ import annotations
 
+from collections import Counter
 import json
 import operator
 import os
@@ -134,7 +135,7 @@ class BuildServeStage:
                                                            'pass --site-url or --build for served/rendered measurements.']}
         extra = UrlManifestBuilder().build_output_urls(served.output_dir)
         if served.base_url:
-            from seo_agents.repo_analysis.site_model.site_model_builder import live_sitemap_urls
+            from seo_agents.repo_analysis.measurement.served_probes import live_sitemap_urls
             extra += live_sitemap_urls(served.base_url,
                                        own_hosts=UrlManifestBuilder().site_hosts(state['snapshot'], config.get('site_url')))
         limitations = state['limitations'] + served.limitations
@@ -262,6 +263,7 @@ class AttributionStage:
 
     def __call__(self, state):
         from seo_agents.repo_analysis.site_model.value_attribution import Attributor
+        from seo_agents.repo_analysis.measurement.served_probes import probe_site
         from seo_agents.repo_analysis.site_model import site_model_builder as sm
         from seo_agents.repo_analysis.site_model.source_lens import SourceLens
         from seo_agents.repo_analysis.site_model.url_manifest import UrlManifestBuilder
@@ -293,7 +295,7 @@ class AttributionStage:
             if base:
                 samples = [p['url'] for p in sorted(pages, key=lambda p: (len(p['url']), p['url']))
                            if p['instance_status'] in {'static', 'concrete'} and p['url'] != '/']
-                probes = sm.probe_site(base, samples)
+                probes = probe_site(base, samples)
         finally:
             if state.get('served') is not None:
                 state['served'].close()
@@ -331,7 +333,6 @@ class AssembleStage:
     name = 'assemble'
 
     def __call__(self, state):
-        from collections import Counter
         from seo_agents.repo_analysis.site_model import site_model_builder as sm
         from seo_agents.repo_analysis.agents.gap_workers.gap_worker_agent import GapWorkerAgent
         gap_worker = GapWorkerAgent()
@@ -340,15 +341,7 @@ class AssembleStage:
         model_pages = state['model_pages']
         by_id = {page['id']: page for page in model_pages}
         tasks = state.get('tasks') or []
-        counts = Counter()
-        unresolved = []
-        for position, result in sorted(state.get('resolutions', []), key=lambda r: r[0]):
-            task = tasks[position]
-            counts[task['task'] + ':' + result['status']] += 1
-            if result['status'] == 'resolved' and task.get('page_id') in by_id and gap_worker.apply(task, result, by_id[task['page_id']], state['ctx']):
-                counts['applied'] += 1
-            elif result['status'] != 'resolved':
-                unresolved.append({'task': task['task'], 'page_id': task.get('page_id'), 'field': task.get('field'), 'errors': result['errors'][-2:]})
+        counts, unresolved = apply_gap_resolutions(state, by_id, tasks, gap_worker)
         resolutions = state.get('resolutions', [])
         suggested = expand_suggested_instances(model_pages, state.get('pages') or [], config)
         if suggested:
@@ -363,28 +356,13 @@ class AssembleStage:
             page['_simhash'] = sm.simhash(' '.join(b['text'] for b in page['content']['blocks'] if b.get('section') not in CHROME))
         duplicates = sm.near_duplicates(model_pages)
         link_health = state.get('link_health') or {}
-        for page in model_pages:
-            page.pop('_simhash', None)
-            if page['id'] in (state.get('performance') or {}):
-                page['performance'] = state['performance'][page['id']]
-            for link in page['links']['out']:
-                health = link_health.get('results', {}).get(link.get('resolved') or '')
-                if health:
-                    link['status'] = health.get('status')
-                    link['state'] = sm.link_state(health)
-                    if link['state'] == 'ok' and health.get('redirects'):
-                        link['redirect_chain'] = health['redirect_chain']
+        attach_measurements(model_pages, state.get('performance') or {}, link_health)
         validation = sm.validate_model(model_pages, state['snapshot']['files'])
         sm.annotate_scope(model_pages, state['fingerprint'])
         site = sm.site_facts(state['snapshot'], state['fingerprint'], state['index'], state['manifest_notes'], state.get('served'),
                              state.get('probes') or {}, config.get('deterministic'), model_pages, duplicates, link_health,
                              gap_report, validation, state.get('limitations', []), config['begun'])
-        measured = state.get('measured', {})
-        good = set(ok_paths(measured))
-        site['crawl_errors'] = [{'url': path, 'status': ((result.get('lenses') or {}).get('raw') or {}).get('status'),
-                                 'http_status': ((result.get('lenses') or {}).get('raw') or {}).get('http_status'),
-                                 'linked_from': sorted({origin for target, origin, _ in state.get('found', []) if target == path})[:10]}
-                                for path, result in sorted(measured.items()) if path not in good][:300]
+        site['crawl_errors'] = crawl_errors(state.get('measured', {}), state.get('found', []))
         index_view = sm.planning_index(state['snapshot'], state['fingerprint'], model_pages, site)
         site['timings'] = dict(config.get('_timings') or {})
         model = {'index': index_view, 'site': site, 'pages': {page['id']: page for page in model_pages}}
@@ -398,24 +376,59 @@ class AssembleStage:
         return {'model': model}
 
 
+def apply_gap_resolutions(state, by_id, tasks, gap_worker):
+    """Apply resolved gap answers to their pages in task order; (outcome counts, unresolved tasks)."""
+    counts = Counter()
+    unresolved = []
+    for position, result in sorted(state.get('resolutions', []), key=lambda r: r[0]):
+        task = tasks[position]
+        counts[task['task'] + ':' + result['status']] += 1
+        if result['status'] == 'resolved' and task.get('page_id') in by_id and gap_worker.apply(task, result, by_id[task['page_id']], state['ctx']):
+            counts['applied'] += 1
+        elif result['status'] != 'resolved':
+            unresolved.append({'task': task['task'], 'page_id': task.get('page_id'), 'field': task.get('field'), 'errors': result['errors'][-2:]})
+    return counts, unresolved
+
+
+def attach_measurements(model_pages, performance, link_health):
+    """Drop the temporary simhash; merge Lighthouse results and link health into each page."""
+    from seo_agents.repo_analysis.site_model.site_model_builder import link_state
+    for page in model_pages:
+        page.pop('_simhash', None)
+        if page['id'] in performance:
+            page['performance'] = performance[page['id']]
+        for link in page['links']['out']:
+            health = link_health.get('results', {}).get(link.get('resolved') or '')
+            if health:
+                link['status'] = health.get('status')
+                link['state'] = link_state(health)
+                if link['state'] == 'ok' and health.get('redirects'):
+                    link['redirect_chain'] = health['redirect_chain']
+
+
+def crawl_errors(measured, found):
+    """Crawled URLs that did not answer successfully, with the pages that link to them."""
+    good = set(ok_paths(measured))
+    return [{'url': path, 'status': ((result.get('lenses') or {}).get('raw') or {}).get('status'),
+             'http_status': ((result.get('lenses') or {}).get('raw') or {}).get('http_status'),
+             'linked_from': sorted({origin for target, origin, _ in found if target == path})[:10]}
+            for path, result in sorted(measured.items()) if path not in good][:300]
+
+
 def expand_suggested_instances(model_pages, manifest_pages, config):
     """Gap feedback loop (one pass, no recursion): instances a gap worker found for a dynamic route
     (e.g. slugs in a data file) become source-only pages instead of being dropped."""
     import copy
-    from seo_agents.repo_analysis.site_model.url_manifest import normalize_path, page_id
+    from seo_agents.repo_analysis.site_model.url_manifest import merge_suggested_instances, page_id
     sources = [page for page in model_pages if page.get('instances_suggested')]
     if not sources:
         return []
     known = {page['url'] for page in model_pages}
-    suggestions = [{'route': p['route'], 'template': p['template'], 'urls': p['instances_suggested'].get('urls') or [],
-                    'source': p['instances_suggested'].get('source'), 'page_id': p['id']} for p in sources]
-    try:
-        from seo_agents.repo_analysis.site_model.url_manifest import merge_suggested_instances
-        rows = merge_suggested_instances(manifest_pages, suggestions) or []
-        urls = {(row.get('url'), row.get('route')) for row in rows if isinstance(row, dict) and row.get('url')}
-    except (ImportError, TypeError, ValueError, KeyError):
-        urls = {(normalize_path(u) or u, s['route']) for s in suggestions for u in s['urls']}
-    by_route = {s['route']: next(p for p in sources if p['id'] == s['page_id']) for s in suggestions}
+    suggestions = [{'url': url, 'route': p['route'], 'template': p['template'], 'source': p['instances_suggested'].get('source')}
+                   for p in sources for url in p['instances_suggested'].get('urls') or []]
+    _, rows = merge_suggested_instances(manifest_pages, suggestions)  # only URLs that instantiate a known template
+    urls = {(row['url'], row['route']) for row in rows}
+    by_route = {p['route']: p for p in sources}
     budget = max(0, config.get('max_pages', 200) - len(model_pages))
     added = []
     for url, route in sorted(urls, key=lambda r: str(r[0])):

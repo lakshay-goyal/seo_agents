@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from langchain_core.tools import tool
 from seo_agents.config.tool_mapping import LEGACY_EXTRACTOR_TOOLS
+from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape, resolve_pointer
 
 OUTPUT_BYTES = 16_000
 
@@ -265,7 +266,7 @@ def repository_tools(snapshot, inspected=None, *, context=None, routes=None, met
                     'fields': {key: len(value) if isinstance(value, list) else type(value).__name__
                                for key, value in page.items() if key not in base}})
             elif field in page:
-                pointer += '/' + field.replace('~', '~0').replace('/', '~1')
+                pointer += '/' + pointer_escape(field)
                 value = page[field]
                 if isinstance(value, list):
                     rows.extend({**base, 'pointer': pointer + '/' + str(index), 'observation': item}
@@ -290,14 +291,7 @@ def repository_tools(snapshot, inspected=None, *, context=None, routes=None, met
         if pointer and (not pointer.startswith('/') or re.search(r'~(?:[^01]|$)', pointer)):
             return emit('read_prior_report', {'error': 'Expected a JSON pointer beginning with /'})
         try:
-            for token in pointer.split('/')[1:] if pointer else []:
-                token = token.replace('~1', '/').replace('~0', '~')
-                if isinstance(value, list):
-                    if not token.isascii() or not token.isdigit() or str(int(token)) != token:
-                        raise ValueError('Invalid array index')
-                    value = value[int(token)]
-                else:
-                    value = value[token]
+            value = resolve_pointer(value, pointer)
         except (KeyError, IndexError, ValueError, TypeError):
             return emit('read_prior_report', {'error': 'Unknown prior report pointer'})
         return emit('read_prior_report', text_chunk(json.dumps(value, ensure_ascii=False), offset,

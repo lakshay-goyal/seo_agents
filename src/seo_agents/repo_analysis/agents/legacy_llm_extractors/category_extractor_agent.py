@@ -289,10 +289,6 @@ def run_exploration_agent(category, repo_path=None, *, snapshot=None, routes=Non
         'inspected_files': sorted(inspected), 'metrics': metrics, 'previous_errors': errors})
 
 
-def extract_category(category, repo_path=None):
-    return run_exploration_agent(category, repo_path)['report']
-
-
 class CategoryExtractorAgent:
     """Agent (LLM, legacy): writes and verifies a repository-specific extractor script for one SEO category.
 

@@ -102,7 +102,7 @@ Paths are relative to `src/seo_agents/`. Exploration agents collect evidence; on
 | Image technical (width/height, lazy-loading, weight, format) | `media_technical_check.py` |
 
 All technical checks are deterministic. The framework lives in `onpage/checks/`: `base_check.py`
-(`OnpageCheck`), `check_helpers.py`, `checklist.py` (`CHECKS` order, `DEPENDS`), and
+(`OnpageCheck`), `check_helpers.py`, `checklist.py` (`CHECKS` order; each check's `depends_on` gates it per page), and
 `qa_consolidation_check.py` (always last: scope gate, dedup, the before/after checklist).
 
 ### Other capabilities

@@ -14,9 +14,8 @@ import re
 
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.site_reports.exploration_reports import value
-from seo_agents.onpage.checks.check_helpers import result
+from seo_agents.onpage.checks.check_helpers import platform_change, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
-from seo_agents.onpage.checks.technical.technical_check import platform_change
 
 CHECK = 'crawlability'
 AI_BOTS = ('GPTBot', 'ClaudeBot', 'Claude-Web', 'anthropic-ai', 'PerplexityBot', 'Google-Extended', 'CCBot', 'Applebot-Extended')

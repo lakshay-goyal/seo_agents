@@ -14,9 +14,8 @@ from __future__ import annotations
 
 import os
 
-from seo_agents.infrastructure.seo_providers.http_cache import HttpTransport, ProviderError
+from seo_agents.infrastructure.seo_providers.http_cache import HttpTransport, ProviderError, refresh_access_token
 
-TOKEN_URL = 'https://oauth2.googleapis.com/token'
 BASE_URL = 'https://googleads.googleapis.com'
 DEFAULT_VERSION = 'v26'
 HISTORICAL_BATCH = 1000
@@ -93,12 +92,8 @@ class GoogleAdsClient:
     def _token(self) -> str:
         if self._access_token:
             return self._access_token
-        fetched = self.transport.fetch('POST', TOKEN_URL, cacheable=False, data={
-            'client_id': self.client_id, 'client_secret': self.client_secret,
-            'refresh_token': self.refresh_token, 'grant_type': 'refresh_token'})
-        token = (fetched.data or {}).get('access_token')
-        if not token:
-            raise ProviderError('google_ads: OAuth token refresh returned no access_token')
+        token = refresh_access_token(self.transport, self.client_id, self.client_secret, self.refresh_token,
+                                     'google_ads')
         self._access_token = token
         return token
 

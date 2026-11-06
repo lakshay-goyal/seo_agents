@@ -10,35 +10,16 @@ import re
 from urllib.parse import urlsplit
 
 from seo_agents.onpage.changes import change_operations as ops
-from seo_agents.site_reports.head_recipes import REDIRECT_WHERE
-from seo_agents.onpage.checks.check_helpers import result
+from seo_agents.site_reports.head_recipes import REDIRECT_WHERE, headers_where
+from seo_agents.onpage.checks.check_helpers import owns_site_items, page_headers, platform_change, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
-from seo_agents.onpage.checks.technical.technical_check import platform_change
 
 CHECK = 'security'
 HSTS_VALUE = 'Strict-Transport-Security: max-age=31536000; includeSubDomains'
 HSTS_MIN_AGE = 15768000  # 6 months
-HEADERS_WHERE = {
-    'vercel': 'vercel.json "headers": [{"source": "/(.*)", "headers": [{"key": ..., "value": ...}]}]',
-    'netlify': 'netlify.toml [[headers]] for = "/*" [headers.values] (or a _headers file in the publish directory)',
-    'cloudflare': 'Cloudflare Pages _headers file, or Rules > Transform Rules > Modify Response Header',
-    'github-pages': 'not configurable on GitHub Pages; put Cloudflare (or another CDN) in front and set the header there',
-    'firebase': 'firebase.json hosting.headers [{"source": "**", "headers": [{"key": ..., "value": ...}]}]',
-    'nginx': 'nginx server block: add_header <Name> "<value>" always;',
-    'apache': '.htaccess: Header always set <Name> "<value>"',
-}
 SECURITY_HEADERS = (('x-content-type-options', 'X-Content-Type-Options: nosniff'),
                     ('referrer-policy', 'Referrer-Policy: strict-origin-when-cross-origin'),
                     ('content-security-policy', 'Content-Security-Policy (start with Content-Security-Policy-Report-Only)'))
-
-
-def headers_where(hosting):
-    return HEADERS_WHERE.get(str(hosting or '').lower(), 'hosting / CDN / web server response-header configuration')
-
-
-def page_headers(ctx):
-    headers = (ctx.get('http') or {}).get('headers')
-    return {str(k).lower(): v for k, v in headers.items()} if isinstance(headers, dict) else {}
 
 
 def served_header(ctx, name):
@@ -130,7 +111,7 @@ def header_findings(ctx, local, advice):
     csp = str(served_header(ctx, 'content-security-policy') or '')
     if not served_header(ctx, 'x-frame-options') and 'frame-ancestors' not in csp.lower():
         missing.append("X-Frame-Options: SAMEORIGIN (or CSP frame-ancestors 'self')")
-    if missing and ctx.get('site_items_owner', ctx.get('is_home')):  # site-wide headers: reported once
+    if missing and owns_site_items(ctx):  # site-wide headers: reported once
         advice.append(ops.advice(ctx, CHECK, 'security.headers', 'Missing security headers (trust/hygiene, not a ranking factor): '
                                  + '; '.join(missing) + f'. Set them in {headers_where(ctx.get("hosting"))}.', impact='low',
                                  evidence={'missing': missing}))

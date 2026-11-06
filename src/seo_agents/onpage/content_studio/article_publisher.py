@@ -17,10 +17,11 @@ The on-page workflow itself never edits the client (proposals only); this tool i
 from __future__ import annotations
 
 import argparse
-from datetime import date
 import html
 import json
 from pathlib import Path
+
+from seo_agents.onpage.content_studio.article_renderer import human_date
 
 PALETTES = (('#eef2ff', '#6366f1', '#1e1b4b'), ('#ecfdf5', '#10b981', '#064e3b'), ('#fff7ed', '#f97316', '#431407'),
             ('#f0f9ff', '#0ea5e9', '#0c4a6e'), ('#fdf2f8', '#ec4899', '#500724'))
@@ -57,11 +58,6 @@ def illustration(image, article, index=0):
             f'<circle cx="1040" cy="120" r="220" fill="{accent}" opacity=".12"/><circle cx="1110" cy="560" r="140" fill="{accent}" opacity=".18"/>'
             f'<rect x="96" y="120" width="96" height="10" rx="5" fill="{accent}"/>'
             f'<g font-family="Inter,system-ui,-apple-system,sans-serif">{rows}{sub}{chips}</g></svg>\n')
-
-
-def human_date(iso):
-    d = date.fromisoformat(iso[:10])
-    return d.strftime('%B ') + str(d.day) + d.strftime(', %Y')
 
 
 def publish(articles_dir, app_dir, *, blog_dir='public/blog', public_dir='public', index='blog.json'):

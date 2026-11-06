@@ -229,12 +229,6 @@ def helper_blocks(index):
     return found
 
 
-def schema_types_of(result):
-    """Counter of top-level schema types from a structured_data result (for other agents)."""
-    return Counter(t for block in result.get('json_ld_blocks', []) + result.get('helper_blocks', [])
-                   for t in block.get('top_level_types', []))
-
-
 def analyze_structured_data(index):
     result = run_signal_profile(index, 'structured-data')
     blocks = json_ld_blocks(index)

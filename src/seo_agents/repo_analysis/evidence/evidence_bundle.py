@@ -7,8 +7,8 @@ from pathlib import PurePosixPath
 import re
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import page_records, text_chunk
 from seo_agents.repo_analysis.tools.repository.repository_constants import REPORT_FILES
+from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape
 
 
 def origin(url):
@@ -72,7 +72,7 @@ def source_relationships(snapshot, pages):
         row = inventory.get(file, {})
         result[file] = {'file': file, 'capture_status': row.get('status', 'not-in-snapshot-inventory'),
             'roles': row.get('roles', []),
-            'corpus_ref': '/source_corpus/' + file.replace('~', '~0').replace('/', '~1') if file in snapshot['files'] else None,
+            'corpus_ref': '/source_corpus/' + pointer_escape(file) if file in snapshot['files'] else None,
             'directly_observed_page_ids': sorted(observed[file]),
             'dependency_candidate_page_ids': sorted(candidates[file]),
             'attribution': 'observed-in-page-report' if observed[file] else
@@ -219,6 +219,8 @@ def build_evidence(state, *, site_url=None):
 
 def query_evidence(bundle, pointer='', *, offset=0):
     """Bounded JSON-pointer query; no re-extraction or model calls."""
+    # Lazy: keeps the legacy package (and langchain_core) out of the measurement / site-model import path.
+    from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import page_records, text_chunk
     value = bundle
     if pointer and not pointer.startswith('/'):
         raise ValueError('Expected a JSON pointer beginning with /')

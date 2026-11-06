@@ -34,6 +34,8 @@ import posixpath
 import re
 from pathlib import PurePosixPath
 
+from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape
+
 MASK = ''
 SEMANTIC = {'main', 'nav', 'header', 'footer', 'aside', 'article', 'section'}
 COMPONENT_SECTIONS = {'header': 'header', 'siteheader': 'header', 'topbar': 'header', 'navbar': 'nav', 'nav': 'nav',
@@ -578,7 +580,8 @@ def heading_level(record):
 _PARSERS = {}
 
 
-def _parser(language):
+def tree_sitter_parser(language):
+    """Cached tree-sitter parser for 'tsx', 'ts' or 'js'."""
     if language not in _PARSERS:
         from tree_sitter import Language, Parser
         import tree_sitter_javascript
@@ -605,7 +608,7 @@ def parse_script(file, source, sink, refs, *, language=None, line_offset=0, cons
     suffix = PurePosixPath(file).suffix.lower()
     language = language or ('tsx' if suffix == '.tsx' else 'ts' if suffix in TS_SUFFIXES else 'js')
     data = source.encode()
-    root = _parser(language).parse(data).root_node
+    root = tree_sitter_parser(language).parse(data).root_node
     line_starts = [0]
     position = data.find(b'\n')
     while position >= 0:
@@ -911,24 +914,6 @@ def _descendant_segments(node, data):
     return segments
 
 
-def _descendant_literal(node, text):
-    parts = []
-    stack = [node]
-    while stack:
-        current = stack.pop()
-        if current.type == 'jsx_text':
-            parts.append(text(current))
-        elif current.type == 'jsx_expression':
-            inner = current.named_children[0] if current.named_children else None
-            if inner is not None and inner.type == 'string':
-                parts.append(text(inner)[1:-1])
-            continue
-        elif current.type in {'jsx_opening_element', 'jsx_closing_element', 'jsx_attribute'}:
-            continue
-        stack.extend(reversed(current.named_children))
-    return norm_text(' '.join(parts))
-
-
 # ---------------------------------------------------------------- markup languages
 def parse_markup(file, source, language, sink):
     regexes = list(DIRECTIVES)
@@ -1069,7 +1054,7 @@ def json_string_lines(text):
             while True:
                 key, i = decoder.raw_decode(text, skip(i))
                 i = skip(i)
-                i = value(i + 1, pointer + '/' + str(key).replace('~', '~0').replace('/', '~1'))  # skip ':'
+                i = value(i + 1, pointer + '/' + pointer_escape(key))  # skip ':'
                 i = skip(i)
                 if text[i] == ',':
                     i += 1
@@ -1103,7 +1088,7 @@ def json_string_lines(text):
 def json_strings(value, pointer=''):
     if isinstance(value, dict):
         for key, child in value.items():
-            yield from json_strings(child, pointer + '/' + str(key).replace('~', '~0').replace('/', '~1'))
+            yield from json_strings(child, pointer + '/' + pointer_escape(key))
     elif isinstance(value, list):
         for index, child in enumerate(value):
             yield from json_strings(child, pointer + '/' + str(index))
@@ -1146,7 +1131,7 @@ def yaml_strings(text, line_offset=0):
             item = re.match(r'''^(["']?)([^"':#][^:#]*?)\1\s*:\s*(.*)$''', rest)
             if item:
                 key, value = item.group(2).strip(), item.group(3)
-                child = pointer + '/' + key.replace('~', '~0').replace('/', '~1')
+                child = pointer + '/' + pointer_escape(key)
                 scalar = _yaml_scalar(value)
                 if scalar is not None:
                     yield child, scalar, number
@@ -1162,7 +1147,7 @@ def yaml_strings(text, line_offset=0):
             continue
         key = match.group(2).strip()
         value = (match.group(3) or '').strip()
-        pointer = parent + '/' + key.replace('~', '~0').replace('/', '~1')
+        pointer = parent + '/' + pointer_escape(key)
         if value in {'|', '>', '|-', '>-', '|+', '>+'}:
             block = []
             while index < len(lines) and (not lines[index].strip() or len(lines[index]) - len(lines[index].lstrip(' ')) > indent):
@@ -1510,10 +1495,6 @@ def json_navigate(value, tokens):
     return value
 
 
-def escape_pointer(token):
-    return str(token).replace('~', '~0').replace('/', '~1')
-
-
 def scalar_span(source_lines, line, value):
     """Column range of a string scalar on its line (data files), or {} when it cannot be pinned exactly."""
     if not line or line > len(source_lines) or not isinstance(value, str):
@@ -1586,16 +1567,16 @@ class DataFlow:
         if kind == 'const':
             node = navigate(value, tokens[1:])
             items = node.get('__arr__') if isinstance(node, dict) else None
-            prefix = '/' + '/'.join(escape_pointer(t) for t in tokens)
+            prefix = '/' + '/'.join(pointer_escape(t) for t in tokens)
         else:
             items = json_navigate(value, tokens[1:])
-            prefix = ''.join('/' + escape_pointer(t) for t in tokens[1:])
+            prefix = ''.join('/' + pointer_escape(t) for t in tokens[1:])
         if not isinstance(items, list):
             return None
         return kind, where, prefix, items
 
     def instance(self, kind, where, prefix, index, item, path):
-        pointer = f'{prefix}/{index}' + ''.join('/' + escape_pointer(t) for t in path)
+        pointer = f'{prefix}/{index}' + ''.join('/' + pointer_escape(t) for t in path)
         if kind == 'const':
             node = navigate(item, path)
             if not isinstance(node, dict) or '__str__' not in node:
@@ -1643,7 +1624,7 @@ class DataFlow:
             if kind == 'const':
                 node = navigate(value, tokens[1:])
                 if isinstance(node, dict) and '__str__' in node:
-                    pointer = '/' + '/'.join(escape_pointer(t) for t in tokens)
+                    pointer = '/' + '/'.join(pointer_escape(t) for t in tokens)
                     self.const_record(where, pointer, node)
                     source = expr.pop('expr')
                     for key in ('refs', 'strings', 'fragments', 'i18n_keys'):
@@ -1654,7 +1635,7 @@ class DataFlow:
             else:
                 node = json_navigate(value, tokens[1:])
                 if isinstance(node, str):
-                    pointer = ''.join('/' + escape_pointer(t) for t in tokens[1:])
+                    pointer = ''.join('/' + pointer_escape(t) for t in tokens[1:])
                     expr['data_ref'] = {'file': where, 'pointer': pointer, 'line': self.json_line(where, pointer), 'value': node}
 
 
@@ -1725,6 +1706,43 @@ def language_for(file):
     return MARKUP_LANGUAGES.get(path.suffix)
 
 
+def _resolve_refs(refs, files, aliases, by_name):
+    """Resolve each import to a captured module and each template reference to a captured file."""
+    for ref in refs:
+        if ref['kind'] in {'import', 'dynamic-import'}:
+            ref['resolved'] = resolve_module(ref['file'], ref['spec'], files, aliases)
+            ref['external'] = ref['resolved'] is None and not ref['spec'].startswith(('.', '/'))
+        else:
+            ref['resolved'] = resolve_template(ref['file'], ref, files, by_name)
+
+
+def _link_components(elements, refs, files, by_name):
+    """Point component elements at the file that defines them (import name -> resolved file)."""
+    imported = defaultdict(dict)
+    for ref in refs:
+        if ref['kind'] == 'import' and ref.get('resolved'):
+            for name in re.findall(r'[A-Za-z_$][\w$]*', ref.get('names', '')):
+                imported[ref['file']][name] = ref['resolved']
+    local_components = defaultdict(set)  # file -> function components defined in it
+    for element in elements:
+        if element.get('component_fn'):
+            local_components[element['file']].add(element['component_fn'])
+    for element in elements:
+        if element['kind'] == 'component':
+            head = element['tag'].split('.')[0]
+            target = imported[element['file']].get(head)
+            if target is None and head in local_components.get(element['file'], ()):
+                target = element['file']  # same-file component (`function Section({title})` used as <Section title=...>)
+                element['component_fn_ref'] = head
+            if target is None and element['tag'].startswith('x-'):
+                target = resolve_template(element['file'], {'spec': element['tag'][2:], 'kind': 'blade-component'}, files, by_name)
+            if target is None and element['lang'] in {'vue', 'html'}:
+                pascal = ''.join(part.capitalize() for part in re.split(r'[-_]', element['tag']))
+                target = next((p for p in by_name.get(pascal + '.vue', []) + by_name.get(element['tag'] + '.vue', [])), None)
+            if target:
+                element['component_ref'] = target
+
+
 def build_element_index(snapshot):
     """Index every captured file. Pure function of the snapshot; deterministic output order."""
     files = snapshot['files']
@@ -1782,36 +1800,8 @@ def build_element_index(snapshot):
     by_name = defaultdict(list)
     for path in files:
         by_name[PurePosixPath(path).name].append(path)
-    for ref in refs:
-        if ref['kind'] in {'import', 'dynamic-import'}:
-            ref['resolved'] = resolve_module(ref['file'], ref['spec'], files, aliases)
-            ref['external'] = ref['resolved'] is None and not ref['spec'].startswith(('.', '/'))
-        else:
-            ref['resolved'] = resolve_template(ref['file'], ref, files, by_name)
-    # Components point at the file that defines them (import name -> resolved file).
-    imported = defaultdict(dict)
-    for ref in refs:
-        if ref['kind'] == 'import' and ref.get('resolved'):
-            for name in re.findall(r'[A-Za-z_$][\w$]*', ref.get('names', '')):
-                imported[ref['file']][name] = ref['resolved']
-    local_components = defaultdict(set)  # file -> function components defined in it
-    for element in elements:
-        if element.get('component_fn'):
-            local_components[element['file']].add(element['component_fn'])
-    for element in elements:
-        if element['kind'] == 'component':
-            head = element['tag'].split('.')[0]
-            target = imported[element['file']].get(head)
-            if target is None and head in local_components.get(element['file'], ()):
-                target = element['file']  # same-file component (`function Section({title})` used as <Section title=...>)
-                element['component_fn_ref'] = head
-            if target is None and element['tag'].startswith('x-'):
-                target = resolve_template(element['file'], {'spec': element['tag'][2:], 'kind': 'blade-component'}, files, by_name)
-            if target is None and element['lang'] in {'vue', 'html'}:
-                pascal = ''.join(part.capitalize() for part in re.split(r'[-_]', element['tag']))
-                target = next((p for p in by_name.get(pascal + '.vue', []) + by_name.get(element['tag'] + '.vue', [])), None)
-            if target:
-                element['component_ref'] = target
+    _resolve_refs(refs, files, aliases, by_name)
+    _link_components(elements, refs, files, by_name)
     shopify_sections(files, refs)
     i18n_present = apply_dataflow(elements, data, refs, files, consts_by_file, i18n)
     shells = mark_shared(elements, refs, files)

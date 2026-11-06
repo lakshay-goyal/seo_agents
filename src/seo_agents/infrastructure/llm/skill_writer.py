@@ -5,7 +5,7 @@ Used by `onpage/writer/content_writer.py` (ContentWriter) and `keyword_research/
 holds the plumbing both of them run:
 
     split_principle_sections(text, id_prefix)  '## P1 ...' sections of a _principles.md, keyed by id
-    system_message(system, model)              cacheable system message (plain SystemMessage as fallback)
+    system_message(system, model)              cacheable system message (prompt_caching.cached_system_message)
     SkillWriter                                the attempt / escalation / repair loop
 
 A subclass sets `label_prefix` and `attempts_env`, and implements `load_skill(name)`, `skill_ladder(name)` and
@@ -21,6 +21,7 @@ import re
 
 from seo_agents.config.prompts.system_prompts import onpage_writer_retry_feedback
 from seo_agents.infrastructure.llm.json_parsing import content_text, parse_json_object
+from seo_agents.infrastructure.llm.prompt_caching import cached_system_message
 from seo_agents.runtime.step_logger import log
 
 
@@ -36,12 +37,7 @@ def split_principle_sections(text, id_prefix):
 
 
 def system_message(system, model=None):
-    from langchain_core.messages import SystemMessage
-    try:
-        from seo_agents.infrastructure.llm.prompt_caching import cached_system_message
-        return cached_system_message(system, model)
-    except Exception:  # noqa: BLE001 - caching helper is optional
-        return SystemMessage(content=system)
+    return cached_system_message(system, model)
 
 
 class SkillWriter:

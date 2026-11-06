@@ -68,7 +68,7 @@ SLOT_TARGETS = ('primary', 'secondary', 'question', 'conversational', 'short_tai
 LANGUAGE_NAMES = {'en': 'English', 'es': 'Spanish', 'fr': 'French', 'de': 'German', 'it': 'Italian', 'pt': 'Portuguese',
                   'nl': 'Dutch', 'hi': 'Hindi', 'ja': 'Japanese', 'ko': 'Korean', 'zh': 'Chinese', 'ar': 'Arabic',
                   'ru': 'Russian', 'pl': 'Polish', 'sv': 'Swedish', 'tr': 'Turkish'}
-TREND_GROUP = 5   # Google Trends compares at most 5 terms per request
+TREND_GROUP = 5   # Google Trends compares at most 5 terms per request (the toolkit enforces trends.BATCH)
 NOT_METRICS = {'provenance', 'error', 'errors', 'keyword', 'batch'}
 
 
@@ -79,6 +79,15 @@ class KeywordResearchConfigError(RuntimeError):
 def env_int(name, default):
     value = os.getenv(name)
     return int(value) if value not in (None, '') else default
+
+
+def attempt(fn, label, errors, default=()):
+    """fn(), or `default` after recording '<label>: <Type>: <message[:200]>' in errors (provider failure, never fatal)."""
+    try:
+        return fn()
+    except Exception as error:  # noqa: BLE001 - a provider failure is recorded, never fatal
+        errors.append(f'{label}: {type(error).__name__}: {str(error)[:200]}')
+        return default
 
 
 def market_from(country=None, location_code=None, language=None):
@@ -274,23 +283,16 @@ class ExpandNode:
         seeds = list(state.get('fresh_accepts') or []) or (state.get('seeds') or []) + [c.keyword for c in batch[:5]]
         found = []
         if seeds and (needs['primary'] or needs['secondary'] or needs['short_tail']):
-            found += self.call(lambda: toolkit.expand(seeds[:10], market, limit=self.workflow.expand_limit), 'expand', errors)
+            found += attempt(lambda: list(toolkit.expand(seeds[:10], market, limit=self.workflow.expand_limit) or []),
+                             'expand', errors)
         if seeds and needs['question']:
-            found += self.call(lambda: toolkit.questions(seeds[:5], market, limit=self.workflow.question_limit),
-                               'questions', errors)
+            found += attempt(lambda: list(toolkit.questions(seeds[:5], market, limit=self.workflow.question_limit) or []),
+                             'questions', errors)
         pool = list(state.get('pool') or []) + admit(found, page.page_id, seen)
         room = max(0, state['targets'].candidates_per_iteration)
         ordered = relevance_order(pool, page, needs)
         taken = [replace(c, iteration=iteration) for c in ordered[:room]]
         return {'batch': batch + taken, 'pool': ordered[room:], 'seen': seen, 'errors': errors}
-
-    @staticmethod
-    def call(fn, label, errors):
-        try:
-            return list(fn() or [])
-        except Exception as error:  # noqa: BLE001 - a provider failure is recorded, never fatal
-            errors.append(f'{label}: {type(error).__name__}: {str(error)[:200]}')
-            return []
 
 
 class EnrichNode:
@@ -308,10 +310,8 @@ class EnrichNode:
         keywords = [k for k in batch if k not in evidence]   # competitor keywords may be enriched already
         found = {}
         if keywords:
-            try:
-                found = {normalize(k): v for k, v in (toolkit.enrich(keywords, market, page=page) or {}).items()}
-            except Exception as error:  # noqa: BLE001
-                errors.append(f'enrich: {type(error).__name__}: {str(error)[:200]}')
+            found = attempt(lambda: {normalize(k): v for k, v in (toolkit.enrich(keywords, market, page=page) or {}).items()},
+                            'enrich', errors, {})
         fresh = {}
         for keyword in batch:
             if keyword in evidence:
@@ -323,10 +323,9 @@ class EnrichNode:
         need_trends = [k for k in batch if fresh[k].value('trend_direction') is None or fresh[k].value('region_interest') is None]
         for start_at in range(0, len(need_trends), TREND_GROUP):
             group = need_trends[start_at:start_at + TREND_GROUP]
-            try:
-                trends = {normalize(k): v for k, v in (toolkit.compare_trends(group, market) or {}).items()}
-            except Exception as error:  # noqa: BLE001
-                errors.append(f'compare_trends: {type(error).__name__}: {str(error)[:200]}')
+            trends = attempt(lambda: {normalize(k): v for k, v in (toolkit.compare_trends(group, market) or {}).items()},
+                             'compare_trends', errors, None)
+            if trends is None:
                 continue
             for keyword in group:
                 merge_trends(fresh[keyword], trends.get(keyword), market)
@@ -466,34 +465,26 @@ class CompetitorDiscoveryNode:
         toolkit, market, own = self.workflow.toolkit, state['market'], state.get('own_domain')
         business = state['business']
         seeds = seed_queries(page) + [s.lower() for s in (business.seed_topics or [])[:2] if s]
-        errors, keywords, gsc = [], [], []
-        try:
-            urls = [u for u in toolkit.competitor_urls(seeds, market, own_domain=own, limit=self.workflow.competitor_urls)
-                    or [] if domain_of(u) != own]
-        except Exception as error:  # noqa: BLE001
-            errors.append(f'competitor_urls: {type(error).__name__}: {str(error)[:200]}')
-            urls = []
+        errors, keywords = [], []
+        urls = attempt(lambda: [u for u in toolkit.competitor_urls(seeds, market, own_domain=own,
+                                                                   limit=self.workflow.competitor_urls)
+                                or [] if domain_of(u) != own], 'competitor_urls', errors, [])
         for url in urls[:self.workflow.competitor_urls]:
-            try:
-                found = toolkit.competitor_keywords(url, market, limit=self.workflow.competitor_keyword_limit) or []
-            except Exception as error:  # noqa: BLE001
-                errors.append(f'competitor_keywords {url}: {type(error).__name__}: {str(error)[:200]}')
+            found = attempt(lambda: toolkit.competitor_keywords(url, market, limit=self.workflow.competitor_keyword_limit)
+                            or [], f'competitor_keywords {url}', errors, None)
+            if found is None:
                 continue
             keywords += [replace(c, page_id=page.page_id, source=Source.COMPETITOR_REVERSE,
                                  competitor_url=c.competitor_url or url) for c in found]
-        try:
-            gsc = [replace(c, page_id=page.page_id, source=Source.GSC)
-                   for c in toolkit.page_queries(page.absolute_url or page.url, market) or []]
-        except Exception as error:  # noqa: BLE001
-            errors.append(f'page_queries: {type(error).__name__}: {str(error)[:200]}')
+        gsc = attempt(lambda: [replace(c, page_id=page.page_id, source=Source.GSC)
+                               for c in toolkit.page_queries(page.absolute_url or page.url, market) or []],
+                      'page_queries', errors, [])
         evidence = {}
         ranked = relevance_order(admit(gsc + keywords, page.page_id, set()), page, {})[:self.workflow.competitor_enrich]
         if ranked:
-            try:
-                evidence = {normalize(k): v for k, v in (toolkit.enrich([c.keyword for c in ranked], market, page=page)
-                                                         or {}).items()}
-            except Exception as error:  # noqa: BLE001
-                errors.append(f'enrich competitor keywords: {type(error).__name__}: {str(error)[:200]}')
+            evidence = attempt(lambda: {normalize(k): v for k, v in (toolkit.enrich([c.keyword for c in ranked], market,
+                                                                                    page=page) or {}).items()},
+                               'enrich competitor keywords', errors, {})
         return page.page_id, {'urls': urls, 'keywords': keywords, 'gsc': gsc, 'seeds': seeds, 'errors': errors,
                               'evidence': evidence}
 

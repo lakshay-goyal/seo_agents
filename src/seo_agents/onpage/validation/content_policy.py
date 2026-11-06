@@ -66,17 +66,6 @@ HEAD_FIELDS = ('head.', 'technical.canonical', 'technical.robots', 'technical.la
 # Fields that must never be placed in a shared shell/layout (they are page specific).
 PAGE_SPECIFIC = HEAD_FIELDS + ('headings.h1', 'content.', 'links.new', 'freshness.')
 
-OPS = {'set_text', 'set_attr', 'set_json', 'insert_node', 'remove', 'platform_config'}
-STATUSES = {'proposed', 'blocked', 'needs_input'}
-SCOPES = {'literal', 'instance', 'data', 'template', 'layout', 'shell', 'page', 'platform', 'unknown'}
-
 # Personal / portfolio pages do not get a mandatory author box or "Last updated" line (audit §8).
 SITE_TYPES = {'personal', 'business', 'ecommerce', 'publisher', 'docs', 'other'}
 PAGE_TYPES = {'home', 'profile', 'about', 'contact', 'collection', 'article', 'product', 'docs', 'other'}
-
-
-class ContentPolicy:
-    """Tool: numeric content limits rendered into prompts, and change priorities."""
-
-    render_limits = staticmethod(render_limits)
-    priority_for = staticmethod(priority_for)

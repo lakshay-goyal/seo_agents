@@ -75,6 +75,45 @@ def counts(changes, key):
     return out
 
 
+def page_record(page_id, ctx, page_results, qa, order):
+    """pages/<id>.json content: page facts, keyword data, the QA change lists and each check's trimmed result."""
+    changes, more = qa.get('changes') or [], qa.get('changes_more') or []
+    inputs = qa.get('client_inputs') or []
+    return {
+        'schema': SCHEMA, 'id': page_id, 'url': ctx['url'], 'absolute_url': ctx['absolute_url'], 'template': ctx['template'],
+        'lang': ctx['lang'], 'run_date': ctx['run_date'], 'framework': ctx['fingerprint'], 'head_scope': ctx['head_scope'],
+        'framework_hint': ctx['framework_hint'], 'hosting': ctx['hosting'],
+        'intent': (page_results.get('intent') or {}).get('data'),
+        'keyword_plan': (page_results.get('keyword_plan') or {}).get('data'),
+        'keyword_research': ctx.get('keyword_research') if ctx.get('keyword_plan') else None,
+        'keyword_coverage': qa.get('keyword_coverage'),
+        'quality': qa.get('quality'),
+        'checklist': qa.get('checklist'),
+        'changes': changes, 'changes_more': more, 'advice': qa.get('advice') or [], 'client_inputs': inputs,
+        'site_changes': [c['id'] for c in qa.get('site_changes') or []],
+        'checks': {name: trimmed(page_results[name]) for name in order if name in page_results},
+    }
+
+
+def page_row(page_id, ctx, page_results, qa, order):
+    """One index.json `pages[]` row: counts, status per check and the before/after checklist score."""
+    changes, more = qa.get('changes') or [], qa.get('changes_more') or []
+    inputs = qa.get('client_inputs') or []
+    checklist = qa.get('checklist') or {}
+    return {'id': page_id, 'url': ctx['url'], 'file': 'pages/' + page_id + '.json',
+            'expected_html': 'pages/' + page_id + '.expected.html' if qa.get('expected_page_html') else None,
+            'primary_query': ((page_results.get('intent') or {}).get('data') or {}).get('primary_query'),
+            'query_source': ((page_results.get('intent') or {}).get('data') or {}).get('query_source'),
+            'quality': (qa.get('quality') or {}).get('verdict'),
+            'head_scope': ctx['head_scope'], 'changes': len(changes), 'changes_more': len(more),
+            'advice': len(qa.get('advice') or []), 'client_inputs': len(inputs),
+            'by_status': counts(changes + more, 'status'), 'by_impact': counts(changes + more, 'impact'),
+            'checks': {name: (page_results.get(name) or {}).get('status') for name in order},
+            'checklist_after_pass': sum(1 for x in checklist.values() if x.get('after') is True),
+            'checklist_before_pass': sum(1 for x in checklist.values() if x.get('before') is True),
+            'checklist_total': len(checklist)}
+
+
 def write_outputs(out_dir, state):
     out = Path(out_dir)
     files = []
@@ -85,41 +124,14 @@ def write_outputs(out_dir, state):
     for page_id, ctx in contexts.items():
         page_results = results.get(page_id) or {}
         qa = (page_results.get('qa') or {}).get('data') or {}
-        changes, more = qa.get('changes') or [], qa.get('changes_more') or []
         inputs = qa.get('client_inputs') or []
         all_inputs += [{**item, 'page': page_id, 'url': ctx['url']} for item in inputs]
-        record = {
-            'schema': SCHEMA, 'id': page_id, 'url': ctx['url'], 'absolute_url': ctx['absolute_url'], 'template': ctx['template'],
-            'lang': ctx['lang'], 'run_date': ctx['run_date'], 'framework': ctx['fingerprint'], 'head_scope': ctx['head_scope'],
-            'framework_hint': ctx['framework_hint'], 'hosting': ctx['hosting'],
-            'intent': (page_results.get('intent') or {}).get('data'),
-            'keyword_plan': (page_results.get('keyword_plan') or {}).get('data'),
-            'keyword_research': ctx.get('keyword_research') if ctx.get('keyword_plan') else None,
-            'keyword_coverage': qa.get('keyword_coverage'),
-            'quality': qa.get('quality'),
-            'checklist': qa.get('checklist'),
-            'changes': changes, 'changes_more': more, 'advice': qa.get('advice') or [], 'client_inputs': inputs,
-            'site_changes': [c['id'] for c in qa.get('site_changes') or []],
-            'checks': {name: trimmed(page_results[name]) for name in order if name in page_results},
-        }
-        dump(out / 'pages' / (page_id + '.json'), record)
+        dump(out / 'pages' / (page_id + '.json'), page_record(page_id, ctx, page_results, qa, order))
         files.append('pages/' + page_id + '.json')
         if qa.get('expected_page_html'):
             (out / 'pages' / (page_id + '.expected.html')).write_text(qa['expected_page_html'])
             files.append('pages/' + page_id + '.expected.html')
-        checklist = qa.get('checklist') or {}
-        rows.append({'id': page_id, 'url': ctx['url'], 'file': 'pages/' + page_id + '.json',
-                     'expected_html': 'pages/' + page_id + '.expected.html' if qa.get('expected_page_html') else None,
-                     'primary_query': ((page_results.get('intent') or {}).get('data') or {}).get('primary_query'),
-                     'query_source': ((page_results.get('intent') or {}).get('data') or {}).get('query_source'),
-                     'quality': (qa.get('quality') or {}).get('verdict'),
-                     'head_scope': ctx['head_scope'], 'changes': len(changes), 'changes_more': len(more),
-                     'advice': len(qa.get('advice') or []), 'client_inputs': len(inputs),
-                     'by_status': counts(changes + more, 'status'), 'by_impact': counts(changes + more, 'impact'),
-                     'checks': {name: (page_results.get(name) or {}).get('status') for name in order},
-                     'checklist_after_pass': sum(1 for x in checklist.values() if x.get('after') is True),
-                     'checklist_before_pass': sum(1 for x in checklist.values() if x.get('before') is True),
-                     'checklist_total': len(checklist)})
+        rows.append(page_row(page_id, ctx, page_results, qa, order))
     site = state.get('site') or {}
     dump(out / 'site.json', {'schema': SCHEMA, **site})
     files.append('site.json')

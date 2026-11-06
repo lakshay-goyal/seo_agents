@@ -18,6 +18,7 @@ from seo_agents.keyword_research.contracts import (
     SerpSnapshot, Source, Tail,
 )
 from seo_agents.keyword_research.evidence import metrics_compute as mc
+from seo_agents.keyword_research.keyword_text import normalize
 from seo_agents.infrastructure.seo_providers.dataforseo import (
     EP_DIFFICULTY, EP_INTENT, EP_OVERVIEW, EP_RANKED, EP_RELATED, EP_SERP, EP_SUGGESTIONS, DataForSEOClient,
 )
@@ -25,11 +26,8 @@ from seo_agents.infrastructure.seo_providers.google_ads import GoogleAdsClient
 from seo_agents.infrastructure.seo_providers.http_cache import HttpTransport, ProviderError, env_flag, utc_now
 from seo_agents.infrastructure.seo_providers.questions import AutocompleteQuestions, is_question
 from seo_agents.infrastructure.seo_providers.search_console import SearchConsoleClient
-from seo_agents.infrastructure.seo_providers.trends import GoogleTrendsProvider
+from seo_agents.infrastructure.seo_providers.trends import BATCH as TRENDS_BATCH, GoogleTrendsProvider
 from seo_agents.runtime.step_logger import log
-
-def normalize(keyword: str) -> str:
-    return ' '.join((keyword or '').lower().split())
 
 
 def tail_of(keyword: str) -> Tail:
@@ -41,6 +39,17 @@ def intent_of(label) -> Intent | None:
         return Intent(str(label).lower()) if label else None
     except ValueError:
         return None
+
+
+def labs_intent(item: dict) -> Intent | None:
+    """Main intent of a DataForSEO labs item."""
+    return intent_of((item.get('search_intent_info') or {}).get('main_intent'))
+
+
+def volume_kd_note(item: dict) -> str:
+    """'(volume N, kd N)' rationale fragment of a DataForSEO labs item."""
+    return ('(volume ' + str((item.get('keyword_info') or {}).get('search_volume')) + ', kd '
+            + str((item.get('keyword_properties') or {}).get('keyword_difficulty')) + ')')
 
 
 class ProviderResearchToolkit:
@@ -115,24 +124,28 @@ class ProviderResearchToolkit:
         for key, ev in evidence.items():
             self._computed_trend(ev, market)
             if self.dataforseo and self.enrich_serp:
-                try:
-                    snapshot = self.serp(key, market, raise_errors=True)
-                except ProviderError as error:
-                    self._fail(evidence, [key], 'dataforseo', error)
-                    snapshot = None
-                if snapshot is not None:
-                    ev.serp = snapshot
-                    computed = self._prov('computed', 'metrics_compute.serp', market)
-                    ev.metrics['click_opportunity'] = Metric(mc.click_opportunity(snapshot.features), computed)
-                    ev.metrics['serp_authority_share'] = Metric(mc.serp_authority_share(snapshot.results), computed)
-                    ev.competitor_urls = [r.url for r in snapshot.results if r.result_type == 'organic'
-                                          and not mc.is_high_authority(r.domain) and not mc.is_aggregator(r.domain)
-                                          and not (page and page.absolute_url
-                                                   and mc.matches_domain(r.domain, [mc.domain_of(page.absolute_url)]))][:5]
+                self._enrich_serp(key, ev, market, page, evidence)
             if page is not None:
                 ev.metrics['content_alignment'] = Metric(
                     mc.content_alignment(key, page), self._prov('computed', 'metrics_compute.content_alignment', market))
         return evidence
+
+    def _enrich_serp(self, key, ev, market, page, evidence):
+        try:
+            snapshot = self.serp(key, market, raise_errors=True)
+        except ProviderError as error:
+            self._fail(evidence, [key], 'dataforseo', error)
+            return
+        if snapshot is None:
+            return
+        ev.serp = snapshot
+        computed = self._prov('computed', 'metrics_compute.serp', market)
+        ev.metrics['click_opportunity'] = Metric(mc.click_opportunity(snapshot.features), computed)
+        ev.metrics['serp_authority_share'] = Metric(mc.serp_authority_share(snapshot.results), computed)
+        ev.competitor_urls = [r.url for r in snapshot.results if r.result_type == 'organic'
+                              and not mc.is_high_authority(r.domain) and not mc.is_aggregator(r.domain)
+                              and not (page and page.absolute_url
+                                       and mc.matches_domain(r.domain, [mc.domain_of(page.absolute_url)]))][:5]
 
     def _enrich_dataforseo(self, keys, market, evidence):
         try:
@@ -146,7 +159,7 @@ class ProviderResearchToolkit:
             item = overview.get(key) or {}
             info = item.get('keyword_info') or {}
             props = item.get('keyword_properties') or {}
-            intent = intent_of((item.get('search_intent_info') or {}).get('main_intent'))
+            intent = labs_intent(item)
             monthly = [{'year': m.get('year'), 'month': m.get('month'), 'volume': m.get('search_volume')}
                        for m in info.get('monthly_searches') or []] or None
             m = evidence[key].metrics
@@ -286,12 +299,8 @@ class ProviderResearchToolkit:
                         log('keyword providers: dataforseo expand: ' + str(error))
                         continue
                     for item in items:
-                        info = item.get('keyword_info') or {}
-                        add(item.get('keyword'), Source.RELATED_EXPANSION,
-                            intent_of((item.get('search_intent_info') or {}).get('main_intent')),
-                            'dataforseo ' + endpoint.split('/')[-2] + ' of "' + seed + '" (volume '
-                            + str(info.get('search_volume')) + ', kd '
-                            + str((item.get('keyword_properties') or {}).get('keyword_difficulty')) + ')')
+                        add(item.get('keyword'), Source.RELATED_EXPANSION, labs_intent(item),
+                            'dataforseo ' + endpoint.split('/')[-2] + ' of "' + seed + '" ' + volume_kd_note(item))
         if self.google_ads:
             try:
                 for text, metrics in self.google_ads.keyword_ideas(seeds, market, limit=limit):
@@ -344,14 +353,11 @@ class ProviderResearchToolkit:
             if not text or text in seen:
                 continue
             seen.add(text)
-            info = item.get('keyword_info') or {}
             out.append(KeywordCandidate(
                 keyword=text, page_id='', kind=KeywordKind.SECONDARY, source=Source.COMPETITOR_REVERSE,
-                tail=tail_of(text), hypothesized_intent=intent_of((item.get('search_intent_info') or {}).get('main_intent')),
-                rationale='competitor page ranks #' + str(serp_item.get('rank_group')) + ' (volume '
-                          + str(info.get('search_volume')) + ', kd '
-                          + str((item.get('keyword_properties') or {}).get('keyword_difficulty')) + ') via '
-                          + EP_RANKED,
+                tail=tail_of(text), hypothesized_intent=labs_intent(item),
+                rationale='competitor page ranks #' + str(serp_item.get('rank_group')) + ' '
+                          + volume_kd_note(item) + ' via ' + EP_RANKED,
                 competitor_url=url))
         return out[:limit]
 
@@ -375,8 +381,8 @@ class ProviderResearchToolkit:
             return {}
         out = {}
         keys = list(dict.fromkeys(normalize(k) for k in keywords if normalize(k)))
-        for i in range(0, len(keys), 5):
-            batch = keys[i:i + 5]
+        for i in range(0, len(keys), TRENDS_BATCH):
+            batch = keys[i:i + TRENDS_BATCH]
             try:
                 out.update(self.trends.compare(batch, market))
             except ProviderError as error:

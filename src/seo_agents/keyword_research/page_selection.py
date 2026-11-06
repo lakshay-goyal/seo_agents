@@ -8,8 +8,7 @@ import re
 from seo_agents.keyword_research.contracts import PageBrief
 from seo_agents.keyword_research.keyword_text import domain_of
 from seo_agents.site_reports.page_context_builder import PageContextBuilder, page_brief
-from seo_agents.site_reports import exploration_reports as m
-from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, select_page_ids, selectable  # noqa: F401
+from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, clean, select_page_ids
 
 TITLE_SPLIT = re.compile(r'\s+[|—–-]\s+|\s*\|\s*')
 
@@ -43,7 +42,7 @@ def exploration_terms(ctx, limit=12):
     for item in list(data.get('top_terms') or []) + list(data.get('site_candidates') or []):
         if isinstance(item, dict):
             item = item.get('keyword') or item.get('term') or item.get('text')
-        text = m.clean(item) if isinstance(item, str) else None
+        text = clean(item) if isinstance(item, str) else None
         if text and text.lower() not in {o.lower() for o in out}:
             out.append(text)
     return out[:limit]

@@ -15,6 +15,8 @@ SPA_PRERENDER = ('Pre-render every route at build time (vite-ssg / Vike / react-
                  'nuxi generate) or move to an SSR/SSG framework, then set title/description/canonical per route '
                  '(react-helmet-async / @unhead / useHead). Runtime-only head tags are invisible to social and most AI crawlers.')
 OVERSERVE_LIMIT = 2.0
+SOFT_404_RECIPE = ('Limit the catch-all rewrite to known routes (or emit a real 404.html) so unknown paths return 404; '
+                   'in an SPA also render <meta name="robots" content="noindex"> on the not-found view.')
 
 
 def issue(id_, severity, title, *, routes=None, all_routes=(), facts=(), fix_kind='code', where=None, recipe=None,
@@ -43,17 +45,9 @@ def _where(edit):
     return edit['file'] + (f":{edit['line']}" if edit.get('line') else '') + (f"#{edit['pointer']}" if edit.get('pointer') else '')
 
 
-def build_issues(model, rid, *, hosting=None):
-    """model: the in-memory site model; rid: page id -> route id. Returns issues ranked most-severe first."""
-    pages = [p for p in model['pages'].values() if p.get('instance_status') != 'template']
-    site = model['site']
-    served = site.get('served') or {}
-    all_routes = [rid[p['id']] for p in pages]
-    measured_site = bool(served)
-    platform_where = ((hosting or {}).get('config_files') or [{}])[0].get('file') or (hosting or {}).get('value') or 'hosting configuration'
+def _head_issues(pages, site, served, rid, all_routes, platform_where):
+    """Head shared by every route (SPA shell / layout without per-route metadata)."""
     out = []
-
-    # ---- head shared by every route (SPA shell / layout without per-route metadata)
     titles = Counter((p['head']['title'].get('value') or '').strip() for p in pages)
     shared_shell = [p for p in pages if p.get('head_scope') == 'shared-shell']
     if shared_shell:
@@ -62,13 +56,17 @@ def build_issues(model, rid, *, hosting=None):
                          'canonical, OG); per-route metadata cannot be set until routes are pre-rendered or given their own head.',
                          routes=[rid[p['id']] for p in shared_shell], all_routes=all_routes,
                          facts=['metadata.json#/routes', 'routes.json#/routes/*/head_scope'], fix_kind='build',
-                         where=_where(sample), recipe=SPA_PRERENDER, measured=measured_site))
+                         where=_where(sample), recipe=SPA_PRERENDER, measured=bool(served)))
     dup_titles = [p for p in pages if titles[(p['head']['title'].get('value') or '').strip()] > 1 and p['head']['title'].get('value')]
     if dup_titles and not shared_shell:
         out.append(issue('duplicate_titles', 'medium', 'Several routes share the same <title>.', routes=[rid[p['id']] for p in dup_titles],
                          all_routes=all_routes, facts=['metadata.json#/routes'], recipe='Give each route a unique, descriptive title.'))
+    return out
 
-    # ---- client-side only rendering
+
+def _rendering_issues(pages, site, served, rid, all_routes, platform_where):
+    """Client-side only rendering."""
+    out = []
     csr = [p for p in pages if (p.get('rendering') or {}).get('js_dependent') or
            ((p.get('rendering') or {}).get('raw_html_words') == 0 and (p.get('rendering') or {}).get('rendered_words'))]
     if csr:
@@ -79,15 +77,18 @@ def build_issues(model, rid, *, hosting=None):
         out.append(issue('csr_only', 'high', 'Source shows client-side rendering only (no SSR/SSG); crawlers without JS see an empty shell.',
                          facts=['site.json#/deterministic_signals/rendering_strategy'], fix_kind='build', recipe=SPA_PRERENDER,
                          measured=False))
+    return out
 
-    # ---- served behaviour
+
+def _served_issues(pages, site, served, rid, all_routes, platform_where):
+    """Served behaviour: soft 404, robots/sitemap, redirects, https, trailing slash, HSTS."""
+    out = []
     soft = served.get('soft_404') or {}
     if soft.get('soft_404'):
         out.append(issue('soft_404', 'high', 'Unknown URLs return HTTP 200' + (' with the home-page shell (catch-all rewrite)'
                                                                                if soft.get('kind') == 'spa-catch-all' else '') + '.',
                          facts=['site.json#/served/soft_404'], fix_kind='platform', where=platform_where,
-                         recipe='Limit the catch-all rewrite to known routes (or emit a real 404.html) so unknown paths return 404; '
-                                'in an SPA also render <meta name="robots" content="noindex"> on the not-found view.'))
+                         recipe=SOFT_404_RECIPE))
     elif not soft:
         # Not measured live: report the source-level risk (host catch-all rewrite / client "not found" view) as a lead.
         risks = (site.get('url_manifest') or {}).get('soft_404_risk') or []
@@ -97,8 +98,7 @@ def build_issues(model, rid, *, hosting=None):
             out.append(issue('soft_404', 'high', 'Unknown URLs likely return HTTP 200 (catch-all rewrite or client-side '
                              '"not found" view): soft 404s and duplicate shells can be indexed.',
                              facts=['site.json#/url_manifest/soft_404_risk'], fix_kind='platform', where=where,
-                             recipe='Limit the catch-all rewrite to known routes (or emit a real 404.html) so unknown paths return 404; '
-                                    'in an SPA also render <meta name="robots" content="noindex"> on the not-found view.',
+                             recipe=SOFT_404_RECIPE,
                              measured=False))
     for key, label in (('robots_txt', 'robots.txt'), ('sitemap_xml', 'sitemap.xml')):
         state = (served.get(key) or {}).get('value')
@@ -127,8 +127,12 @@ def build_issues(model, rid, *, hosting=None):
     if served and (served.get('canonical_host') or {}).get('value', '').startswith('https://') and not (served.get('hsts') or {}).get('value'):
         out.append(issue('no_hsts', 'low', 'No Strict-Transport-Security header on the canonical host.', facts=['site.json#/served/hsts'],
                          fix_kind='platform', where=platform_where))
+    return out
 
-    # ---- per-route head/content
+
+def _page_issues(pages, site, served, rid, all_routes, platform_where):
+    """Per-route head and content."""
+    out = []
     def missing(key, severity, title, recipe, fact):
         rows = [p for p in pages if not (p['head'].get(key) or {}).get('value')]
         if rows:
@@ -164,8 +168,12 @@ def build_issues(model, rid, *, hosting=None):
         out.append(issue('no_structured_data', 'low', 'No JSON-LD structured data.', routes=[rid[p['id']] for p in no_ld], all_routes=all_routes,
                          facts=['structured_data.json#/routes'], recipe='Add JSON-LD that mirrors visible content (WebSite + Person/Organization on home; '
                                                                          'BreadcrumbList / Article where they apply).'))
+    return out
 
-    # ---- links and landmarks
+
+def _link_issues(pages, site, served, rid, all_routes, platform_where):
+    """Links and landmarks."""
+    out = []
     landmark = Counter()
     landmark_routes = {}
     for page in pages:
@@ -196,8 +204,12 @@ def build_issues(model, rid, *, hosting=None):
         out.append(issue('orphans', 'medium', f'{len(orphans)} route(s) with no internal links pointing to them.',
                          routes=[rid[p['id']] for p in pages if p['url'] in set(orphans)], all_routes=all_routes,
                          facts=['site.json#/orphan_candidates'], measured=False))
+    return out
 
-    # ---- images
+
+def _image_issues(pages, site, served, rid, all_routes, platform_where):
+    """Images."""
+    out = []
     no_alt = [p for p in pages if any(i.get('alt') is None for i in p['images'])]
     if no_alt:
         out.append(issue('images_missing_alt', 'medium', 'Images without alt text.', routes=[rid[p['id']] for p in no_alt],
@@ -212,8 +224,12 @@ def build_issues(model, rid, *, hosting=None):
     if no_dims:
         out.append(issue('images_without_dimensions', 'low', 'Images without width/height (layout shift).',
                          routes=[rid[p['id']] for p in no_dims], all_routes=all_routes, facts=['images.json']))
+    return out
 
-    # ---- performance
+
+def _performance_issues(pages, site, served, rid, all_routes, platform_where):
+    """Performance, plus the degraded-mode banner."""
+    out = []
     slow = []
     for page in pages:
         lcp = (((page.get('performance') or {}).get('mobile') or {}).get('metrics') or {}).get('lcp_ms')
@@ -226,9 +242,23 @@ def build_issues(model, rid, *, hosting=None):
     if failed_perf:
         out.append(issue('performance_not_measured', 'info', 'Lighthouse runs failed; no lab performance data.',
                          routes=[rid[p['id']] for p in failed_perf], all_routes=all_routes, facts=['performance.json'], fix_kind='none'))
-    if not measured_site:
+    if not served:
         out.append(issue('source_only', 'info', 'Degraded mode: nothing was served, so every fact is a source-only lead. '
                          'Re-run with --site-url or --build to measure.', fix_kind='none', measured=False))
+    return out
+
+
+def build_issues(model, rid, *, hosting=None):
+    """model: the in-memory site model; rid: page id -> route id. Returns issues ranked most-severe first."""
+    pages = [p for p in model['pages'].values() if p.get('instance_status') != 'template']
+    site = model['site']
+    served = site.get('served') or {}
+    all_routes = [rid[p['id']] for p in pages]
+    platform_where = ((hosting or {}).get('config_files') or [{}])[0].get('file') or (hosting or {}).get('value') or 'hosting configuration'
+    out = []
+    for family in (_head_issues, _rendering_issues, _served_issues, _page_issues, _link_issues, _image_issues,
+                   _performance_issues):
+        out += family(pages, site, served, rid, all_routes, platform_where)
     out.sort(key=lambda i: (SEVERITY_RANK[i['severity']], -(i.get('route_count') or (len(all_routes) if i['scope'] == 'site' else 1))))
     return out
 

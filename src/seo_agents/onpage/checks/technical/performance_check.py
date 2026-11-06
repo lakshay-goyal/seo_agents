@@ -9,10 +9,9 @@ Advice only (speed fixes are judgement calls in code/config), except the site-wi
 from __future__ import annotations
 
 from seo_agents.onpage.changes import change_operations as ops
-from seo_agents.onpage.checks.check_helpers import result
+from seo_agents.site_reports.head_recipes import headers_where
+from seo_agents.onpage.checks.check_helpers import owns_site_items, page_headers, platform_change, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
-from seo_agents.onpage.checks.technical.security_check import headers_where
-from seo_agents.onpage.checks.technical.technical_check import platform_change
 
 CHECK = 'performance'
 # metric -> (good threshold, poor threshold, label, unit)
@@ -173,8 +172,7 @@ def compression_findings(ctx, perf, advice, site_changes):
 
 def header_findings(ctx, advice):
     http = ctx.get('http') or {}
-    headers = http.get('headers') if isinstance(http.get('headers'), dict) else {}
-    headers = {str(k).lower(): v for k, v in headers.items()}
+    headers = page_headers(ctx)
     if headers and 'html' in str(headers.get('content-type') or 'text/html').lower():
         cache = str(headers.get('cache-control') or '').lower()
         if not ctx.get('origin_is_local') and (not cache or 'no-store' in cache):
@@ -201,7 +199,7 @@ def check_performance(ctx, prior=None, writer=None):
     compression_findings(ctx, perf, advice, site_changes)
     header_findings(ctx, advice)
     gaps = (ctx.get('site_gaps') or {}).get('performance_web_vitals') or []
-    if 'no-font-display' in gaps and ctx.get('site_items_owner', ctx.get('is_home')):  # site-wide: once
+    if 'no-font-display' in gaps and owns_site_items(ctx):  # site-wide: once
         advice.append(ops.advice(ctx, CHECK, 'performance.font-display', 'Web fonts have no font-display; add `font-display: swap` '
                                  '(or `optional`) to each @font-face so text is visible while fonts load.', impact='low'))
     rendering = ctx.get('rendering') or {}

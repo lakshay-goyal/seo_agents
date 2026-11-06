@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 import xml.etree.ElementTree as ET
 
 from seo_agents.repo_analysis.tools.parsing.safe_xml_parser import XMLParseError, safe_xml_fromstring
+from seo_agents.repo_analysis.tools.repository.source_index import pointer_escape
 
 from tree_sitter import Language, Parser
 import tree_sitter_javascript
@@ -123,7 +124,7 @@ class SourceHTML(HTMLParser):
 def json_values(value, pointer=''):
     if isinstance(value, dict):
         for key, child in value.items():
-            yield from json_values(child, pointer + '/' + key.replace('~', '~0').replace('/', '~1'))
+            yield from json_values(child, pointer + '/' + pointer_escape(key))
     elif isinstance(value, list):
         for index, child in enumerate(value):
             yield from json_values(child, pointer + '/' + str(index))
@@ -210,7 +211,7 @@ def build_context(snapshot):
                 parsed['html'] += 1
             elif suffix in {'.md', '.mdx'}:
                 records.append({'kind': 'content-document', 'file': file, 'line': 1,
-                                'corpus_ref': '/source_corpus/' + file.replace('~', '~0').replace('/', '~1'),
+                                'corpus_ref': '/source_corpus/' + pointer_escape(file),
                                 'method': 'raw-markdown-reference', 'page_visibility': 'unestablished'})
             elif 'sitemap' in PurePosixPath(file).name and suffix == '.xml':
                 root = safe_xml_fromstring(source)

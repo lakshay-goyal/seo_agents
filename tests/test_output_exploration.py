@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from seo_agents.repo_analysis.measurement import served_probes
 from seo_agents.repo_analysis.site_model import site_model_builder as sm
 from seo_agents.repo_analysis.output import load_exploration, write_exploration
 from seo_agents.repo_analysis.output.schema_validation import SCHEMAS, validate
@@ -48,7 +49,7 @@ class ServedProbeTests(unittest.TestCase):
         self.text = lambda url, timeout=10, **_: {'status': 200, 'content_type': 'text/html; charset=utf-8', 'body': SHELL}
 
     def test_probes_run_on_final_host_and_detect_spa_fallbacks(self):
-        probes = sm.probe_site('https://example.com', ['/blog/[slug]', '/about'], fetch=self.fetch, text_fetch=self.text)
+        probes = served_probes.probe_site('https://example.com', ['/blog/[slug]', '/about'], fetch=self.fetch, text_fetch=self.text)
         host = probes['canonical_host']
         self.assertEqual(host['value'], 'https://www.example.com')
         self.assertEqual(host['host_redirect'], {'from': 'example.com', 'to': 'www.example.com', 'status': 307, 'permanent': False})
@@ -63,7 +64,7 @@ class ServedProbeTests(unittest.TestCase):
         self.assertEqual(probes['robots_txt']['method'], 'raw@www.example.com')
 
     def test_trailing_slash_not_run_without_a_real_route(self):
-        probes = sm.probe_site('https://example.com', ['/', '/blog/:slug'], fetch=self.fetch, text_fetch=self.text)
+        probes = served_probes.probe_site('https://example.com', ['/', '/blog/:slug'], fetch=self.fetch, text_fetch=self.text)
         self.assertEqual(probes['trailing_slash']['status'], 'not-run')
 
     def test_live_sitemap_is_same_site_only(self):
@@ -78,8 +79,8 @@ class ServedProbeTests(unittest.TestCase):
                         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.example.com/x</loc></url>'
                         '<url><loc>https://evil.test/y</loc></url></urlset>'}
             return {'status': 404, 'body': ''}
-        with patch.object(sm, 'resolve_canonical_host', lambda base, fetch=None: {'final_origin': 'https://www.example.com'}):
-            urls = sm.live_sitemap_urls('https://example.com', fetch=text)
+        with patch.object(served_probes, 'resolve_canonical_host', lambda base, fetch=None: {'final_origin': 'https://www.example.com'}):
+            urls = served_probes.live_sitemap_urls('https://example.com', fetch=text)
         self.assertEqual(urls, [('https://www.example.com/x', 'sitemap:live')])
         self.assertNotIn('https://evil.test/s.xml', requested)
         self.assertEqual(len(requested), len(set(requested)))

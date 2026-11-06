@@ -26,6 +26,9 @@ from seo_agents.runtime.step_logger import log
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
+GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
+
+
 class ProviderError(RuntimeError):
     """A provider call failed. The message is safe to log (no credentials)."""
 
@@ -162,6 +165,17 @@ class HttpTransport:
             except ValueError:
                 pass
         self.sleep(delay)
+
+
+def refresh_access_token(transport: HttpTransport, client_id, client_secret, refresh_token, provider: str) -> str:
+    """Exchange a Google OAuth refresh token for an access token (shared by Google Ads and Search Console)."""
+    fetched = transport.fetch('POST', GOOGLE_TOKEN_URL, cacheable=False, data={
+        'client_id': client_id, 'client_secret': client_secret,
+        'refresh_token': refresh_token, 'grant_type': 'refresh_token'})
+    token = (fetched.data or {}).get('access_token')
+    if not token:
+        raise ProviderError(provider + ': OAuth token refresh returned no access_token')
+    return token
 
 
 def _safe_url(url):

@@ -31,6 +31,8 @@ import re
 import shutil
 from urllib.parse import urlsplit
 
+from seo_agents.config.framework_head_recipes import head_recipe
+from seo_agents.repo_analysis.measurement.html_summary import CHROME
 from seo_agents.repo_analysis.output.issue_ranking import build_issues
 from seo_agents.repo_analysis.output.schema_validation import SCHEMA_VERSION, SCHEMAS, schema_for, validate
 from seo_agents.runtime.step_logger import log
@@ -42,7 +44,6 @@ EDIT_KEYS = ('kind', 'file', 'line', 'col', 'end_line', 'end_col', 'pointer', 'a
 SOCIAL = re.compile(r'^https?://(?:www\.)?(?:linkedin\.com/(?:in|company)/|github\.com/[^/]+/?$|(?:twitter|x)\.com/(?!intent|share)[^/]+/?$|'
                     r'instagram\.com/[^/]+/?$|facebook\.com/(?!sharer)[^/]+/?$|youtube\.com/(?:@|c/|channel/)|medium\.com/@|'
                     r'dev\.to/[^/]+/?$|mastodon\.[^/]+/@|bsky\.app/profile/|threads\.net/@|dribbble\.com/[^/]+/?$|behance\.net/[^/]+/?$)', re.I)
-CHROME = {'header', 'nav', 'footer', 'aside'}
 STOP = set('the and for with your you are from that this our has have was were will can not all but get more about into out '
            'its it’s i’m i am me my we us they them their there here what when where which who how also just than then so '
            'les des une pour dans avec sur der die das und mit für von'.split())
@@ -319,15 +320,14 @@ class Builder:
                 'landmarks': page.get('landmarks'), 'eeat_assessment': page.get('eeat_assessment'), 'mobile_parity': page.get('mobile_parity'),
                 'content_source': page.get('content_source'), 'limitations': page.get('limitations')}
 
-    def recipe(self, page):
-        try:
-            from seo_agents.config.framework_head_recipes import head_recipe
-            value = head_recipe(self.site.get('framework') or {}, 'title', page)
-            if value:
-                return value
-        except Exception:  # noqa: BLE001 - optional module owned elsewhere; fall back to the static table
-            pass
-        return RECIPES.get(self.framework or '', 'Add per-route tags in the page template <head>.')
+    def recipe(self):
+        """Stack head recipe: the curated RECIPES line, else the shared framework recipe's mechanism."""
+        if self.framework in RECIPES:
+            return RECIPES[self.framework]
+        shared = head_recipe(self.site.get('framework') or {})
+        if shared['recipe'] != 'unknown':
+            return shared['mechanism']
+        return 'Add per-route tags in the page template <head>.'
 
     def metadata(self):
         routes = {}
@@ -338,7 +338,7 @@ class Builder:
                 'og': {k: self.fact(v) for k, v in (head.get('og') or {}).items()},
                 'twitter': {k: self.fact(v) for k, v in (head.get('twitter') or {}).items()},
                 'hreflang': [{'hreflang': e.get('hreflang'), 'href': e.get('href'), 'edit': self.edit(e.get('edit'))} for e in head.get('hreflang') or []],
-                'head_scope': page.get('head_scope'), 'add_target': self.edit(head.get('add_target')), 'recipe': self.recipe(page)}
+                'head_scope': page.get('head_scope'), 'add_target': self.edit(head.get('add_target')), 'recipe': self.recipe()}
         return {'schema': SCHEMA_VERSION, 'framework': self.framework, 'routes': routes}
 
     def structured_data(self):
@@ -524,7 +524,7 @@ def referential_errors(shards, evidence_ids):
 
 
 def build_exploration(model, *, files=None, deterministic=None, roots=()):
-    """Return ({relative path: object}, {ev_id: object}, manifest-without-files) for the sharded layout."""
+    """Return ({relative path: object}, {ev_id: object}, builder) for the sharded layout."""
     builder = Builder(model, files=files, deterministic=deterministic)
     images, image_ids = builder.images()
     links, link_ids = builder.links()

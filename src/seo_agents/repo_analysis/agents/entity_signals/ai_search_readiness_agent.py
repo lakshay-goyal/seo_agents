@@ -6,7 +6,7 @@ mention of a bot name. Landmarks and lists/tables are per-file counts, not one r
 
 import re
 
-from seo_agents.repo_analysis.agents.crawling_indexing.sitemap_robots_agent import parse_robots, robots_policy_for
+from seo_agents.repo_analysis.tools.content.robots_sitemap import parse_robots, robots_policy_for
 from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import evaluate_gaps, run_signal_profile
 from seo_agents.repo_analysis.agents.base_agent import RepoAnalysisAgent
 

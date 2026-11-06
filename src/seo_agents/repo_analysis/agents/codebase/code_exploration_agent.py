@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 import re
 import tomllib
 
-from seo_agents.repo_analysis.agents.crawling_indexing.canonicals_redirects_agent import redirect_rules
+from seo_agents.repo_analysis.tools.repository.hosting_rules import redirect_rules
 from seo_agents.repo_analysis.tools.repository.project_profile import analyze_project
 from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import run_signal_profile
 from seo_agents.repo_analysis.agents.base_agent import RepoAnalysisAgent

@@ -52,11 +52,6 @@ def served_state(entry):
     return 'present' if status == 200 else None
 
 
-def served_as_spa_html(entry):
-    """robots.txt / sitemap.xml answered by the SPA catch-all (200 text/html) instead of the real file."""
-    return served_state(entry) == 'spa-shell-fallback'
-
-
 def sitemap_urls(contexts, any_ctx):
     """Selectable canonical URLs only: no route templates, no 3xx/4xx/5xx, no noindex, pages only (kind == 'page').
     When exploration measured any page (http_status set), only URLs measured as 200 are listed (guessed URLs that were
@@ -109,8 +104,9 @@ def llms_txt_needed(gaps, served, site_urls):
     return state in ('missing', 'spa-shell-fallback')
 
 
-def build_site(contexts, per_page, *, origin=None, run_date=None):
-    dupes = {'title': duplicates(per_page, 'title'), 'description': duplicates(per_page, 'description'), 'h1': duplicates(per_page, 'h1')}
+def mark_duplicate_conflicts(per_page, dupes):
+    """MUTATES the per-page QA changes in place: a proposed title/description/H1 that duplicates another page's becomes
+    `needs_input` and lists the other pages in `conflicts_with`."""
     field_of = {'title': 'head.title', 'description': 'head.description', 'h1': 'headings.h1'}
     for kind, groups in dupes.items():
         for group in groups:
@@ -121,6 +117,10 @@ def build_site(contexts, per_page, *, origin=None, run_date=None):
                         change['status'] = 'needs_input'
                         change['conflicts_with'] = sorted(set(change['conflicts_with']) | {f'page:{p}' for p in group['pages'] if p != page_id})
 
+
+def merge_platform_changes(contexts, per_page):
+    """Platform changes merged by id across pages (with the page URLs that raised them), highest impact first, and the
+    template/layout/shell/data changes shared by more than one page."""
     # platform changes: one per id across all pages
     platform, shared = {}, {}
     for page_id, results in per_page.items():
@@ -132,7 +132,12 @@ def build_site(contexts, per_page, *, origin=None, run_date=None):
             if (change.get('target') or {}).get('scope') in ('template', 'layout', 'shell', 'data'):
                 shared.setdefault(change['id'], set()).add(page_id)
     shared_changes = [{'id': cid, 'pages': sorted(pages)} for cid, pages in shared.items() if len(pages) > 1]
+    platform_changes = sorted(platform.values(), key=lambda c: (c['impact'] != 'high', c['id']))
+    return platform_changes, shared_changes
 
+
+def topic_clusters(contexts, per_page):
+    """Pages grouped under their pillar URL (from search intent)."""
     clusters = {}
     for page_id, results in per_page.items():
         intent = (results.get('intent') or {}).get('data') or {}
@@ -141,7 +146,11 @@ def build_site(contexts, per_page, *, origin=None, run_date=None):
         key = cluster.get('pillar_url') or url
         clusters.setdefault(key, {'pillar': key, 'pages': []})['pages'].append(
             {'url': url, 'role': cluster.get('role'), 'primary_query': intent.get('primary_query'), 'intent': intent.get('intent')})
+    return list(clusters.values())
 
+
+def site_file_changes(contexts, per_page, origin):
+    """robots.txt, sitemap.xml and llms.txt add-file changes, each only when the site needs it."""
     any_ctx = next(iter(contexts.values()), {}) if contexts else {}
     gaps = any_ctx.get('site_gaps') or {}
     served = any_ctx.get('site_served') or {}
@@ -150,7 +159,7 @@ def build_site(contexts, per_page, *, origin=None, run_date=None):
     base = '' if any_ctx.get('origin_is_local') else (any_ctx.get('origin') or origin or '')
     urls = sorted({u['url'] for c in contexts.values() for u in c['site_urls']})
     public = 'public/' if any_ctx.get('recipe', {}).get('stack') in ('spa', 'next-app', 'next-pages', 'nuxt', 'astro', 'remix', 'sveltekit', 'angular') else ''
-    changes, inputs = [], []
+    changes = []
     robots_entry = site_facts.get('robots') or served.get('robots_txt')
     sitemap_entry = site_facts.get('sitemap') or served.get('sitemap_xml')
     robots_state, sitemap_state = served_state(robots_entry), served_state(sitemap_entry)
@@ -200,9 +209,17 @@ def build_site(contexts, per_page, *, origin=None, run_date=None):
                                        target={'file': public + 'llms.txt', 'kind': 'add', 'scope': 'platform', 'verified': True, 'key': 'file:llms.txt'},
                                        op='insert_node', impact='low', confidence=0.7, change_id_='chg_llms_txt',
                                        rationale='llms.txt (proposed convention, not a ranking factor): a concise map of the site for LLM agents'))
-    platform_changes = sorted(platform.values(), key=lambda c: (c['impact'] != 'high', c['id']))
+    return changes
+
+
+def build_site(contexts, per_page, *, origin=None, run_date=None):
+    dupes = {'title': duplicates(per_page, 'title'), 'description': duplicates(per_page, 'description'), 'h1': duplicates(per_page, 'h1')}
+    mark_duplicate_conflicts(per_page, dupes)
+    platform_changes, shared_changes = merge_platform_changes(contexts, per_page)
+    clusters = topic_clusters(contexts, per_page)
+    changes = site_file_changes(contexts, per_page, origin)
     return {'changes': platform_changes + changes, 'shared_template_changes': shared_changes, 'duplicates': dupes,
-            'topic_clusters': list(clusters.values()), 'client_inputs': inputs,
+            'topic_clusters': clusters, 'client_inputs': [],  # always empty (kept for the output schema)
             'apply_order': [c['id'] for c in platform_changes] + ['pages/*: proposed changes', 'pages/*: blocked changes after their depends_on']}
 
 

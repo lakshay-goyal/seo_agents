@@ -19,7 +19,7 @@ import posixpath
 import re
 from pathlib import PurePosixPath
 
-from seo_agents.repo_analysis.tools.parsing.element_index import load_aliases, resolve_module
+from seo_agents.repo_analysis.tools.parsing.element_index import load_aliases, resolve_module, tree_sitter_parser
 
 DYNAMIC = re.compile(r'\[[^\]]+\]|(?:^|/):\w+|\{[^}]+\}|<[^>]+>|\*')
 INTERCEPTING = re.compile(r'^\((?:\.{1,3}|\.\.\)\(\.\.)\)')  # Next intercepting routes: (.)x (..)x (..)(..)x (...)x
@@ -768,18 +768,12 @@ def static_routes(files):
 
 
 # ---------------------------------------------------------------- declared SPA routers
-def _ts_parser():
-    from seo_agents.repo_analysis.tools.parsing.element_index import _parser
-    return _parser
-
-
 ROUTER_KEYS = ('element', 'component', 'Component', 'lazy', 'loadComponent', 'loadChildren', 'children', 'redirectTo',
                'redirect', 'index', 'errorElement', 'loader', 'components')
 
 
 def spa_routes(files, adapter_name='spa-router'):
     """React Router / Vue Router / Angular / Solid route objects and <Route> JSX, with nesting."""
-    parser_for = _ts_parser()
     aliases = load_aliases(files)
     rows = []
     for path in sorted(files):
@@ -800,7 +794,7 @@ def spa_routes(files, adapter_name='spa-router'):
             code, offset = source, 0
             language = 'tsx' if suffix == '.tsx' else 'ts' if suffix == '.ts' else 'js'
         data = code.encode()
-        tree = parser_for(language).parse(data).root_node
+        tree = tree_sitter_parser(language).parse(data).root_node
         constants = None
 
         def route_value(node):
@@ -1347,118 +1341,6 @@ def content_instances(files, pattern, template):
     return instances[:500]
 
 
-# ---------------------------------------------------------------- uniform adapter interface (doc §15)
-LAYOUT_PATTERNS = {
-    'next': [r'(?:^|/)app/(?:.*/)?layout\.[jt]sx?$', r'(?:^|/)pages/_(?:app|document)\.[jt]sx?$'],
-    'nuxt': [r'(?:^|/)layouts/[^/]+\.vue$', r'(?:^|/)app\.vue$'],
-    'sveltekit': [r'(?:^|/)src/routes/(?:.*/)?\+layout\.svelte$', r'(?:^|/)src/app\.html$'],
-    'astro': [r'(?:^|/)src/layouts/[^/]+\.astro$'],
-    'remix': [r'(?:^|/)app/root\.[jt]sx?$'],
-    'gatsby': [r'(?:^|/)src/components/(?:layout|seo)\.[jt]sx?$'],
-    'hugo': [r'(?:^|/)layouts/_default/baseof\.html$', r'(?:^|/)layouts/partials/head[^/]*\.html$'],
-    'jekyll': [r'^_layouts/[^/]+\.html$', r'^_includes/head[^/]*\.html$'],
-    'eleventy': [r'(?:^|/)_includes/(?:layouts/)?[^/]+\.(?:njk|liquid|html)$'],
-    'shopify-theme': [r'(?:^|/)layout/theme\.liquid$', r'(?:^|/)snippets/meta-tags\.liquid$'],
-    'wordpress-theme': [r'(?:^|/)header\.php$', r'(?:^|/)footer\.php$', r'(?:^|/)functions\.php$'],
-    'wordpress-block-theme': [r'(?:^|/)parts/header\.html$', r'(?:^|/)templates/[^/]+\.html$'],
-    'django': [r'(?:^|/)templates/(?:base|layout)[^/]*\.html$'], 'flask': [r'(?:^|/)templates/(?:base|layout)[^/]*\.html$'],
-    'laravel': [r'^resources/views/(?:layouts|components)/[^/]+\.blade\.php$'],
-    'rails': [r'^app/views/layouts/[^/]+$'], 'express': [r'(?:^|/)views/(?:layout|partials/head)[^/]*$'],
-    'static-html': [], 'react-spa': [r'^index\.html$', r'(?:^|/)src/App\.[jt]sx?$'], 'vue-spa': [r'^index\.html$', r'(?:^|/)src/App\.vue$'],
-    'svelte-spa': [r'^index\.html$', r'(?:^|/)src/App\.svelte$'], 'preact-spa': [r'^index\.html$'], 'angular': [r'(?:^|/)src/index\.html$'],
-}
-METADATA_DECLARATIONS = re.compile(
-    r'''export\s+(?:const\s+metadata\b|(?:async\s+)?function\s+generateMetadata\b|const\s+meta\b|function\s+meta\b|const\s+Head\b|function\s+Head\b)|'''
-    r'''\buse(?:SeoMeta|Head|ServerSeoMeta|Meta)\s*\(|<svelte:head>|<Head\b|<Helmet\b|<title\b|<meta\s[^>]*\b(?:name|property)=|'''
-    r'''<link\s[^>]*rel=["']canonical|\bdocument\.title\s*=|\{%-?\s*block\s+(?:title|meta|head)|@(?:section|yield)\s*\(\s*['"](?:title|meta)|'''
-    r'''content_for\s*[:(]\s*:?title|\{%-?\s*seo\s*%\}|wp_head\s*\(|add_theme_support\s*\(\s*['"]title-tag|\{\{\s*(?:page_title|ghost_head)|'''
-    r'''^(?:title|description)\s*[:=]''', re.M)
-
-
-def layout_files(files, framework, template=None):
-    """Shared layout/shell files that wrap `template` (head_scope / shared_by). Nearest-first for nested layouts."""
-    patterns = [re.compile(p) for p in LAYOUT_PATTERNS.get(framework, [])]
-    found = [p for p in sorted(files) if any(r.search(p) for r in patterns)]
-    if template and framework in {'next', 'sveltekit'}:
-        directory = posixpath.dirname(template)
-        found = [p for p in found if not re.search(r'layout|\+layout', p) or directory.startswith(posixpath.dirname(p))]
-        found.sort(key=lambda p: -len(posixpath.dirname(p)))
-    return found
-
-
-def metadata_declarations(files, file):
-    """Head/metadata declarations in one file with line and column spans: [{kind, line, col, end_col, text}]."""
-    source = files.get(file, '')
-    out = []
-    for match in METADATA_DECLARATIONS.finditer(source):
-        line = source.count('\n', 0, match.start()) + 1
-        col = match.start() - (source.rfind('\n', 0, match.start()) + 1) + 1
-        token = match.group(0).strip()
-        kind = ('metadata-export' if token.startswith('export') else 'head-composable' if token.startswith('use')
-                else 'front-matter' if re.match(r'^(?:title|description)\s*[:=]', token) else 'template-block' if token.startswith(('{%', '@', 'content_for'))
-                else 'runtime' if token.startswith('document.title') else 'platform-hook' if token.startswith(('wp_head', 'add_theme_support', '{{'))
-                else 'head-element')
-        out.append({'kind': kind, 'line': line, 'col': col, 'end_col': col + len(match.group(0)), 'text': token[:80]})
-    return out
-
-
-def build_plan(fingerprint):
-    """Install/build/serve recipe per stack (data only; runtime/build_serve executes it, without secrets)."""
-    framework = (fingerprint or {}).get('primary')
-    manager = (fingerprint or {}).get('package_manager') or 'npm'
-    install = {'npm': ['npm', 'ci'], 'pnpm': ['pnpm', 'install', '--frozen-lockfile'], 'bun': ['bun', 'install', '--frozen-lockfile'],
-               'yarn': ['yarn', 'install', '--immutable']}.get(manager, ['npm', 'install'])
-    serve = {'next': {'command': ['npx', 'next', 'start', '-p', '{port}'], 'port_flag': '-p'},
-             'remix': {'command': ['npm', 'run', 'start'], 'port_env': 'PORT'},
-             'nuxt': {'command': ['node', '.output/server/index.mjs'], 'port_env': 'PORT'},
-             'sveltekit': {'command': ['npx', 'vite', 'preview', '--port', '{port}', '--strictPort'], 'port_flag': '--port'},
-             'astro': {'command': ['npx', 'astro', 'preview', '--port', '{port}'], 'port_flag': '--port'},
-             'gatsby': {'command': ['npx', 'gatsby', 'serve', '-p', '{port}'], 'port_flag': '-p'}}.get(framework)
-    if serve is None and framework in {'react-spa', 'vue-spa', 'svelte-spa', 'preact-spa', 'solid-start', 'qwik'}:
-        serve = {'command': ['npx', 'vite', 'preview', '--port', '{port}', '--strictPort'], 'port_flag': '--port'}
-    return {'framework': framework, 'install': install if (fingerprint or {}).get('package_json') else None,
-            'install_cwd': 'workspace-root', 'build': ((fingerprint or {}).get('build') or {}).get('command'),
-            'output_dirs': ((fingerprint or {}).get('build') or {}).get('output_dirs') or [],
-            'serve': serve or {'command': 'static-file-server', 'port_flag': None},
-            'readiness': '2xx on "/" (a 5xx is not up)', 'notes': ['Respect packageManager/corepack and .nvmrc / engines.node.']}
-
-
-class Adapter:
-    """detect / routes / layouts / metadata / head_recipe / build_plan for one framework (doc §15)."""
-
-    def __init__(self, name):
-        self.name = name
-
-    def detect(self, snapshot):
-        from seo_agents.repo_analysis.tools.repository.framework_detection import detect_frameworks
-        fingerprint = detect_frameworks(snapshot)
-        return next((c['score'] for c in fingerprint.get('candidates', []) if c['name'] == self.name), 0)
-
-    def routes(self, snapshot):
-        rows, _ = adapter_routes(snapshot['files'], {'primary': self.name})
-        return rows
-
-    def layouts(self, snapshot, template=None):
-        return layout_files(snapshot['files'], self.name, template)
-
-    def metadata(self, snapshot, file):
-        return metadata_declarations(snapshot['files'], file)
-
-    def head_recipe(self, fingerprint=None):
-        from seo_agents.config.framework_head_recipes import head_recipe
-        return head_recipe({**(fingerprint or {}), 'primary': self.name})
-
-    def build_plan(self, fingerprint=None):
-        return build_plan({**(fingerprint or {}), 'primary': self.name})
-
-
-REGISTRY = {name: Adapter(name) for name in ADAPTERS}
-
-
-def get_adapter(name):
-    return REGISTRY.get(name)
-
-
 class FrameworkRouteAdapters:
     """Tool: framework route adapters (file routes, router configs, front matter, server routes) -> URL rows."""
 
@@ -1466,6 +1348,3 @@ class FrameworkRouteAdapters:
 
     def routes(self, files, fingerprint):
         return adapter_routes(files, fingerprint)
-
-    def adapter(self, name):
-        return get_adapter(name)

@@ -159,11 +159,10 @@ def safe_relative(relative):
     return relative
 
 
-def create_pr(runner, github_url, reports=None, extra_files=None, *, base_sha=None, summary=None, branch=None,
-              excluded=None):
-    """reports: optional {category: report}; extra_files: {repo-relative path: text} already selected for commit.
-    base_sha: the analysed commit (the PR is based on it). Each run pushes its own branch; nothing is force-pushed."""
-    begun = start("PR on " + github_url)
+def prepare_pr(github_url, reports=None, extra_files=None, *, base_sha=None, summary=None, branch=None, excluded=None):
+    """Validate the inputs and decide what the PR contains (no git, gh or filesystem calls;
+    reads SEO_PR_BRANCH and the clock for the default branch name).
+    Returns {owner, repo, target, files, branch, title, body}."""
     owner, repo, target = split_github_url(github_url)
     extra_files = {safe_relative(path): content for path, content in (extra_files or {}).items()}
     reports = check_reports(reports, require_any=not extra_files)
@@ -185,6 +184,19 @@ def create_pr(runner, github_url, reports=None, extra_files=None, *, base_sha=No
                           committed_kb=round(sum(len(c.encode()) for c in files.values()) / 1024, 1),
                           excluded_count=len(excluded), excluded_kb=round(sum(excluded.values()) / 1024, 1),
                           summary=summary if summary is not None else summary_markdown(files))
+    return {"owner": owner, "repo": repo, "target": target, "files": files, "branch": branch, "title": title,
+            "body": body}
+
+
+def create_pr(runner, github_url, reports=None, extra_files=None, *, base_sha=None, summary=None, branch=None,
+              excluded=None):
+    """reports: optional {category: report}; extra_files: {repo-relative path: text} already selected for commit.
+    base_sha: the analysed commit (the PR is based on it). Each run pushes its own branch; nothing is force-pushed."""
+    begun = start("PR on " + github_url)
+    plan = prepare_pr(github_url, reports, extra_files, base_sha=base_sha, summary=summary, branch=branch,
+                      excluded=excluded)
+    owner, repo, target = plan["owner"], plan["repo"], plan["target"]
+    files, branch, title, body = plan["files"], plan["branch"], plan["title"], plan["body"]
     env = login_env()
     q = shlex.quote
     q_target = q(target)

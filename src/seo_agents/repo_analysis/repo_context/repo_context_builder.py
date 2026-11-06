@@ -18,7 +18,6 @@ from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import
 from seo_agents.runtime.step_logger import log
 
 SCHEMA_VERSION = 'repo-context/1.0'
-CODE_EXCERPT_LINES = 12
 CONTENT_MODES = ('referenced', 'all', 'none')
 
 
@@ -153,7 +152,7 @@ def absent_signals(results):
 
 
 def build_repo_context(index, results, *, repo_path=None, github_url=None, include_content='none'):
-    """Assemble the JSON from `results` ({agent name: result}) produced by `pipeline.explore_codebase`."""
+    """Assemble the JSON from `results` ({agent name: result}) produced by `repo_analysis.explore_codebase`."""
     if include_content not in CONTENT_MODES:
         raise ValueError('include_content must be one of ' + ', '.join(CONTENT_MODES))
     snapshot = index.snapshot

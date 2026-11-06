@@ -27,11 +27,10 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from seo_agents.repo_analysis.site_model.source_lens import field
+from seo_agents.repo_analysis.site_model.source_lens import CMS_FAMILIES, field
 
 NON_COPY_ATTRS = {'id', 'class', 'classname', 'key', 'href', 'src', 'srcset', 'type', 'rel', 'role', 'for', 'htmlfor', 'style',
                   'target', 'name', 'variant', 'size', 'color', 'as', 'ref', 'slot', 'lang', 'loading', 'width', 'height', 'to'}
-CMS_STACKS = {'shopify-theme', 'wordpress-theme', 'wordpress-block-theme', 'ghost-theme', 'drupal', 'magento'}
 
 
 EDIT_EXTRAS = ('end_line', 'end_col', 'in_loop', 'template_n', 'data_source', 'scope', 'shared', 'shared_by')
@@ -110,7 +109,7 @@ class Attributor:
         for key, entries in ctx.index['i18n'].items():
             for entry in entries:
                 self.i18n[norm(entry['value'])].append((key, entry))
-        self.cms = ctx.fingerprint.get('primary') in CMS_STACKS
+        self.cms = ctx.fingerprint.get('primary') in CMS_FAMILIES
 
     # ------------------------------------------------------------ candidate search
     def snippet(self, file, line):
@@ -413,8 +412,19 @@ class Attributor:
         composition = set(source.get('composition', []))
         page_files = {page['template']} | {f for f in composition if f.startswith(page['template'].rsplit('/', 1)[0])} if page.get('template') else set()
         self.current_composition, self.current_page_files, self.current_attr = composition, page_files, None
-        head = values['head']
         method = 'rendered' if lens == 'rendered' else 'raw-html'
+        args = (values, source, summary, method, composition, page_files, page)
+        self._attribute_head(*args)
+        self._attribute_headings(*args)
+        self._attribute_links(*args)
+        self._attribute_images(*args)
+        self._attribute_blocks(*args)
+        values['limitations'] = [l for l in values.get('limitations', []) if not l.startswith('Source lens:')]
+        return values
+
+    def _attribute_head(self, values, source, summary, method, composition, page_files, page):
+        """Head fields, og/twitter, hreflang, JSON-LD and raw meta/link lists."""
+        head = values['head']
         hints = summary.get('src_hints') or {}
 
         def head_value(key, observed, attr_names=None):
@@ -482,7 +492,9 @@ class Attributor:
         head_links = raw_head_links(summary.get('head_links'))
         if head_links:
             head['head_links'] = head_links
-        # Headings: reuse source edits by text (DOM order), otherwise search.
+
+    def _attribute_headings(self, values, source, summary, method, composition, page_files, page):
+        """Headings: reuse source edits by text (DOM order), otherwise search."""
         unused = list(source['headings'])
         headings = []
         observed_headings = summary.get('headings', [])
@@ -509,7 +521,9 @@ class Attributor:
                              **({'gap': decided['gap']} if decided.get('gap') else {})})
         values['headings'] = headings
         values['source_only_headings'] = [{'level': s['level'], 'text': s['text'], 'edit': s['edit']} for s in unused][:30]
-        # Links: href AND anchor AND DOM order; a heading that shares the label is never a link location.
+
+    def _attribute_links(self, values, source, summary, method, composition, page_files, page):
+        """Links: href AND anchor AND DOM order; a heading that shares the label is never a link location."""
         source_links = list(source['links']['out'])
         links = []
         observed_links = summary.get('links', [])
@@ -543,7 +557,9 @@ class Attributor:
                 edit, anchor_edit, confidence = self.link_search(page, len(links), href, anchor, composition, page_files, context)
             links.append({**record, 'edit': edit, 'anchor_edit': anchor_edit, 'confidence': confidence})
         values['links'] = {'out': links, 'in_count': None, 'click_depth': None}
-        # Images
+
+    def _attribute_images(self, values, source, summary, method, composition, page_files, page):
+        """Images."""
         source_images = list(source['images'])
         images = []
         for observed in summary.get('images', []):
@@ -585,7 +601,9 @@ class Attributor:
                 record['oversized_ratio'] = round(record['natural'][0] / max(1, record['rendered'][0]), 2)
             images.append(record)
         values['images'] = images
-        # Content: repeated blocks keep their own locations, assigned in DOM order.
+
+    def _attribute_blocks(self, values, source, summary, method, composition, page_files, page):
+        """Content: repeated blocks keep their own locations, assigned in DOM order."""
         source_blocks = defaultdict(list)
         for block in source['content']['blocks']:
             source_blocks[norm(block['text'])].append(block)
@@ -604,8 +622,6 @@ class Attributor:
                            'in_main': observed.get('in_main'), 'edit': edit, 'method': method})
         values['content'] = {'main_words': summary.get('main_word_count'), 'total_words': summary.get('word_count'),
                              'blocks': blocks[:400], 'attributed_blocks': sum(1 for b in blocks if b['edit'])}
-        values['limitations'] = [l for l in values.get('limitations', []) if not l.startswith('Source lens:')]
-        return values
 
 
 HEAD_LIST_CAP = 60

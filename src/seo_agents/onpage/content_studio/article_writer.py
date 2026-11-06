@@ -143,8 +143,18 @@ class ArticleValidator:
     # ---------------------------------------------------------------- whole article
     def __call__(self, a):
         v.require(a, *ARTICLE_SCHEMA['required'])
-        brief, primary = self.brief, self.brief['primary_keyword']
         units = {'texts': [], 'claims': [], 'headings': [], 'images': [], 'fact_errors': []}
+        self._head(a, units)
+        slots = self._sections(a, units)
+        self._faq(a, units, slots)
+        a['questions_covered'] = self._questions(slots)
+        hrefs, total = self._body_and_links(units)
+        self._tags_and_link_from(a)
+        return self._finish(a, units, hrefs, total)
+
+    def _head(self, a, units):
+        """Title (+ CTR hooks), H1, meta description, answer-first intro and key takeaways."""
+        primary = self.brief['primary_keyword']
         others = self.other_titles
         a['title'] = check_title(a['title'], primary=primary, run_year=self.run_year, others=others,
                                  competitor_titles=self.competitor_titles)
@@ -167,6 +177,11 @@ class ArticleValidator:
         a['key_takeaways'] = check_list(a['key_takeaways'], 'key_takeaways')
         for j, item in enumerate(a['key_takeaways']):
             self.unit(item, f'key_takeaways[{j}]', units)
+
+    def _sections(self, a, units):
+        """H2 sections and their blocks; every article needs a table, a diagram, a list and an image. Returns the
+        question slots (heading, first paragraph, label)."""
+        primary = self.brief['primary_keyword']
         sections = a['sections']
         low, high = ARTICLE_LIMITS['H2_COUNT']
         if not isinstance(sections, list) or not low <= len(sections) <= high:
@@ -199,6 +214,10 @@ class ArticleValidator:
             missing.append('an image (figure from assets or image_brief for a new one)')
         if missing:
             raise ValueError('add ' + ', '.join(missing) + ' to make the article visual and scannable')
+        return slots
+
+    def _faq(self, a, units, slots):
+        """FAQ items: follow-up questions only, each answer a question slot."""
         faq = a['faq']
         low, high = ARTICLE_LIMITS['FAQ_ITEMS']
         if not isinstance(faq, list) or len(faq) > high:
@@ -214,6 +233,10 @@ class ArticleValidator:
             v.word_count(q.get('answer'), *ARTICLE_LIMITS['FAQ_ANSWER_WORDS'], f'faq[{i}].answer')
             self.unit(q['answer'], f'faq[{i}].answer', units)
             slots.append((q['question'], q['answer'], f'faq[{i}]'))
+
+    def _questions(self, slots):
+        """Every brief question is asked by a heading or FAQ item and answered directly. Returns {question: label}."""
+        brief = self.brief
         low_q, high_q = LIMITS['QUESTION_ANSWER_WORDS']
         covered = {}
         for question in brief.get('questions') or []:
@@ -226,7 +249,11 @@ class ArticleValidator:
             if not slot[2].startswith('faq'):
                 v.word_count(slot[1], low_q, high_q + 10, f'{slot[2]} answer to "{question}"')
             covered[question] = slot[2]
-        a['questions_covered'] = covered
+        return covered
+
+    def _body_and_links(self, units):
+        """Body length, keyword caps and internal links (incl. the pillar page). Returns (hrefs, total words)."""
+        brief, primary = self.brief, self.brief['primary_keyword']
         body = ' '.join(t for _, t in units['texts'])
         total = len(v.words(body)) + sum(len(v.words(h)) for h in units['headings'])
         high_words = ARTICLE_LIMITS['WORDS'][1]
@@ -241,6 +268,11 @@ class ArticleValidator:
             raise ValueError(f'article links {len(hrefs)} site pages; add descriptive inline links to at least {need} of links[].url')
         if brief.get('pillar_url') and brief['pillar_url'] not in hrefs:
             raise ValueError(f'link the pillar page {brief["pillar_url"]} from the article (topic cluster)')
+        return hrefs, total
+
+    def _tags_and_link_from(self, a):
+        """Tags, category and the existing pages that should link to the article."""
+        brief, primary = self.brief, self.brief['primary_keyword']
         tags = a['tags']
         low, high = ARTICLE_LIMITS['TAGS']
         if not isinstance(tags, list) or not low <= len(tags) <= high:
@@ -264,6 +296,10 @@ class ArticleValidator:
             v.check_anchor(item.get('anchor') or '', f'link_from[{i}].anchor')
             if not v.contains_query(item['anchor'], primary) and not (v.content_tokens(item['anchor']) & v.content_tokens(primary)):
                 raise ValueError(f'link_from[{i}].anchor must describe the new article (use words of "{primary}")')
+
+    def _finish(self, a, units, hrefs, total):
+        """Collected fact errors, then the derived fields (slug, url, claims, images, counts, sources)."""
+        brief = self.brief
         if units['fact_errors']:
             raise ValueError(f"{len(units['fact_errors'])} unsupported numbers; fix ALL of them in this answer (cite the [S#] "
                              'that states each number or remove it): ' + ' | '.join(units['fact_errors'][:10]))

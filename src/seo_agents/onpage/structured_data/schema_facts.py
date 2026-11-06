@@ -10,11 +10,11 @@ from datetime import datetime
 import re
 from urllib.parse import quote, urljoin, urlsplit
 
+from seo_agents.site_reports.page_context_builder import LOGOISH
 from seo_agents.onpage.structured_data.schema_rules import THIRD_PARTY_REVIEWS, PLACEHOLDER, norm, plain_text
 
 DECORATIVE = re.compile(r'(?i)(?:\bbg\b|bg[-_]|background|pattern|wave|divider|spacer|placeholder|blur|gradient|'
                         r'shape|decor|ornament|texture|overlay|pixel|tracking|1x1)')
-LOGOISH = re.compile(r'(?i)(?:logo|favicon|icon|sprite|badge|avatar-placeholder)')
 SYMBOLS = {'US$': 'USD', '€': 'EUR', '£': 'GBP', '₹': 'INR',
            'A$': 'AUD', 'C$': 'CAD', 'CA$': 'CAD', 'AU$': 'AUD', 'S$': 'SGD', 'R$': 'BRL', 'NZ$': 'NZD', 'HK$': 'HKD'}
 CODES = r'USD|EUR|GBP|INR|JPY|AUD|CAD|SGD|BRL|NZD|HKD|CHF|SEK|NOK|DKK|AED|ZAR|MXN|PLN'
@@ -49,7 +49,6 @@ STEP_HEADING = re.compile(r'(?i)\b(how to|how do|steps?|getting started|get star
 STEP_PREFIX = re.compile(r'(?i)^\s*(?:step\s*)?(\d{1,2})\s*[.:)\-–]\s*')
 FEATURE_HEADING = re.compile(r'(?i)\b(features?|capabilit|what you get|benefits?|why choose|highlights|integrations?|'
                              r'what.s included|includes|key advantages)\b')
-FAQ_HEADING = re.compile(r'(?i)\b(faqs?|frequently asked|questions)\b')
 DATE_TEXT = re.compile(r'(?i)\b(?P<kind>(?:last\s+)?(?:published|posted|updated|modified|reviewed)(?:\s+on)?|on)?\s*:?\s*'
                        r'(?P<date>\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|'
                        r'\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?\s+\d{4})')

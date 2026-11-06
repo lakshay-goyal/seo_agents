@@ -12,7 +12,6 @@ Fetched pages are cached per URL for the whole run, so a competitor shared by se
 from __future__ import annotations
 
 import os
-import re
 import threading
 from urllib.parse import urlparse
 
@@ -136,7 +135,3 @@ def page_insights(research):
             'question_headings': pattern['question_headings'][:8], 'titles': research['titles'][:8],
             'title_patterns': pattern['title_patterns'],
             'people_also_ask': ((research.get('serp') or {}).get('people_also_ask') or [])[:6]}
-
-
-def clean_keyword(text):
-    return re.sub(r'\s+', ' ', str(text or '')).strip().lower()

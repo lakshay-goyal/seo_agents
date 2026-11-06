@@ -103,4 +103,4 @@ def test_allowed_exceptions_are_still_real():
 
 def test_scanner_sees_lazy_imports():
     """Guard against a vacuous pass: a known lazy (function-level) import must be detected."""
-    assert 'seo_agents.config.framework_head_recipes' in imports_of('seo_agents.repo_analysis.output.exploration_writer')
+    assert 'seo_agents.infrastructure.llm.usage_tracking' in imports_of('seo_agents.repo_analysis.site_model.site_model_builder')

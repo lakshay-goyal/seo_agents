@@ -1,4 +1,4 @@
-"""Small shared helpers for the on-page checks."""
+"""Repository snapshot skip-dirs, text extensions and legacy report file names, plus path helpers."""
 
 from pathlib import Path
 
@@ -21,11 +21,6 @@ REPORT_FILES = {
     "media": "media.json",
     "urls": "urls.json",
     "eeat": "eeat.json",
-}
-
-GENERIC_ANCHORS = {
-    "click here", "here", "read more", "learn more", "more", "link",
-    "click", "see more", "details",
 }
 
 

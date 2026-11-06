@@ -17,16 +17,12 @@ SELF_START = ('it ', 'this ', 'these ', 'they ', 'he ', 'she ', 'we ', 'here ', 
 
 
 # ====================================================================== 2. keyword plan (deterministic)
-def contains_query(text, query):
-    return v.contains_query(text, query)
-
-
 def placements(ctx, query, copy, first_100, h1, h2):
     return {
-        'title': contains_query(ctx['title'], query), 'h1': any(contains_query(t, query) for t in h1),
-        'first_100_words': contains_query(first_100, query), 'h2': any(contains_query(t, query) for t in h2),
-        'meta_description': contains_query(ctx['description'], query),
-        'image_alt': any(contains_query(i.get('alt'), query) for i in ctx['images']),
+        'title': v.contains_query(ctx['title'], query), 'h1': any(v.contains_query(t, query) for t in h1),
+        'first_100_words': v.contains_query(first_100, query), 'h2': any(v.contains_query(t, query) for t in h2),
+        'meta_description': v.contains_query(ctx['description'], query),
+        'image_alt': any(v.contains_query(i.get('alt'), query) for i in ctx['images']),
         'body_count': v.phrase_count(copy, query),
     }
 

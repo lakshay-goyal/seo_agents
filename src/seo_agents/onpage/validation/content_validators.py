@@ -29,6 +29,11 @@ def words(text):
     return re.findall(r"[a-z0-9][a-z0-9'+.#-]*", strip_markup(text).lower())
 
 
+def shingles(text, n=8):
+    tokens = words(text)
+    return {' '.join(tokens[i:i + n]) for i in range(max(0, len(tokens) - n + 1))}
+
+
 def normalize(text):
     return re.sub(r'\s+', ' ', re.sub(r'[^a-z0-9%$.+ ]+', ' ', strip_markup(text).lower())).strip()
 

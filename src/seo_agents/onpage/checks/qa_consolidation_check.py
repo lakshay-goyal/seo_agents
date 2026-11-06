@@ -11,36 +11,22 @@ from seo_agents.onpage.validation import content_validators as v
 from seo_agents.onpage.changes import page_preview_renderer as render
 from seo_agents.site_reports.exploration_reports import value
 from seo_agents.onpage.validation.content_policy import LIMITS
-from seo_agents.onpage.checks.check_helpers import keywords_of, names_of, result
+from seo_agents.onpage.checks.check_helpers import keywords_of, names_of, platform_change, result, strings_in
 from seo_agents.onpage.checks.on_page.media_links_check import alt_status
 from seo_agents.onpage.checks.on_page.heading_structure_check import outline, skipped_levels, structural
 from seo_agents.onpage.checks.technical.link_hygiene_check import internal_nofollow
-from seo_agents.onpage.checks.technical.technical_check import platform_change
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 12. QA: scope gate + consolidation + checklist (deterministic)
 def outcome(changes, *fields):
-    hits = [c for c in changes if c['field'].startswith(fields)]
-    for status, label in (('proposed', True), ('blocked', 'blocked'), ('needs_input', 'needs_input')):
-        if any(c['status'] == status for c in hits):
-            return label
-    return False
+    return change_state([c for c in changes if c['field'].startswith(fields)])
 
 
 PLACEMENT_FIELDS = {'title': 'head.title', 'h1': 'headings.h1', 'meta_description': 'head.description',
                     'first_100_words': 'content.direct_answer'}
 
 
-def _texts(obj):
-    if isinstance(obj, str):
-        yield obj
-    elif isinstance(obj, dict):
-        for key, item in obj.items():
-            if key not in ('src', 'href', '@id', '@type', '@context', 'url', 'sameAs'):
-                yield from _texts(item)
-    elif isinstance(obj, list):
-        for item in obj:
-            yield from _texts(item)
+TEXT_SKIP_KEYS = frozenset({'src', 'href', '@id', '@type', '@context', 'url', 'sameAs'})
 
 
 def headings_in(change):
@@ -56,7 +42,7 @@ def headings_in(change):
 
 def serves(change, kw, names=()):
     """Target keywords, questions and conversational prompts a change serves (deterministic text match)."""
-    text = ' '.join(_texts(change.get('value')))
+    text = ' '.join(strings_in(change.get('value'), TEXT_SKIP_KEYS))
     if not text:
         return []
     out = [k for k in [kw['primary']] + kw['secondary'] + kw['short_tail'] if k and v.contains_query(text, k)]

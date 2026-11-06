@@ -331,11 +331,6 @@ class LegacyExtractionWorkflow:
         start_state['agent_runs'] = dict(resume.get('agent_runs', old_header.get('agent_runs', {})))
 
 
-def build_legacy_extraction_graph(mode=None, *, site_url=None, max_runtime_pages=100, runtime_timeout=12, shared=None):
-    return LegacyExtractionWorkflow(mode, site_url=site_url, max_runtime_pages=max_runtime_pages,
-                                    runtime_timeout=runtime_timeout).build_graph(shared)
-
-
 def run_legacy_extraction(repo_path=None, *, mode=None, site_url=None, max_runtime_pages=100,
                           runtime_timeout=12, resume=None, on_checkpoint=None, snapshot=None, context=None,
                           element_index=None, routes=None, max_concurrency=None):

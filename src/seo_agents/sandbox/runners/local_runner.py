@@ -9,7 +9,9 @@ import subprocess
 from pathlib import Path
 
 
-class LocalResult:
+class CommandResult:
+    """Outcome of one command (local or in the Docker sandbox)."""
+
     def __init__(self, stdout, stderr, exit_code):
         self.stdout = stdout
         self.stderr = stderr
@@ -20,13 +22,16 @@ class LocalResult:
         return self.exit_code == 0
 
 
+LocalResult = CommandResult
+
+
 class LocalRunner:
     def run(self, command, env=None):
         merged = dict(os.environ)
         for key, value in (env or {}).items():
             merged[key] = value
         proc = subprocess.run(["bash", "-c", command], capture_output=True, text=True, env=merged)
-        return LocalResult(proc.stdout, proc.stderr, proc.returncode)
+        return CommandResult(proc.stdout, proc.stderr, proc.returncode)
 
     def write(self, path, content):
         if isinstance(content, str):

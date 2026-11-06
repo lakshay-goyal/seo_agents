@@ -1,7 +1,7 @@
 """One page summary shape for every lens (raw HTML, rendered DOM, built file).
 
 `summarize_html(html, url)` parses served/built HTML with the stdlib parser. The
-Playwright lens (`render.py`) returns the same keys from the live DOM, plus
+Playwright lens (`page_renderer.py`) returns the same keys from the live DOM, plus
 layout facts (rendered sizes, above-the-fold, visibility) only a browser knows.
 Keeping one shape lets attribution, validators and the site model treat lenses
 interchangeably and compare them field by field.
@@ -12,7 +12,7 @@ from __future__ import annotations
 from html.parser import HTMLParser
 import json
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 SEMANTIC = {'main', 'nav', 'header', 'footer', 'aside', 'article', 'section'}
 CHROME = {'header', 'nav', 'footer', 'aside'}
@@ -70,9 +70,6 @@ class _Summary(HTMLParser):
         """Placeholder resolved in `summarize_html` once we know whether the page has a <main>:
         literal <main> ancestry when it does, otherwise "outside header/nav/footer/aside"."""
         return {'under_main': self.under_main(), 'in_chrome': self.in_chrome()}
-
-    def src_hint(self, attrs):
-        return source_hint(attrs)
 
     def handle_starttag(self, tag, attrs):
         attrs = {k.lower(): (v if v is not None else '') for k, v in attrs}
@@ -295,11 +292,6 @@ def finalize(out):
                        if 'alternate' in (row.get('rel') or '').lower().split() and row.get('hreflang')]
     out['h1'] = [h['text'] for h in out.get('headings', []) if h['level'] == 1]
     return out
-
-
-def same_origin(a, b):
-    pa, pb = urlsplit(a or ''), urlsplit(b or '')
-    return (pa.scheme, (pa.hostname or '').lower(), pa.port) == (pb.scheme, (pb.hostname or '').lower(), pb.port)
 
 
 class HtmlSummarizer:

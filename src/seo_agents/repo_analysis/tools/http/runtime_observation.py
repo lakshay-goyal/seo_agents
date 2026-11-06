@@ -2,31 +2,12 @@
 
 from collections import Counter
 from datetime import datetime, timezone
-import json
-from pathlib import Path
 import platform
-import subprocess
-import sys
 from urllib.parse import urlsplit
 
 from seo_agents.repo_analysis.evidence.evidence_bundle import origin
+from seo_agents.repo_analysis.tools.http.http_probe import fetch_baseline
 from seo_agents.repo_analysis.tools.http.initial_response import extract_initial_response, reconcile_initial_responses
-
-
-def fetch_baseline(url, *, timeout=12, max_body_bytes=512_000):
-    worker = Path(__file__).with_name('http_probe.py')
-    try:
-        response = subprocess.run([sys.executable, '-I', '-B', str(worker)],
-            input=json.dumps({'url': url, 'timeout': timeout, 'max_body_bytes': max_body_bytes}),
-            text=True, capture_output=True, env={}, timeout=timeout + 1)
-    except subprocess.TimeoutExpired:
-        return {'status': 'timeout', 'error': 'Whole URL observation exceeded wall time budget'}
-    if response.returncode:
-        return {'status': 'failed', 'error': 'HTTP worker failed'}
-    try:
-        return json.loads(response.stdout)
-    except ValueError:
-        return {'status': 'failed', 'error': 'HTTP worker returned invalid JSON'}
 
 
 def validate_runtime_config(site_url, max_pages, timeout):

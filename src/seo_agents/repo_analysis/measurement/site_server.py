@@ -360,9 +360,6 @@ def install_command(manager, install_dir, version=None):
     return None
 
 
-INSTALL = {name: (lambda root, _n=name: install_command(_n, root)) for name in ('npm', 'pnpm', 'yarn', 'bun')}
-
-
 def node_requirements(package_dir, install_dir):
     """.nvmrc / .node-version / engines.node: recorded so a mismatch explains a failed build."""
     found = {}
@@ -493,7 +490,7 @@ def spa_rewrite_configured(root):
     return False
 
 
-def prebuilt_allowed():
+def prebuilt_mode():
     """Committed build output (dist/, out/) may be stale; serve it only when no build runs, unless
     SEO_MEASURE_PREBUILT=0 forbids it or SEO_MEASURE_PREBUILT=1 prefers it over building."""
     return os.getenv('SEO_MEASURE_PREBUILT', 'auto').lower()
@@ -581,7 +578,7 @@ def build_and_serve(repo_path, fingerprint, *, site_url=None, build=None, timeou
     candidates = declared + [d for d in generic if d not in declared]
     if fingerprint.get('primary') in {'static-html', 'unknown'} or fingerprint.get('family') == 'html':
         candidates.insert(0, root)
-    prebuilt = prebuilt_allowed()
+    prebuilt = prebuilt_mode()
     if not build or prebuilt == '1':
         if prebuilt != '0':
             served = serve_existing(candidates, root, fingerprint, spa, log, limitations)
@@ -618,35 +615,43 @@ def build_and_serve(repo_path, fingerprint, *, site_url=None, build=None, timeou
             return Served('static-dir', base, output_dir=served_root, log=log, limitations=limitations, server=server)
     preview = (fingerprint.get('build') or {}).get('preview_script')
     if preview and manager:
-        port = free_port()
-        scripts = read_json(package_dir / 'package.json').get('scripts') or {}
-        argv, extra = preview_command(manager, preview, scripts.get(preview), port)
-        log_file = tempfile.NamedTemporaryFile(prefix='seo-preview-', suffix='.log', delete=False)
-        if identity:
-            extra['HOME'] = identity['home']
-        try:
-            process = subprocess.Popen(argv, cwd=package_dir, stdout=log_file, stderr=subprocess.STDOUT,
-                                       env=safe_env(extra), start_new_session=True, **popen_identity(identity))
-        except OSError as error:
-            log_file.close()
-            limitations.append('Preview server could not start (' + type(error).__name__ + '); source-only mode.')
-            return Served('source-only', log=log, limitations=limitations)
-        log_file.close()
-        base = f'http://127.0.0.1:{port}'
-        if wait_for(base, 90, paths=known_routes(fingerprint), process=process):
-            log.append(f'preview server `{" ".join(argv)}` on {base}')
-            return Served('preview', base, log=log, limitations=limitations, process=process)
-        stop_process_group(process)
-        tail = log_tail(log_file.name)
-        limitations.append('Preview server did not answer 2xx/3xx within 90s; source-only mode.'
-                           + (' Last output: ' + tail[-600:] if tail else ''))
-        try:
-            os.unlink(log_file.name)
-        except OSError:
-            pass
+        served = start_preview(manager, preview, package_dir, fingerprint, identity, log, limitations)
+        if served is not None:
+            return served
     else:
         limitations.append('Build produced no static HTML and no preview script exists; source-only mode.')
     return Served('source-only', log=log, limitations=limitations)
+
+
+def start_preview(manager, preview, package_dir, fingerprint, identity, log, limitations):
+    """Run the package's preview script and wait for it; None when it never answered (limitation recorded)."""
+    port = free_port()
+    scripts = read_json(package_dir / 'package.json').get('scripts') or {}
+    argv, extra = preview_command(manager, preview, scripts.get(preview), port)
+    log_file = tempfile.NamedTemporaryFile(prefix='seo-preview-', suffix='.log', delete=False)
+    if identity:
+        extra['HOME'] = identity['home']
+    try:
+        process = subprocess.Popen(argv, cwd=package_dir, stdout=log_file, stderr=subprocess.STDOUT,
+                                   env=safe_env(extra), start_new_session=True, **popen_identity(identity))
+    except OSError as error:
+        log_file.close()
+        limitations.append('Preview server could not start (' + type(error).__name__ + '); source-only mode.')
+        return Served('source-only', log=log, limitations=limitations)
+    log_file.close()
+    base = f'http://127.0.0.1:{port}'
+    if wait_for(base, 90, paths=known_routes(fingerprint), process=process):
+        log.append(f'preview server `{" ".join(argv)}` on {base}')
+        return Served('preview', base, log=log, limitations=limitations, process=process)
+    stop_process_group(process)
+    tail = log_tail(log_file.name)
+    limitations.append('Preview server did not answer 2xx/3xx within 90s; source-only mode.'
+                       + (' Last output: ' + tail[-600:] if tail else ''))
+    try:
+        os.unlink(log_file.name)
+    except OSError:
+        pass
+    return None
 
 
 class SiteServer:

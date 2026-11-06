@@ -1,8 +1,10 @@
 """Stdlib HTTP baseline worker; one URL, no browser, cookies or inherited secrets."""
 
 import json
-import time
+from pathlib import Path
+import subprocess
 import sys
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -79,6 +81,23 @@ class HttpProbe:
 
     def probe(self, config):
         return probe(config)
+
+
+def fetch_baseline(url, *, timeout=12, max_body_bytes=512_000):
+    """Run this module as an isolated `python -I` worker for one URL and return its JSON result."""
+    worker = Path(__file__)
+    try:
+        response = subprocess.run([sys.executable, '-I', '-B', str(worker)],
+            input=json.dumps({'url': url, 'timeout': timeout, 'max_body_bytes': max_body_bytes}),
+            text=True, capture_output=True, env={}, timeout=timeout + 1)
+    except subprocess.TimeoutExpired:
+        return {'status': 'timeout', 'error': 'Whole URL observation exceeded wall time budget'}
+    if response.returncode:
+        return {'status': 'failed', 'error': 'HTTP worker failed'}
+    try:
+        return json.loads(response.stdout)
+    except ValueError:
+        return {'status': 'failed', 'error': 'HTTP worker returned invalid JSON'}
 
 
 if __name__ == '__main__':

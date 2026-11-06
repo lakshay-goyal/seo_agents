@@ -8,7 +8,7 @@ from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.onpage.validation import content_validators as v
 from seo_agents.site_reports.exploration_reports import value
 from seo_agents.onpage.validation.content_policy import LIMITS
-from seo_agents.onpage.checks.check_helpers import brand, keywords_of, researched_plan, result
+from seo_agents.onpage.checks.check_helpers import brand, keywords_of, owns_site_items, researched_plan, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # ====================================================================== 13. head hygiene (deterministic)
@@ -92,32 +92,11 @@ def has_charset(ctx, meta_tags):
     return False
 
 
-def check_head_hygiene(ctx, prior=None, writer=None):
-    prior = prior or {}
-    changes, advice = [], []
-    head = ctx.get('head') or {}
-    title = squash(ctx.get('title') or value(head.get('title')))
-    description = squash(ctx.get('description') or value(head.get('description')))
-    name = squash(brand(ctx, prior) or '')
-    brand_words = set(v.words(name))
+def title_findings(ctx, prior, note, title, description, name, *, brand_words, title_px, owner, report_title, shell_report,
+                   shell_suffix):
+    """Current <title>: missing, length/pixel width, placeholder, brand-only/brand suffix, equals description, duplicates,
+    primary keyword position."""
     t_low, t_high = LIMITS['TITLE_CHARS']
-    d_low, d_high = LIMITS['DESCRIPTION_CHARS']
-    title_px = px_width(title, 20)
-    description_px = px_width(description, 14)
-    note = lambda topic, text, impact='medium', evidence=None: advice.append(  # noqa: E731
-        ops.advice(ctx, 'head_hygiene', topic, text, impact=impact, evidence=evidence))
-    # A shared shell serves one <head> to every route: duplicate/placeholder titles are a symptom of the missing prerender
-    # (technical check owns that change), so report them once on the home page instead of on every route.
-    shell = ctx.get('head_scope') == 'shared-shell'
-    owner = ctx.get('site_items_owner', ctx.get('is_home'))
-    shell_report = not shell or bool(owner)
-    # page_plan already proposes a new title/description when the current one is missing or out of range: no second report
-    planned = {c.get('field') for c in ((prior or {}).get('page_plan') or {}).get('changes') or [] if isinstance(c, dict)}
-    report_title = shell_report and 'head.title' not in planned
-    report_description = shell_report and 'head.description' not in planned
-    shell_note = ' (Shared shell: every route serves this same <head>; the root fix is prerendering / per-route heads.)'
-
-    # ---- title
     if not title and report_title:
         note('head.title_missing', 'The page has no <title>; every route needs its own descriptive title.', 'high')
     elif title:
@@ -130,7 +109,7 @@ def check_head_hygiene(ctx, prior=None, writer=None):
         if v.normalize(title) in PLACEHOLDER_TITLES:
             if shell_report:
                 note('head.title_placeholder', f'Title "{title}" is a framework/boilerplate placeholder, not a description of this '
-                     'page.' + (shell_note if shell else ''), 'high', {'title': title})
+                     'page.' + shell_suffix, 'high', {'title': title})
         elif name and v.normalize(title) == v.normalize(name):
             note('head.title_brand_only', f'Title is only the brand name "{name}"; add what the page is about before the brand.',
                  'high', {'title': title})
@@ -148,7 +127,7 @@ def check_head_hygiene(ctx, prior=None, writer=None):
         exact, near = duplicates(title, ctx.get('other_titles'), brand_words)
         if (exact or near) and shell_report:
             note('head.title_duplicate', f'Title is {"identical" if exact else "nearly identical"} to {len(exact) + len(near)} other '
-                 'page(s); each URL needs a unique title or search engines rewrite/fold them.' + (shell_note if shell else ''),
+                 'page(s); each URL needs a unique title or search engines rewrite/fold them.' + shell_suffix,
                  'high' if exact else 'medium',
                  {'title': title, 'exact': exact[:5], 'near': near[:5]})
         primary = keywords_of(prior).get('primary') or (researched_plan(ctx) or {}).get('primary')
@@ -159,7 +138,11 @@ def check_head_hygiene(ctx, prior=None, writer=None):
                      f'(within the first {PRIMARY_MAX_POSITION}) so it survives truncation.', 'low',
                      {'title': title, 'primary': primary, 'position': position})
 
-    # ---- description
+
+def description_findings(ctx, note, description, *, brand_words, description_px, report_description, shell_report,
+                         shell_suffix):
+    """Current meta description: missing, length/pixel width, duplicates."""
+    d_low, d_high = LIMITS['DESCRIPTION_CHARS']
     if not description and report_description:
         note('head.description_missing', 'No meta description; search engines will pick arbitrary page text for the snippet.', 'high')
     elif description:
@@ -173,10 +156,13 @@ def check_head_hygiene(ctx, prior=None, writer=None):
         exact, near = duplicates(description, ctx.get('other_descriptions'), brand_words)
         if (exact or near) and shell_report:
             note('head.description_duplicate', f'Meta description is {"identical" if exact else "nearly identical"} to '
-                 f'{len(exact) + len(near)} other page(s); write one per URL.' + (shell_note if shell else ''),
+                 f'{len(exact) + len(near)} other page(s); write one per URL.' + shell_suffix,
                  'medium' if exact else 'low',
                  {'description': description, 'exact': exact[:5], 'near': near[:5]})
 
+
+def meta_tag_findings(ctx, head, note, changes):
+    """Meta keywords (a remove change), meta refresh and charset. Returns (keywords, refresh) for the result data."""
     # ---- meta keywords (ignored by Google, leaks targeting to competitors)
     keywords_field = head.get('keywords')
     keywords = value(keywords_field)
@@ -195,6 +181,38 @@ def check_head_hygiene(ctx, prior=None, writer=None):
     if meta_tags and not has_charset(ctx, meta_tags):
         note('head.charset', 'No character encoding declared (no <meta charset> and no charset in Content-Type); add '
              '<meta charset="utf-8"> as the first element in <head>.', 'low')
+    return keywords, refresh
+
+
+def check_head_hygiene(ctx, prior=None, writer=None):
+    prior = prior or {}
+    changes, advice = [], []
+    head = ctx.get('head') or {}
+    title = squash(ctx.get('title') or value(head.get('title')))
+    description = squash(ctx.get('description') or value(head.get('description')))
+    name = squash(brand(ctx, prior) or '')
+    brand_words = set(v.words(name))
+    title_px = px_width(title, 20)
+    description_px = px_width(description, 14)
+    note = lambda topic, text, impact='medium', evidence=None: advice.append(  # noqa: E731
+        ops.advice(ctx, 'head_hygiene', topic, text, impact=impact, evidence=evidence))
+    # A shared shell serves one <head> to every route: duplicate/placeholder titles are a symptom of the missing prerender
+    # (technical check owns that change), so report them once on the home page instead of on every route.
+    shell = ctx.get('head_scope') == 'shared-shell'
+    owner = owns_site_items(ctx)
+    shell_report = not shell or bool(owner)
+    # page_plan already proposes a new title/description when the current one is missing or out of range: no second report
+    planned = {c.get('field') for c in ((prior or {}).get('page_plan') or {}).get('changes') or [] if isinstance(c, dict)}
+    report_title = shell_report and 'head.title' not in planned
+    report_description = shell_report and 'head.description' not in planned
+    shell_note = ' (Shared shell: every route serves this same <head>; the root fix is prerendering / per-route heads.)'
+    shell_suffix = shell_note if shell else ''
+
+    title_findings(ctx, prior, note, title, description, name, brand_words=brand_words, title_px=title_px, owner=owner,
+                   report_title=report_title, shell_report=shell_report, shell_suffix=shell_suffix)
+    description_findings(ctx, note, description, brand_words=brand_words, description_px=description_px,
+                         report_description=report_description, shell_report=shell_report, shell_suffix=shell_suffix)
+    keywords, refresh = meta_tag_findings(ctx, head, note, changes)
 
     data = {'title': title or None, 'title_chars': len(title), 'title_px': title_px, 'description_chars': len(description),
             'description_px': description_px, 'meta_keywords': bool(isinstance(keywords, str) and keywords.strip()),

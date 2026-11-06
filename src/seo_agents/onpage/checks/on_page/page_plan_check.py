@@ -22,11 +22,6 @@ from seo_agents.onpage.checks.base_check import OnpageCheck
 PLAN_SCHEMA = {'type': 'object', 'required': ['title', 'description', 'h1', 'outline', 'direct_answer', 'sections', 'faq', 'fact_slots']}
 
 
-def shingles(text, n=8):
-    tokens = v.words(text)
-    return {' '.join(tokens[i:i + n]) for i in range(max(0, len(tokens) - n + 1))}
-
-
 def faq_allowed(ctx, prior):
     intent = intent_of(prior).get('intent')
     if intent == 'navigational' or site_type(ctx, prior) == 'personal':
@@ -101,6 +96,135 @@ def check_questions(a, keywords, ctx, by_hid, names=()):
     return covered
 
 
+# ---- page plan rules: check_page_plan.validate calls them in this order (the first raised message goes back to the model)
+def validate_head(a, ctx, others, keywords, primary, variants):
+    """Title, meta description and H1: length, uniqueness, primary keyword, stuffing caps and grounding."""
+    v.require(a, 'title', 'description', 'h1', 'outline', 'direct_answer', 'sections', 'faq', 'fact_slots')
+    a['title'] = v.text_length(a['title'], *LIMITS['TITLE_CHARS'], 'title')
+    if a['title'].lower() in {t.lower() for t in others}:
+        raise ValueError('title duplicates another page title')
+    a['description'] = v.text_length(a['description'], *LIMITS['DESCRIPTION_CHARS'], 'description')
+    if '"' in a['description']:
+        raise ValueError('remove double quotes from the description')
+    a['h1'] = v.text_length(a['h1'], *LIMITS['H1_CHARS'], 'h1')
+    if keywords:
+        v.primary_in(a['title'], primary, 'title')
+        v.primary_in(a['h1'], primary, 'h1')
+    for key in ('title', 'description', 'h1'):
+        v.no_stuffing(a[key], primary, name=key, short=True)
+        v.keyword_caps(a[key], variants, name=key, short=True)
+        v.grounded(a[key], ctx['corpus'], key)
+        v.keeps_client_terms(a[key], ctx['corpus'], key)
+
+
+def validate_outline(a, ctx, by_hid, primary):
+    """New H2/H3 outline: levels, length, editable replacements, no duplicates, H2 count and hierarchy. Returns the H2 items."""
+    outline = a['outline'] if isinstance(a['outline'], list) else None
+    if outline is None:
+        raise ValueError('outline must be a list (empty keeps the current headings)')
+    levels, texts = [], []
+    for i, item in enumerate(outline):
+        if not isinstance(item, dict) or item.get('level') not in (2, 3):
+            raise ValueError(f'outline[{i}].level must be 2 or 3')
+        item['text'] = v.text_length(item.get('text'), *LIMITS['HEADING_CHARS'], f'outline[{i}].text')
+        v.grounded(item['text'], ctx['corpus'], f'outline[{i}]')
+        v.keeps_client_terms(item['text'], ctx['corpus'], f'outline[{i}]')
+        rid = item.get('replaces_id')
+        if rid is not None:
+            if rid not in by_hid:
+                raise ValueError(f'outline[{i}].replaces_id "{rid}" is not a heading id')
+            if not by_hid[rid][0]['editable']:
+                raise ValueError(f'outline[{i}] rewrites heading {rid} "{by_hid[rid][0]["text"]}", which is generated from data/a '
+                                 'template shared by other items; leave it (set replaces_id null for new headings only)')
+        levels.append(item['level'])
+        texts.append(v.normalize(item['text']))
+    if len(set(texts)) != len(texts):
+        raise ValueError('outline has duplicate headings')
+    h2 = [o for o in outline if o['level'] == 2]
+    if outline and not LIMITS['H2_COUNT'][0] <= len(h2) <= LIMITS['H2_COUNT'][1]:
+        raise ValueError(f'outline has {len(h2)} H2s; need {LIMITS["H2_COUNT"][0]}-{LIMITS["H2_COUNT"][1]}')
+    if outline:
+        v.heading_hierarchy([1] + levels)
+    if sum(1 for o in h2 if v.phrase_count(o['text'], primary)) > 1:
+        raise ValueError('primary query appears in more than one H2; use variants')
+    return h2
+
+
+def validate_direct_answer(a, ctx, urls):
+    v.word_count(a['direct_answer'], *LIMITS['DIRECT_ANSWER_WORDS'], 'direct_answer')
+    v.grounded(a['direct_answer'], ctx['corpus'], 'direct_answer', numbers_allowed(ctx))
+    v.check_links(a['direct_answer'], urls, 'direct_answer')
+    v.keeps_client_terms(a['direct_answer'], ctx['corpus'], 'direct_answer')
+
+
+def validate_sections(a, ctx, by_sid, assets, urls):
+    """Section rewrites and new sections. Returns their (label, text) units."""
+    units = []
+    if not isinstance(a['sections'], list):
+        raise ValueError('sections must be a list (empty = no section rewrites)')
+    for i, s in enumerate(a['sections']):
+        if not isinstance(s, dict) or not isinstance(s.get('blocks'), list) or not s['blocks']:
+            raise ValueError(f'sections[{i}] needs heading and non-empty blocks')
+        rid = s.get('replaces_id')
+        if rid is not None and rid not in by_sid:
+            raise ValueError(f'sections[{i}].replaces_id "{rid}" is not a section id')
+        if rid is not None and by_sid[rid]['data_driven']:
+            raise ValueError(f'sections[{i}] rewrites section {rid}, which renders a data list (.map over JSON); '
+                             'do not replace it with static prose - add an intro paragraph as a new section or leave it')
+        s['heading'] = v.text_length(s.get('heading'), *LIMITS['HEADING_CHARS'], f'sections[{i}].heading')
+        for j, b in enumerate(s['blocks']):
+            v.check_block(b, assets=assets, urls=urls, corpus=ctx['corpus'], name=f'sections[{i}].blocks[{j}]',
+                          allowed_numbers=numbers_allowed(ctx))
+        text = ' '.join(t for b in s['blocks'] for t in v.block_texts(b))
+        v.keeps_client_terms(text, ctx['corpus'], f'sections[{i}]')
+        units.append((f'sections[{i}]', text))
+    return units
+
+
+def validate_faq(a, ctx, max_faq, current_h2, h2, urls):
+    """FAQ items: count, question form, no repeat of a heading, self-contained grounded answers. Returns their units."""
+    units = []
+    faq = a['faq'] if isinstance(a['faq'], list) else None
+    if faq is None or len(faq) > max_faq:
+        raise ValueError(f'faq must be a list of at most {max_faq} items (empty is fine)')
+    headings_now = current_h2 + [o['text'] for o in h2] + [s['heading'] for s in a['sections']]
+    for i, q in enumerate(faq):
+        if not isinstance(q, dict):
+            raise ValueError(f'faq[{i}] must be an object')
+        q['question'] = v.text_length(q.get('question'), 10, 120, f'faq[{i}].question')
+        if not q['question'].endswith('?'):
+            raise ValueError(f'faq[{i}].question must end with "?"')
+        clash = next((h for h in headings_now if v.similar(q['question'], h)), None)
+        if clash:
+            raise ValueError(f'faq[{i}] repeats the heading "{clash}"; FAQ is only for questions the page headings do not cover')
+        v.word_count(q.get('answer') or '', *LIMITS['FAQ_ANSWER_WORDS'], f'faq[{i}].answer')
+        if v.SELF_REFERENCE.search(q['answer']):
+            raise ValueError(f'faq[{i}].answer must be self-contained')
+        v.grounded(q['answer'], ctx['corpus'], f'faq[{i}].answer', numbers_allowed(ctx))
+        v.check_links(q['answer'], urls, f'faq[{i}].answer')
+        units.append((f'faq[{i}]', q['answer']))
+    return units
+
+
+def check_fact_slots(a, fact_ids):
+    slots = a['fact_slots'] if isinstance(a['fact_slots'], dict) else None
+    if slots is None:
+        raise ValueError('fact_slots must be an object {fact_id: slot}')
+    unknown = [k for k in slots if k not in fact_ids]
+    if unknown:
+        raise ValueError('fact_slots uses unknown fact ids: ' + ', '.join(unknown[:5]))
+
+
+def check_repetition(units):
+    """No 8-word run is stated in two different units."""
+    seen = {}
+    for label, text in units:
+        for sh in v.shingles(text):
+            if sh in seen and seen[sh] != label:
+                raise ValueError(f'{label} repeats "{sh}" from {seen[sh]}; state each fact once (use fact_slots)')
+            seen.setdefault(sh, label)
+
+
 def check_page_plan(ctx, prior, writer):
     intent = intent_of(prior)
     primary = intent.get('primary_query')
@@ -139,104 +263,14 @@ def check_page_plan(ctx, prior, writer):
         packet['competitors'] = ctx['competitor_insights']  # structure/patterns of ranking pages (no competitor text)
 
     def validate(a):
-        v.require(a, 'title', 'description', 'h1', 'outline', 'direct_answer', 'sections', 'faq', 'fact_slots')
-        a['title'] = v.text_length(a['title'], *LIMITS['TITLE_CHARS'], 'title')
-        if a['title'].lower() in {t.lower() for t in others}:
-            raise ValueError('title duplicates another page title')
-        a['description'] = v.text_length(a['description'], *LIMITS['DESCRIPTION_CHARS'], 'description')
-        if '"' in a['description']:
-            raise ValueError('remove double quotes from the description')
-        a['h1'] = v.text_length(a['h1'], *LIMITS['H1_CHARS'], 'h1')
-        if keywords:
-            v.primary_in(a['title'], primary, 'title')
-            v.primary_in(a['h1'], primary, 'h1')
-        for key in ('title', 'description', 'h1'):
-            v.no_stuffing(a[key], primary, name=key, short=True)
-            v.keyword_caps(a[key], variants, name=key, short=True)
-            v.grounded(a[key], ctx['corpus'], key)
-            v.keeps_client_terms(a[key], ctx['corpus'], key)
-        outline = a['outline'] if isinstance(a['outline'], list) else None
-        if outline is None:
-            raise ValueError('outline must be a list (empty keeps the current headings)')
-        levels, texts = [], []
-        for i, item in enumerate(outline):
-            if not isinstance(item, dict) or item.get('level') not in (2, 3):
-                raise ValueError(f'outline[{i}].level must be 2 or 3')
-            item['text'] = v.text_length(item.get('text'), *LIMITS['HEADING_CHARS'], f'outline[{i}].text')
-            v.grounded(item['text'], ctx['corpus'], f'outline[{i}]')
-            v.keeps_client_terms(item['text'], ctx['corpus'], f'outline[{i}]')
-            rid = item.get('replaces_id')
-            if rid is not None:
-                if rid not in by_hid:
-                    raise ValueError(f'outline[{i}].replaces_id "{rid}" is not a heading id')
-                if not by_hid[rid][0]['editable']:
-                    raise ValueError(f'outline[{i}] rewrites heading {rid} "{by_hid[rid][0]["text"]}", which is generated from data/a '
-                                     'template shared by other items; leave it (set replaces_id null for new headings only)')
-            levels.append(item['level'])
-            texts.append(v.normalize(item['text']))
-        if len(set(texts)) != len(texts):
-            raise ValueError('outline has duplicate headings')
-        h2 = [o for o in outline if o['level'] == 2]
-        if outline and not LIMITS['H2_COUNT'][0] <= len(h2) <= LIMITS['H2_COUNT'][1]:
-            raise ValueError(f'outline has {len(h2)} H2s; need {LIMITS["H2_COUNT"][0]}-{LIMITS["H2_COUNT"][1]}')
-        if outline:
-            v.heading_hierarchy([1] + levels)
-        if sum(1 for o in h2 if v.phrase_count(o['text'], primary)) > 1:
-            raise ValueError('primary query appears in more than one H2; use variants')
-        v.word_count(a['direct_answer'], *LIMITS['DIRECT_ANSWER_WORDS'], 'direct_answer')
-        v.grounded(a['direct_answer'], ctx['corpus'], 'direct_answer', numbers_allowed(ctx))
-        v.check_links(a['direct_answer'], urls, 'direct_answer')
-        v.keeps_client_terms(a['direct_answer'], ctx['corpus'], 'direct_answer')
+        validate_head(a, ctx, others, keywords, primary, variants)
+        h2 = validate_outline(a, ctx, by_hid, primary)
+        validate_direct_answer(a, ctx, urls)
         units = [('direct_answer', a['direct_answer'])]
-        if not isinstance(a['sections'], list):
-            raise ValueError('sections must be a list (empty = no section rewrites)')
-        for i, s in enumerate(a['sections']):
-            if not isinstance(s, dict) or not isinstance(s.get('blocks'), list) or not s['blocks']:
-                raise ValueError(f'sections[{i}] needs heading and non-empty blocks')
-            rid = s.get('replaces_id')
-            if rid is not None and rid not in by_sid:
-                raise ValueError(f'sections[{i}].replaces_id "{rid}" is not a section id')
-            if rid is not None and by_sid[rid]['data_driven']:
-                raise ValueError(f'sections[{i}] rewrites section {rid}, which renders a data list (.map over JSON); '
-                                 'do not replace it with static prose - add an intro paragraph as a new section or leave it')
-            s['heading'] = v.text_length(s.get('heading'), *LIMITS['HEADING_CHARS'], f'sections[{i}].heading')
-            for j, b in enumerate(s['blocks']):
-                v.check_block(b, assets=assets, urls=urls, corpus=ctx['corpus'], name=f'sections[{i}].blocks[{j}]',
-                              allowed_numbers=numbers_allowed(ctx))
-            text = ' '.join(t for b in s['blocks'] for t in v.block_texts(b))
-            v.keeps_client_terms(text, ctx['corpus'], f'sections[{i}]')
-            units.append((f'sections[{i}]', text))
-        faq = a['faq'] if isinstance(a['faq'], list) else None
-        if faq is None or len(faq) > max_faq:
-            raise ValueError(f'faq must be a list of at most {max_faq} items (empty is fine)')
-        headings_now = current_h2 + [o['text'] for o in h2] + [s['heading'] for s in a['sections']]
-        for i, q in enumerate(faq):
-            if not isinstance(q, dict):
-                raise ValueError(f'faq[{i}] must be an object')
-            q['question'] = v.text_length(q.get('question'), 10, 120, f'faq[{i}].question')
-            if not q['question'].endswith('?'):
-                raise ValueError(f'faq[{i}].question must end with "?"')
-            clash = next((h for h in headings_now if v.similar(q['question'], h)), None)
-            if clash:
-                raise ValueError(f'faq[{i}] repeats the heading "{clash}"; FAQ is only for questions the page headings do not cover')
-            v.word_count(q.get('answer') or '', *LIMITS['FAQ_ANSWER_WORDS'], f'faq[{i}].answer')
-            if v.SELF_REFERENCE.search(q['answer']):
-                raise ValueError(f'faq[{i}].answer must be self-contained')
-            v.grounded(q['answer'], ctx['corpus'], f'faq[{i}].answer', numbers_allowed(ctx))
-            v.check_links(q['answer'], urls, f'faq[{i}].answer')
-            units.append((f'faq[{i}]', q['answer']))
-        slots = a['fact_slots'] if isinstance(a['fact_slots'], dict) else None
-        if slots is None:
-            raise ValueError('fact_slots must be an object {fact_id: slot}')
-        unknown = [k for k in slots if k not in fact_ids]
-        if unknown:
-            raise ValueError('fact_slots uses unknown fact ids: ' + ', '.join(unknown[:5]))
-        seen = {}
-        for label, text in units:
-            for sh in shingles(text):
-                if sh in seen and seen[sh] != label:
-                    raise ValueError(f'{label} repeats "{sh}" from {seen[sh]}; state each fact once (use fact_slots)')
-                seen.setdefault(sh, label)
+        units += validate_sections(a, ctx, by_sid, assets, urls)
+        units += validate_faq(a, ctx, max_faq, current_h2, h2, urls)
+        check_fact_slots(a, fact_ids)
+        check_repetition(units)
         v.entity_cap(units, name, 'page plan')
         body = ' '.join(t for _, t in units)
         v.no_stuffing(body, primary, name='body', protected=protected)

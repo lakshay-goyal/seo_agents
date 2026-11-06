@@ -10,6 +10,7 @@ import sys
 
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.sandboxed_script.script_policy import entry_arity, validate_script
 from seo_agents.repo_analysis.tools.parsing.source_context import strict_json
+from seo_agents.repo_analysis.tools.repository.source_index import resolve_pointer
 from seo_agents.repo_analysis.agents.legacy_llm_extractors.report_contracts import validate_report
 
 
@@ -91,21 +92,6 @@ def alnum(value, strip_tags=False):
     if strip_tags:
         value = re.sub(r'<[^>]*>', ' ', value)
     return re.sub(r'[\W_]+', '', html.unescape(value).casefold())
-
-
-def resolve_pointer(document, pointer):
-    value = document
-    for token in pointer.split('/')[1:]:
-        token = token.replace('~1', '/').replace('~0', '~')
-        if isinstance(value, list):
-            if not token.isascii() or not token.isdigit() or str(int(token)) != token:
-                raise ValueError('Invalid JSON array index')
-            value = value[int(token)]
-        elif isinstance(value, dict):
-            value = value[token]
-        else:
-            raise ValueError('JSON pointer traverses a scalar')
-    return value
 
 
 class Grounding:
@@ -222,17 +208,7 @@ def validate_observations(category, report, snapshot, *, index=None, grounding=T
             try:
                 if file not in json_documents:
                     json_documents[file] = strict_json(files[file])
-                value = json_documents[file]
-                for token in pointer.split('/')[1:]:
-                    token = token.replace('~1', '/').replace('~0', '~')
-                    if isinstance(value, list):
-                        if not token.isascii() or not token.isdigit() or str(int(token)) != token:
-                            raise ValueError('Invalid JSON array index')
-                        value = value[int(token)]
-                    elif isinstance(value, dict):
-                        value = value[token]
-                    else:
-                        raise ValueError('JSON pointer traverses a scalar')
+                resolve_pointer(json_documents[file], pointer)
                 item['pointer_validation'] = 'resolved-json-pointer'
             except (ValueError, KeyError, IndexError, TypeError, RecursionError) as error:
                 item['pointer_validation'] = 'invalid-or-unresolvable-json-pointer'

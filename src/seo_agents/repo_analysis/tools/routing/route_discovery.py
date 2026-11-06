@@ -281,8 +281,8 @@ def next_config(index):
 
 
 # ------------------------------------------------------------------ discovery
-def discover_routes(index):
-    profile = signal_profile('routes')['profile']
+def _convention_routes(index, profile):
+    """Phase 1: file-system conventions; the first (most specific) matching convention claims a path."""
     all_paths = set(index.files) | set(index.assets) | {row['path'] for row in index.snapshot.get('inventory', [])}
     gate_cache = {}
 
@@ -320,7 +320,12 @@ def discover_routes(index):
             routes.append(_row(index, route, rule['kind'], rule['adapter'], 'file-system-convention',
                                index.evidence_lines('route-file', path, 1, len(index.lines(path)), route=route, route_kind=rule['kind']),
                                **extra))
-    seen = set()
+    return routes
+
+
+def _declared_routes(index, profile):
+    """Phase 2: code declarations (router configs, server handlers), deduplicated per (path, route, kind)."""
+    routes, seen = [], set()
     django_cache = None
     for rule in profile['declarations']:
         regex = re.compile(rule['regex'], re.M)
@@ -358,7 +363,11 @@ def discover_routes(index):
                 seen.add(key)
                 routes.append(_row(index, route, kind, rule['adapter'], 'code-declaration',
                                    index.evidence('route-declaration', path, start, end, route=route, route_kind=kind)))
-    config = next_config(index)
+    return routes
+
+
+def _apply_next_config(routes, config):
+    """Phase 3: next.config basePath and i18n locales rewrite Next routes in place."""
     if config and (config['base_path'] or config['locales']):
         for row in routes:
             if row['adapter'] not in NEXT_ADAPTERS:
@@ -370,6 +379,12 @@ def discover_routes(index):
                 row['locale_variants'] = [join_route(config['base_path'] + '/' + locale, row['file_route'].lstrip('/'))
                                           for locale in config['locales'] if locale != config['default_locale']]
             row['route_config'] = config['file']
+
+
+def discover_routes(index):
+    profile = signal_profile('routes')['profile']
+    routes = _convention_routes(index, profile) + _declared_routes(index, profile)
+    _apply_next_config(routes, next_config(index))
     routes.sort(key=lambda r: (r['kind'] not in {'page', 'content-page'}, r['route'], r['source']['location']['file']))
     return routes
 

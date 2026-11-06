@@ -10,18 +10,11 @@ from urllib.parse import urlsplit
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.site_reports.exploration_reports import value
 from seo_agents.site_reports.head_recipes import REDIRECT_WHERE, SOFT_404_WHERE
-from seo_agents.onpage.checks.check_helpers import add_target, result
+from seo_agents.onpage.checks.check_helpers import add_target, owns_site_items, platform_change, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 from seo_agents.onpage.checks.technical.indexability_check import intentional_noindex, is_noindex, page_noindex, robots_directives
 
 # ====================================================================== 8. technical (deterministic)
-def platform_change(field, current, value, *, where, hosting, rationale, change_id, impact='high'):
-    change = ops.make_change(None, 'technical', field, current, value, target=ops.platform_target(where, hosting), op='platform_config',
-                             confidence=0.9, rationale=rationale, impact=impact, change_id_=change_id)
-    change['scope'] = 'site'
-    return change
-
-
 TEMPORARY = (302, 303, 307)
 LOCAL_HOST = re.compile(r'(?i)^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)$|\.local$')
 MIN_MAX_SCALE = 5  # Lighthouse `meta-viewport`: maximum-scale below 5 blocks zooming
@@ -270,7 +263,7 @@ def check_technical(ctx, prior=None, writer=None):
             where=SOFT_404_WHERE.get(ctx.get('hosting'), 'hosting/server config: return 404 for unknown paths'), hosting=ctx.get('hosting'),
             rationale='Soft 404s waste crawl budget and can get thin error views indexed', change_id='chg_soft_404', impact='high'))
     slash = served.get('trailing_slash') if isinstance(served.get('trailing_slash'), dict) else {}
-    if not ctx.get('site_items_owner', ctx.get('is_home')):
+    if not owns_site_items(ctx):
         slash = {}  # a site-wide fact: reported once, on the page that owns site items
     slash_temporary = [s for s in slash.get('redirect_statuses') or [] if s in TEMPORARY]
     if slash.get('with_slash') == 200 and slash.get('without_slash') == 200:

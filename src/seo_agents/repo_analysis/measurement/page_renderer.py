@@ -1,8 +1,8 @@
 """Rendered and raw lenses for one URL.
 
 - `fetch_raw(url)`: the initial HTTP response (no JavaScript) through the isolated
-  stdlib worker (`tools/http_probe.py`): status, headers, redirect chain, timing and
-  the `dom.summarize_html` summary of the served HTML.
+  stdlib worker (`tools/http/http_probe.py`): status, headers, redirect chain, timing and
+  the `html_summary.summarize_html` summary of the served HTML.
 - `render_url(url, device)`: the DOM after JavaScript, via Playwright Chromium when
   installed (`pip install playwright && python -m playwright install chromium`).
   Same summary keys as the raw lens, plus browser-only facts: rendered image sizes,
@@ -21,7 +21,7 @@ import threading
 import time
 
 from seo_agents.repo_analysis.measurement.html_summary import finalize, summarize_html
-from seo_agents.repo_analysis.tools.http.runtime_observation import fetch_baseline
+from seo_agents.repo_analysis.tools.http.http_probe import fetch_baseline
 
 DEVICES = {
     'desktop': {'viewport': {'width': 1366, 'height': 900}, 'is_mobile': False, 'device_scale_factor': 1,
@@ -30,7 +30,7 @@ DEVICES = {
                'user_agent': 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36 seo-agents'},
 }
 
-# Runs inside the page. Mirrors dom.py's summary keys; adds layout/browser facts.
+# Runs inside the page. Mirrors html_summary.py's summary keys; adds layout/browser facts.
 EXTRACT_JS = r"""
 () => {
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
@@ -285,12 +285,6 @@ def mobile_parity(desktop, mobile):
             'headings_missing_on_mobile': missing_headings, 'links_missing_on_mobile': missing_links,
             'viewport_meta': mobile.get('viewport'),
             'title_differs': desktop.get('title') != mobile.get('title')}
-
-
-def render_enabled(explicit=None):
-    if explicit is not None:
-        return bool(explicit)
-    return os.getenv('SEO_RENDER', '0') == '1'
 
 
 class PageRenderer:

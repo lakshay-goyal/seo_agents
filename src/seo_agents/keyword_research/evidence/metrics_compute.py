@@ -142,10 +142,6 @@ def trend_direction(monthly) -> str | None:
     return trend_analysis(monthly)[0]
 
 
-def seasonal_peak_months(monthly) -> list[int]:
-    return trend_analysis(monthly)[1]
-
-
 # ---------------------------------------------------------------- SERP
 def click_opportunity(features) -> float | None:
     if features is None:

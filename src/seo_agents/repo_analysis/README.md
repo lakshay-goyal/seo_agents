@@ -36,10 +36,12 @@ repo_analysis/
 │                                   cross-report references, LangChain retrieval tools, static_mode/ (offline tests)
 │
 ├── tools/                      one class per tool (no model)
-│   ├── repository/                 RepositorySnapshotTool, SourceIndex, FrameworkDetector, ProjectProfileTool, constants
+│   ├── repository/                 RepositorySnapshotTool, SourceIndex, FrameworkDetector, ProjectProfileTool, constants,
+│   │                               hosting_rules.py (redirect/rewrite parsers shared by agents)
 │   ├── parsing/                    ElementIndexBuilder, SourceContextBuilder, SafeXmlParser
 │   ├── routing/                    FrameworkRouteAdapters, HeadRecipeTool, RouteDiscoveryTool
-│   ├── content/                    PageInventoryTool, KeywordExtractionTool, AssetProbe
+│   ├── content/                    PageInventoryTool, KeywordExtractionTool, AssetProbe,
+│   │                               robots_sitemap.py (robots.txt / sitemap parsers shared by agents)
 │   ├── signal_profiles/            SignalProfileRunner (applies config/signal_profiles/profiles/<name>.json)
 │   └── http/                       HttpProbe (isolated worker), InitialResponseParser, RuntimeObserver
 │
@@ -48,7 +50,8 @@ repo_analysis/
 │   ├── html_summary.py             HtmlSummarizer: one page-summary shape for raw HTML / built files / rendered DOM
 │   ├── page_renderer.py            PageRenderer: raw fetch + Playwright desktop/mobile render
 │   ├── lighthouse_audit.py         LighthouseAuditor: Lighthouse CLI (median of N) or PageSpeed Insights (+CrUX)
-│   └── link_checker.py             LinkChecker: internal + sampled external link status with redirect chains
+│   ├── link_checker.py             LinkChecker: internal + sampled external link status with redirect chains
+│   └── served_probes.py            served-site HTTP probes: canonical host, robots/sitemaps, soft 404, headers
 │
 ├── site_model/                 page-centric site model
 │   ├── site_model_workflow.py      SiteModelWorkflow: AcquireStage -> BuildServeStage -> UrlManifestStage ->

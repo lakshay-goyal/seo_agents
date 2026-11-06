@@ -50,13 +50,13 @@ from langgraph.graph import END, START, StateGraph
 from seo_agents.runtime.state_reducers import merge_page_results
 from seo_agents.runtime.step_logger import done, log, start
 from seo_agents.onpage.checks.check_helpers import result
-from seo_agents.onpage.checks.checklist import CHECKS, DEPENDS
+from seo_agents.onpage.checks.checklist import CHECKS
 from seo_agents.onpage.content_studio.competitor_research import CompetitorResearch, page_insights
 from seo_agents.onpage.content_studio.content_studio import ArticleStudio, market_of
 from seo_agents.onpage.output.onpage_output_writer import OnpageOutputWriter
 from seo_agents.onpage.output.site_level_builder import SiteLevelBuilder
 from seo_agents.site_reports.page_context_builder import PageContextBuilder
-from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, select_page_ids, selectable  # noqa: F401
+from seo_agents.site_reports.exploration_reports import ExplorationReportsLoader, select_page_ids
 from seo_agents.onpage.writer.content_writer import ContentWriter, WriterFailed
 
 
@@ -119,7 +119,7 @@ class CheckNode:
     def run_page(self, page_id, contexts, results):
         name = self.name
         prior = results.get(page_id, {})
-        blocked = [d for d in DEPENDS.get(name, []) if (prior.get(d) or {}).get('status') != 'done']
+        blocked = [d for d in self.check.depends_on if (prior.get(d) or {}).get('status') != 'done']
         if blocked:
             return page_id, result('skipped', data={'reason': 'depends on failed/skipped: ' + ', '.join(blocked)})
         try:

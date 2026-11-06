@@ -38,6 +38,14 @@ lazily), and the "May import" columns (only the "Must not import" directions are
 `keyword_research.contracts.Market`, `keyword_research.evidence.ProviderResearchToolkit` (for live SERP results) and
 `keyword_research.evidence.metrics_compute`.
 
+Inside `repo_analysis`, agents (`agents/**`) import parsers from `tools/**`, never from another agent; pure
+text parsers shared by several agents live in `tools/` (for example `tools/repository/hosting_rules.py`,
+`tools/content/robots_sitemap.py`). Inside `onpage`, shared change builders (`platform_change`,
+`page_headers`, `owns_site_items`, ...) live in `checks/check_helpers.py` and hosting tables (`HEADERS_WHERE`,
+`REDIRECT_WHERE`, ...) in `site_reports/head_recipes.py`. A check may reuse another check's pure predicates in one
+direction only (`technical_check` -> `indexability_check` robots helpers, `page_plan_check` ->
+`heading_structure_check.primary_h1`, and `qa_consolidation_check` reads the checks it consolidates); no cycles.
+
 Known exceptions: none. The framework head-recipe table (`config/framework_head_recipes.py`) is shared data, so both
 `repo_analysis` and `site_reports/head_recipes.py` import it from `config`. An exception would be added as a
 `(module, imported)` pair to `ALLOWED` in the test (a test fails if an entry no longer matches a real import).
@@ -56,6 +64,8 @@ Known exceptions: none. The framework head-recipe table (`config/framework_head_
 | TypeSafe Jev | `infrastructure/typesafe/jev_client.py` | `keyword_research/judge/keyword_judge.py` |
 | Docker | `sandbox/runners/docker_sandbox.py` | `main.py` |
 | git clone / commit / push, GitHub PR | `sandbox/git/repository_clone.py`, `sandbox/git/pull_request.py` | orchestrator step 1, publish phase |
+| git commit / push of `seo_reports/onpage/` (`onpage --publish`) | `onpage/output/pr_publisher.py` | `python -m seo_agents.onpage --publish` only |
+| Served-site HTTP probes (canonical host, robots/sitemap, served files) | `repo_analysis/measurement/served_probes.py` | site model (`probe_site`, `live_sitemap_urls`) |
 | Playwright rendering | `repo_analysis/measurement/page_renderer.py` | site model |
 | Lighthouse CLI / PageSpeed Insights API | `repo_analysis/measurement/lighthouse_audit.py` | site model |
 | Competitor page fetch, DuckDuckGo HTML fallback | `onpage/content_studio/competitor_fetcher.py` | `CompetitorResearch`, `ArticleStudio` |

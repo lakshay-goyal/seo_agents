@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 
 from seo_agents.onpage.changes import change_operations as ops
 from seo_agents.site_reports.exploration_reports import value
-from seo_agents.onpage.checks.check_helpers import result
+from seo_agents.site_reports.head_recipes import headers_where
+from seo_agents.onpage.checks.check_helpers import bare_host, platform_change, result
 from seo_agents.onpage.checks.base_check import OnpageCheck
 
 # URLs that are normally noindexed on purpose: never force `index` on them.
@@ -209,20 +210,6 @@ def link_header_canonical(headers):
     return None
 
 
-def _platform_change(*args, **kwargs):
-    from seo_agents.onpage.checks.technical.technical_check import platform_change  # lazy: technical_check imports this module
-    return platform_change(*args, **kwargs)
-
-
-def _headers_where(hosting):
-    from seo_agents.onpage.checks.technical.security_check import headers_where  # lazy: avoids an import cycle via technical_check
-    return headers_where(hosting)
-
-
-def bare_host(host):
-    return re.sub(r'^www\.', '', (host or '').lower())
-
-
 def googlebot_meta_findings(ctx, intentional, advice, changes, data):
     """`<meta name="googlebot" content="noindex">` (not googlebot-news): technical only rewrites `<meta name="robots">`."""
     if intentional:
@@ -298,9 +285,9 @@ def robots_findings(ctx, url, advice, changes, site_changes, data):
                                      evidence={'x_robots_tag': header_robots_text(ctx)}))
         else:
             hosting = ctx.get('hosting')
-            site_changes.append(_platform_change(
+            site_changes.append(platform_change(
                 'platform.x_robots_tag', header_robots_text(ctx), 'Do not send `X-Robots-Tag: noindex` for pages meant to rank',
-                where=_headers_where(hosting), hosting=hosting, change_id='chg_x_robots_tag', impact='high',
+                where=headers_where(hosting), hosting=hosting, change_id='chg_x_robots_tag', impact='high',
                 rationale='The server/CDN adds a noindex header; the HTML has no noindex, so the fix is in the hosting config'))
     return meta, header, noindex, intentional
 

@@ -39,7 +39,23 @@ OPENERS, CLOSERS = '([{', ')]}'
 
 
 def pointer_escape(token):
-    return token.replace('~', '~0').replace('/', '~1')
+    return str(token).replace('~', '~0').replace('/', '~1')
+
+
+def resolve_pointer(document, pointer):
+    """Strict RFC 6901 lookup: raises KeyError / IndexError / ValueError when the pointer does not resolve."""
+    value = document
+    for token in pointer.split('/')[1:]:
+        token = token.replace('~1', '/').replace('~0', '~')
+        if isinstance(value, list):
+            if not token.isascii() or not token.isdigit() or str(int(token)) != token:
+                raise ValueError('Invalid JSON array index')
+            value = value[int(token)]
+        elif isinstance(value, dict):
+            value = value[token]
+        else:
+            raise ValueError('JSON pointer traverses a scalar')
+    return value
 
 
 def glob_match(path, pattern):

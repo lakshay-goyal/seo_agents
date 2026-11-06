@@ -22,6 +22,7 @@ import re
 
 from seo_agents.onpage.checks.check_helpers import WEAK_ALT
 from seo_agents.onpage.validation import content_validators as v
+from seo_agents.onpage.validation.content_validators import shingles  # also imported from here by article_writer and tests
 
 ARTICLE_LIMITS = {
     'TITLE_CHARS': (30, 60), 'H1_CHARS': (20, 75), 'DESCRIPTION_CHARS': (120, 160), 'INTRO_WORDS': (40, 70),
@@ -249,11 +250,6 @@ def check_facts(text, name, *, corpus, sources, run_date):
                              'Use a fresher source or drop the number.')
         claims.append({'number': token, 'source': good[0]['id']})
     return claims
-
-
-def shingles(text, n):
-    tokens = v.words(text)
-    return {' '.join(tokens[i:i + n]) for i in range(max(0, len(tokens) - n + 1))}
 
 
 def check_overlap(text, competitor_shingles, name):

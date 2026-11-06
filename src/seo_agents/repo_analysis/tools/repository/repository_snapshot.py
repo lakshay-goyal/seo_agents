@@ -104,6 +104,49 @@ def redact_env(text):
     return '\n'.join(out) + ('\n' if out else '')
 
 
+def _excluded_dir_reason(path, name, relative_dir, at_root, hugo_site):
+    """Why a directory is pruned from the walk, or None to descend into it."""
+    return ('symlink' if path.is_symlink() else 'credential-or-secret' if secret_name(name)
+            else 'dependencies-or-generated' if name in SKIP_DIRS | {'vendor', 'seo_reports'}
+            else 'build-output' if name in GENERATED_DIRS or relative_dir in GENERATED_DIRS
+            else 'hugo-build-output' if at_root and name == 'public' and hugo_site
+            else 'hidden-directory-outside-declared-scope' if name.startswith('.') and name not in HIDDEN_DIRS else None)
+
+
+def _summarise(inventory, files, walk_errors, totals, limits):
+    """(limitations, coverage, doc_files) for a finished walk; also tags docs/ files with the 'doc' role."""
+    total, source_reads, asset_probes, asset_count = totals
+    max_files, max_file_bytes, max_source_bytes = limits
+    limitations = []
+    docs_site = any(DOCS_SITE_MARKERS.search(row['path']) for row in inventory)
+    doc_files = []
+    for row in inventory:
+        if row['kind'] != 'file':
+            continue
+        if not docs_site and row['path'].startswith('docs/') and 'doc' not in row['roles']:
+            row['roles'] = row['roles'] + ['doc']
+        if 'doc' in row['roles']:
+            doc_files.append(row['path'])
+    if not files:
+        limitations.append('No textual source captured; inspect inventory exclusions, unreadable files and budgets.')
+    counts = Counter(row['status'] for row in inventory if row['kind'] == 'file')
+    for status in ('truncated', 'not_loaded', 'unreadable'):
+        if counts[status]:
+            limitations.append(str(counts[status]) + ' files: ' + status + '; query inventory for paths and reasons.')
+    if walk_errors:
+        limitations.append('Directory enumeration failed: ' + ', '.join(walk_errors))
+    coverage = {'inventory_complete_within_scope': not walk_errors,
+                'capture_complete_within_scope': not walk_errors and not any(counts[s] for s in ('truncated', 'not_loaded', 'unreadable')),
+                'file_status_counts': dict(counts), 'in_scope_files': sum(counts[s] for s in ('captured', 'truncated', 'not_loaded', 'unreadable', 'asset')),
+                'excluded_subtrees': sum(r['kind'] == 'subtree' for r in inventory),
+                'source_bytes_captured': total, 'source_read_attempts': source_reads, 'asset_probe_attempts': asset_probes,
+                'limits': {'max_files_loaded': max_files, 'max_file_bytes': max_file_bytes, 'max_source_bytes': max_source_bytes},
+                'denominator_note': 'All enumerated in-scope files; excluded subtree descendants are not counted. Listed/captured does not mean understood.'}
+    coverage['assets_loaded'] = asset_count
+    coverage['limits']['max_assets'] = MAX_ASSETS
+    return limitations, coverage, doc_files
+
+
 def snapshot_repository(repo_path=None, *, max_files=None, max_file_bytes=None, max_source_bytes=None):
     root = Path(repo_path or Path.cwd()).resolve()
     if not root.is_dir():
@@ -113,7 +156,7 @@ def snapshot_repository(repo_path=None, *, max_files=None, max_file_bytes=None, 
     max_source_bytes = MAX_SOURCE_BYTES if max_source_bytes is None else max_source_bytes
     if min(max_files, max_file_bytes, max_source_bytes) < 1:
         raise ValueError('Snapshot budgets must be positive')
-    files, assets, limitations, inventory, env_hints = {}, {}, [], [], {}
+    files, assets, inventory, env_hints = {}, {}, [], {}
     total = count = asset_count = source_reads = asset_probes = 0
     hugo_site = any((root / name).is_file() and re.search(r'(?im)^\s*(?:baseURL|theme|languageCode)\s*[=:]', (root / name).read_text(errors='replace'))
                     for name in ('hugo.toml', 'hugo.yaml', 'hugo.yml', 'config.toml', 'config.yaml', 'config.yml')) or (root / 'archetypes').is_dir()
@@ -202,11 +245,7 @@ def snapshot_repository(repo_path=None, *, max_files=None, max_file_bytes=None, 
         for name in sorted(dirs, key=walk_order):
             path = Path(directory) / name
             relative_dir = path.relative_to(root).as_posix()
-            reason = ('symlink' if path.is_symlink() else 'credential-or-secret' if secret_name(name)
-                      else 'dependencies-or-generated' if name in SKIP_DIRS | {'vendor', 'seo_reports'}
-                      else 'build-output' if name in GENERATED_DIRS or relative_dir in GENERATED_DIRS
-                      else 'hugo-build-output' if at_root and name == 'public' and hugo_site
-                      else 'hidden-directory-outside-declared-scope' if name.startswith('.') and name not in HIDDEN_DIRS else None)
+            reason = _excluded_dir_reason(path, name, relative_dir, at_root, hugo_site)
             if reason:
                 inventory.append({'path': path.relative_to(root).as_posix(), 'kind': 'subtree',
                                   'status': 'excluded', 'reason': reason, 'descendant_count': None})
@@ -221,32 +260,9 @@ def snapshot_repository(repo_path=None, *, max_files=None, max_file_bytes=None, 
         # Prioritize configuration within a directory; inventory continues after all caps.
         for name in sorted(names, key=lambda n: ('configuration' not in file_roles(n), n)):
             capture(Path(directory) / name)
-    docs_site = any(DOCS_SITE_MARKERS.search(row['path']) for row in inventory)
-    doc_files = []
-    for row in inventory:
-        if row['kind'] != 'file':
-            continue
-        if not docs_site and row['path'].startswith('docs/') and 'doc' not in row['roles']:
-            row['roles'] = row['roles'] + ['doc']
-        if 'doc' in row['roles']:
-            doc_files.append(row['path'])
-    if not files:
-        limitations.append('No textual source captured; inspect inventory exclusions, unreadable files and budgets.')
-    counts = Counter(row['status'] for row in inventory if row['kind'] == 'file')
-    for status in ('truncated', 'not_loaded', 'unreadable'):
-        if counts[status]:
-            limitations.append(str(counts[status]) + ' files: ' + status + '; query inventory for paths and reasons.')
-    if walk_errors:
-        limitations.append('Directory enumeration failed: ' + ', '.join(walk_errors))
-    coverage = {'inventory_complete_within_scope': not walk_errors,
-                'capture_complete_within_scope': not walk_errors and not any(counts[s] for s in ('truncated', 'not_loaded', 'unreadable')),
-                'file_status_counts': dict(counts), 'in_scope_files': sum(counts[s] for s in ('captured', 'truncated', 'not_loaded', 'unreadable', 'asset')),
-                'excluded_subtrees': sum(r['kind'] == 'subtree' for r in inventory),
-                'source_bytes_captured': total, 'source_read_attempts': source_reads, 'asset_probe_attempts': asset_probes,
-                'limits': {'max_files_loaded': max_files, 'max_file_bytes': max_file_bytes, 'max_source_bytes': max_source_bytes},
-                'denominator_note': 'All enumerated in-scope files; excluded subtree descendants are not counted. Listed/captured does not mean understood.'}
-    coverage['assets_loaded'] = asset_count
-    coverage['limits']['max_assets'] = MAX_ASSETS
+    limitations, coverage, doc_files = _summarise(inventory, files, walk_errors,
+                                                  (total, source_reads, asset_probes, asset_count),
+                                                  (max_files, max_file_bytes, max_source_bytes))
     payload = {'files': files, 'assets': assets, 'limitations': limitations, 'doc_files': sorted(doc_files),
                'env_hints': env_hints,
                'inventory': sorted(inventory, key=lambda r: r['path']), 'coverage': coverage}

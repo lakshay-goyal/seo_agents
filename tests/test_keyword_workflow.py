@@ -256,5 +256,72 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(summary['final_status'], {'review': 1})
 
 
+LONG = 'x' * 250
+
+
+class RaisingToolkit(FakeToolkit):
+    """Every provider call fails (competitor_keywords only for the first URL)."""
+
+    def enrich(self, keywords, market, *, page=None):
+        raise ValueError('enrich down ' + LONG)
+
+    def expand(self, seeds, market, *, limit=50):
+        raise RuntimeError('expand down')
+
+    def questions(self, seeds, market, *, limit=30):
+        raise KeyError('questions')
+
+    def competitor_urls(self, keywords, market, *, own_domain, limit=5):
+        return ['https://a.example/x', 'https://b.example/y']
+
+    def competitor_keywords(self, url, market, *, limit=100):
+        if url.startswith('https://a.'):
+            raise TimeoutError('slow ' + url)
+        return [cand('software engineer portfolio examples', source=Source.COMPETITOR_REVERSE)]
+
+    def page_queries(self, page_url, market):
+        raise ConnectionError('gsc down')
+
+    def compare_trends(self, keywords, market):
+        raise OSError('trends down ' + LONG)
+
+
+class NoCompetitorUrls(RaisingToolkit):
+    def competitor_urls(self, keywords, market, *, own_domain, limit=5):
+        raise ValueError('serp down')
+
+
+class ProviderErrorTests(unittest.TestCase):
+    """Provider failures are recorded with a fixed '<label>: <Type>: <message[:200]>' format, never fatal."""
+
+    TARGETS = ResearchTargets(primary=1, secondary=1, question=1, conversational=0, short_tail=0, max_iterations=2,
+                              candidates_per_iteration=10)
+
+    def errors_for(self, toolkit):
+        generator = ScriptedGenerator({1: [cand('software engineer portfolio', KeywordKind.PRIMARY)]})
+        with tempfile.TemporaryDirectory() as out:
+            state = run(generator, toolkit=toolkit, targets=self.TARGETS, out=out)
+        return state['competitors'][HOME]['errors'], state['written']['summary']['page_errors'][HOME], state
+
+    def test_error_strings_are_pinned(self):
+        enrich = 'enrich down ' + LONG
+        trends = 'trends down ' + LONG
+        competitor, page, state = self.errors_for(RaisingToolkit())
+        discovery = ['competitor_keywords https://a.example/x: TimeoutError: slow https://a.example/x',
+                     'page_queries: ConnectionError: gsc down',
+                     'enrich competitor keywords: ValueError: ' + enrich[:200]]
+        loop = ['expand: RuntimeError: expand down', "questions: KeyError: 'questions'",
+                'enrich: ValueError: ' + enrich[:200], 'compare_trends: OSError: ' + trends[:200]]
+        self.assertEqual(competitor, discovery)
+        self.assertEqual(page, discovery + loop + loop[:2])
+        self.assertEqual([c.keyword for c in state['competitors'][HOME]['keywords']],
+                         ['software engineer portfolio examples'])   # the second URL still counts
+
+        competitor, page, _ = self.errors_for(NoCompetitorUrls())
+        discovery = ['competitor_urls: ValueError: serp down', 'page_queries: ConnectionError: gsc down']
+        self.assertEqual(competitor, discovery)
+        self.assertEqual(page, discovery + loop + loop[:2])
+
+
 if __name__ == '__main__':
     unittest.main()

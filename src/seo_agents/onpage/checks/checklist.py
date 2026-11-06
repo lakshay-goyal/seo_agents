@@ -52,4 +52,3 @@ CHECKS = (
     CrawlabilityCheck(),          # 20 robots.txt rules, sitemap, host redirects, crawl errors, favicon, 404, pagination
     QaConsolidationCheck(),       # 21 (must stay last: consolidates every check above)
 )
-DEPENDS = {check.name: list(check.depends_on) for check in CHECKS if check.depends_on}
