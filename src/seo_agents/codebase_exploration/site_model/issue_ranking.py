@@ -229,17 +229,50 @@ def _image_issues(pages, site, served, rid, all_routes, platform_where):
     return out
 
 
+def _web_vitals_observation(perf, key):
+    """(value, data kind) for one metric on the worse device: field (CrUX) wins over lab; INP is field-only."""
+    worst = (None, None)
+    for device in ('mobile', 'desktop'):
+        record = ((perf.get('field_data') or {}).get(device) or {}) if isinstance(perf.get('field_data'), dict) else {}
+        field_value = ((record.get('metrics') or {}).get(key) or {}).get('p75')
+        lab_value = (((perf.get(device) or {}).get('metrics') or {}).get(key)) if key != 'inp_ms' else None
+        value, kind = (field_value, 'field-' + str(record.get('scope'))) if field_value is not None else (lab_value, 'lab')
+        if isinstance(value, (int, float)) and (worst[0] is None or value > worst[0]):
+            worst = (value, kind)
+    return worst
+
+
 def _performance_issues(pages, site, served, rid, all_routes, platform_where):
-    """Performance, plus the degraded-mode banner."""
+    """Core Web Vitals per metric (field data first, lab otherwise; kind stated), budgets, regressions, degraded banner."""
+    from seo_agents.shared.config.web_vitals_thresholds import CORE_WEB_VITAL_KEYS, WEB_VITAL_METRICS, classify_metric_value
     out = []
-    slow = []
-    for page in pages:
-        lcp = (((page.get('performance') or {}).get('mobile') or {}).get('metrics') or {}).get('lcp_ms')
-        if lcp and lcp > 2500:
-            slow.append(page)
-    if slow:
-        out.append(issue_record('slow_lcp', 'medium', 'Mobile LCP above 2.5 s (lab).', routes=[rid[p['id']] for p in slow], all_routes=all_routes,
-                         facts=['performance.json#/routes']))
+    for key in CORE_WEB_VITAL_KEYS:
+        failing, kinds, poor = [], set(), False
+        for page in pages:
+            value, kind = _web_vitals_observation(page.get('performance') or {}, key)
+            category = classify_metric_value(key, value)
+            if category in ('needs-improvement', 'poor'):
+                failing.append(page)
+                kinds.add(kind)
+                poor = poor or category == 'poor'
+        if failing:
+            label = WEB_VITAL_METRICS[key].label
+            short = key.split('_')[0]
+            # only URL-level real-user data can make it high; origin-wide data says little about these routes
+            out.append(issue_record(f'cwv_{short}', 'high' if poor and 'field-url' in kinds else 'medium',
+                                    f'{label} above the "good" line ({", ".join(sorted(kinds))}).',
+                                    routes=[rid[p['id']] for p in failing], all_routes=all_routes, facts=['performance.json#/routes'],
+                                    data_kinds=sorted(kinds)))
+    regressed = [p for p in pages if (((p.get('performance') or {}).get('comparison') or {}).get('summary') in ('regressed', 'mixed'))]
+    if regressed:
+        out.append(issue_record('performance_regression', 'high', 'Confirmed lab regression since the previous run.',
+                                routes=[rid[p['id']] for p in regressed], all_routes=all_routes, facts=['performance.json#/routes',
+                                                                                                         'performance_history.json']))
+    over_budget = [p for p in pages if any(r.get('status') == 'exceeded' for rows in ((p.get('performance') or {}).get('budget') or {}).values()
+                                           for r in rows)]
+    if over_budget:
+        out.append(issue_record('performance_budget_exceeded', 'medium', 'Performance budget exceeded in every lab run.',
+                                routes=[rid[p['id']] for p in over_budget], all_routes=all_routes, facts=['performance.json#/routes']))
     failed_perf = [p for p in pages if (site.get('coverage', {}).get('ledger', {}).get(p['id']) or {}).get('performance') == 'failed']
     if failed_perf:
         out.append(issue_record('performance_not_measured', 'info', 'Lighthouse runs failed; no lab performance data.',

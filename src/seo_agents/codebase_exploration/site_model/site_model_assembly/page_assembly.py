@@ -3,6 +3,7 @@
     best_summary()     the best measured lens of one URL: desktop, else mobile, else raw HTML
     merge_measured()   rendered values with source attribution (stage E); falls back to source values
     empty_page()       the source-side record for a URL no template matched
+    runtime_performance()  the browser Web Vitals probe per device (every rendered page)
     assemble_page()    the page record written to site_model/pages/<page_id>.json
 """
 
@@ -40,6 +41,14 @@ def empty_page():
             'images': [], 'limitations': ['No source template matched this URL; values come from measurement only.']}
 
 
+def runtime_performance(measured):
+    """{device: browser Web Vitals probe} from the rendered lenses (browser_web_vitals_probe.py), or None."""
+    lenses = (measured or {}).get('lenses') or {}
+    probes = {device: (lenses.get(device) or {}).get('web_vitals_probe') for device in ('mobile', 'desktop')}
+    probes = {device: probe for device, probe in probes.items() if isinstance(probe, dict) and probe.get('status') == 'success'}
+    return probes or None
+
+
 def assemble_page(page, values, measured, lens, click_depth):
     rendering = (measured or {}).get('rendering') or {'raw_html_words': None, 'rendered_words': None, 'js_dependent': None}
     rendering['method'] = 'measured' if measured else 'source-only'
@@ -55,7 +64,7 @@ def assemble_page(page, values, measured, lens, click_depth):
         'structured_data': values['head'].get('json_ld', []),
         'mobile_parity': ((measured or {}).get('lenses') or {}).get('mobile_parity'),
         'landmarks': (best_summary(measured) or {}).get('landmarks') if measured else None,
-        'performance': None, 'eeat': eeat_candidates(values),
+        'performance': None, 'runtime_performance': runtime_performance(measured), 'eeat': eeat_candidates(values),
         'keywords': keyword_profile(values),
         'limitations': values.get('limitations', []) + ([] if measured else
                        ['Source-only: values are what the source declares; runtime/CMS data and conditional rendering are not observed.']),

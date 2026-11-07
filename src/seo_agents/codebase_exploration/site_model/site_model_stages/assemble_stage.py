@@ -40,6 +40,7 @@ class AssembleStage:
         from seo_agents.codebase_exploration.site_model.site_model_assembly.edit_scope_annotation import annotate_scope
         from seo_agents.codebase_exploration.site_model.site_model_assembly.near_duplicate_detection import near_duplicates, simhash
         from seo_agents.codebase_exploration.site_model.site_model_assembly.site_model_validation import validate_model
+        from seo_agents.codebase_exploration.site_model.site_model_assembly.web_vitals_site_summary import attach_web_vitals_analysis
         config = state['config']
         model_pages = state['model_pages']
         by_id = {page['id']: page for page in model_pages}
@@ -66,12 +67,13 @@ class AssembleStage:
                           state.get('probes') or {}, config.get('deterministic'), model_pages, duplicates, link_health,
                           gap_report, validation, state.get('limitations', []), config['begun'])
         site['crawl_errors'] = crawl_errors(state.get('measured', {}), state.get('found', []))
+        exploration_dir = (os.getenv('SEO_EXPLORATION_DIR') or Path(config['output_dir']).parent / 'exploration') if config.get('output_dir') else None
+        site['web_vitals'] = attach_web_vitals_analysis(model_pages, state.get('web_vitals_site') or {}, site, exploration_dir)
         index_view = planning_index(state['snapshot'], state['fingerprint'], model_pages, site)
         site['timings'] = dict(config.get('_timings') or {})
         model = {'index': index_view, 'site': site, 'pages': {page['id']: page for page in model_pages}}
         if config.get('output_dir'):
             write_model(model, config['output_dir'])
-            exploration_dir = os.getenv('SEO_EXPLORATION_DIR') or Path(config['output_dir']).parent / 'exploration'
             self.exploration_writer.write(model, exploration_dir, root=config.get('root'), files=state['snapshot']['files'],
                                           deterministic=config.get('deterministic'))
         model['_element_index'] = state['index']  # in memory only: lets codebase_exploration_workflow.py reuse it instead of rebuilding

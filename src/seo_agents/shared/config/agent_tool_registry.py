@@ -41,6 +41,8 @@ TOOL_CLASSES = {
     'html_summary': f'{CODEBASE_EXPLORATION_PACKAGE}.live_site_measurement.html_summarizer:HtmlSummarizer',
     'page_renderer': f'{CODEBASE_EXPLORATION_PACKAGE}.live_site_measurement.page_renderer:PageRenderer',
     'lighthouse_audit': f'{CODEBASE_EXPLORATION_PACKAGE}.live_site_measurement.lighthouse_audit:LighthouseAuditor',
+    'chrome_ux_report': 'seo_agents.external_service_clients.web_performance_apis.chrome_ux_report_client:ChromeUxReportClient',
+    'pagespeed_insights': 'seo_agents.external_service_clients.web_performance_apis.pagespeed_insights_client:PageSpeedInsightsClient',
     'link_checker': f'{CODEBASE_EXPLORATION_PACKAGE}.live_site_measurement.link_checker:LinkChecker',
     # ---- site model building blocks (codebase_exploration/site_model)
     'url_manifest': f'{CODEBASE_EXPLORATION_PACKAGE}.site_model.url_manifest:UrlManifestBuilder',
@@ -147,7 +149,8 @@ AGENT_TOOLS = {
     'site_model.url_manifest': ('url_manifest',),
     'site_model.measure_page': ('page_renderer', 'url_manifest'),
     'site_model.discover': (),
-    'site_model.attribute': ('url_manifest', 'source_lens', 'value_attribution', 'lighthouse_audit', 'link_checker'),
+    'site_model.attribute': ('url_manifest', 'source_lens', 'value_attribution', 'lighthouse_audit', 'chrome_ux_report',
+                             'pagespeed_insights', 'link_checker'),
     'site_model.gap_worker': ('chat_model_factory',),
     'site_model.assemble': ('site_model_builder', 'exploration_writer'),
 

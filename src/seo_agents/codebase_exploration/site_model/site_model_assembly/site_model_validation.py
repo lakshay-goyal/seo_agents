@@ -11,11 +11,11 @@ VALUE_EXTRACTION_METHODS = {'rendered', 'raw-html', 'source-literal', 'source-ex
 
 
 def performance_state(performance):
-    """measured | failed | unavailable | gap, from one page's lighthouse/PSI result."""
+    """measured | partial | field-only | failed | unavailable | gap, from one page's Lighthouse/PSI + CrUX result."""
     if not performance:
         return 'gap'
     status = performance.get('status')
-    if status in {'unavailable', 'failed', 'partial'}:
+    if status in {'unavailable', 'failed', 'partial', 'field-only'}:
         return status
     if status == 'success':
         return 'measured'

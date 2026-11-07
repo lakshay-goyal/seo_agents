@@ -137,7 +137,8 @@ group, and are killed as a group on timeout. Secrets reach `docker exec` through
 `--env-file`, never `-e KEY=VALUE`.
 
 Each run pushes its own branch (`seo-agents/<date>-<sha7>`, no force-push). The PR commits
-only the compact planner files (`seo_reports/exploration/manifest.json`, `summary.json`)
+only the compact planner files (`seo_reports/exploration/manifest.json`, `summary.json`,
+`performance_history.json`)
 and on-page proposals within a 50 KB budget (`SEO_PR_COMMIT_BUDGET`; `SEO_PR_COMMIT_FULL=1`
 commits everything), and puts the summary in the PR body.
 
@@ -202,6 +203,17 @@ Validators: grounding against served text + data JSON only (numbers incl. spelle
 repetition cap, no synonym swaps of the client's own terms, FAQ ∩ H2 = ∅, no repeated facts.
 Settings: `SEO_ONPAGE_TIER`, `SEO_ONPAGE_ATTEMPTS`, `SEO_ONPAGE_ADVICE`,
 `SEO_ONPAGE_REASONING_EFFORT`, `SEO_ONPAGE_CONCURRENCY`, `SEO_ONPAGE_MAX_PAGES`.
+
+### Core Web Vitals and page speed (check 19 `performance`, docs/web-vitals.md)
+
+Step 3 measures, step 5 judges. Lab data: Lighthouse 12/13 CLI (median of `SEO_LIGHTHOUSE_RUNS` per device) on one
+representative page per template, or PageSpeed Insights; field data: the CrUX API (real-user p75, 28 days, per device)
+for the public production URL (`CRUX_API_KEY`, `SEO_WEB_VITALS_FIELD_ORIGIN`), plus a browser probe on every rendered
+page (LCP element, layout-shift sources, long animation frames, safe synthetic clicks). Findings state their data kind
+(field-url / field-origin / lab / browser probe), list root causes (LCP phases and discovery, CLS culprits,
+interaction phases), check budgets (`SEO_WEB_VITALS_BUDGETS`) and compare with the previous run through
+`seo_reports/exploration/performance_history.json` (always committed), which is how an applied fix is validated.
+INP comes only from field data. A local `.env` with an empty `SEO_LIGHTHOUSE=` turns Lighthouse off; set it to `1`.
 
 ### Competitor research and new articles (`seo_optimization/new_article_generation/`)
 

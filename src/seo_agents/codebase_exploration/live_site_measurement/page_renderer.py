@@ -24,6 +24,7 @@ import threading
 import time
 
 from seo_agents.shared.errors.error_reporting import close_quietly, describe_error
+from seo_agents.codebase_exploration.live_site_measurement.browser_web_vitals_probe import collect_page_vitals, install_observers
 from seo_agents.codebase_exploration.live_site_measurement.html_summarizer import derive_head_fields_from_meta_rows, parse_json_ld, summarize_html
 from seo_agents.codebase_exploration.live_site_measurement.http_probe import fetch_baseline
 
@@ -216,6 +217,7 @@ def _render_one(browser, url, device, timeout, PlaywrightError):
     context = None
     try:
         context = browser.new_context(**profile, java_script_enabled=True)
+        install_observers(context)  # Web Vitals observers must exist before the page's own scripts run
         page = context.new_page()
         console_errors, failed = [], []
         page.on('console', lambda message: console_errors.append(message.text[:300]) if message.type == 'error' and len(console_errors) < 20 else None)
@@ -237,6 +239,8 @@ def _render_one(browser, url, device, timeout, PlaywrightError):
         summary.update(status='success', device=device, http_status=response.status if response else None,
                        final_url=page.url, console_errors=console_errors, failed_requests=failed,
                        render_ms=round((time.perf_counter() - begun) * 1000, 1))
+        # After the SEO summary: the probe's synthetic clicks open menus, which must not change the extracted DOM.
+        summary['web_vitals_probe'] = collect_page_vitals(page, device, PlaywrightError)
         return summary
     except (PlaywrightError, TimeoutError, OSError) as error:
         return {'status': 'failed', 'device': device, 'error': describe_error(error, 300)}

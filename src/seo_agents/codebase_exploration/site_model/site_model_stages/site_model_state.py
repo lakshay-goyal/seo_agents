@@ -32,6 +32,7 @@ class SiteModelState(TypedDict, total=False):
     gaps: list
     ctx: Any
     performance: dict
+    web_vitals_site: dict
     link_health: dict
     probes: dict
     tasks: list

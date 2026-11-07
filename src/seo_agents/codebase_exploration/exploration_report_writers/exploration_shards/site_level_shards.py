@@ -1,4 +1,4 @@
-"""performance.json, site.json and summary.json: site-wide facts and the token-budgeted planner summary."""
+"""performance.json, performance_history.json, site.json and summary.json: site-wide facts and the planner summary."""
 
 from __future__ import annotations
 
@@ -14,16 +14,31 @@ class SiteLevelShardsMixin:
     """ExplorationShardBuilder shards for performance.json, site.json and summary.json."""
 
     def performance(self):
-        routes = {}
+        """Per route: lab (Lighthouse/PSI per device), field (CrUX), budgets, comparison with the previous run and the
+        browser probe; site-wide: field origin, CrUX history trend, budgets used, totals, large assets."""
+        routes, runtime = {}, {}
         for page in self.pages:
             perf = page.get('performance')
             if perf:
                 routes[self.rid[page['id']]] = perf
+            probe = page.get('runtime_performance')
+            if probe:
+                runtime[self.rid[page['id']]] = probe
         large = ((self.deterministic.get('performance_web_vitals') or {}).get('large_assets') or [])[:30]
         ledger = (self.site.get('coverage') or {}).get('ledger') or {}
         states = Counter((row or {}).get('performance') for row in ledger.values())
-        return {'schema': EXPLORATION_SCHEMA_VERSION, 'routes': routes, 'states': dict(states), 'large_assets': large,
-                'method': 'lab (Lighthouse CLI median or PSI); missing routes were not measured'}
+        web_vitals = {k: v for k, v in (self.site.get('web_vitals') or {}).items() if k != 'history'}
+        return {'schema': EXPLORATION_SCHEMA_VERSION, 'routes': routes, 'runtime': runtime, 'site': web_vitals,
+                'states': dict(states), 'large_assets': large,
+                'method': {'lab': 'Lighthouse CLI median of N runs per device (simulated throttling) or one PageSpeed Insights run',
+                           'field': 'CrUX API p75 over 28 days of real Chrome users (url scope, else labelled origin scope)',
+                           'runtime': 'browser-observed lab: one headless Chromium load per device on every rendered page '
+                                      '(layout-shift sources, long animation frames, synthetic disclosure-widget clicks)',
+                           'missing routes': 'not measured (Lighthouse/CrUX run on one representative page per template)'}}
+
+    def performance_history(self):
+        """The cross-run history (performance_history.py); always committed so the next run can compare."""
+        return (self.site.get('web_vitals') or {}).get('history') or {'schema': 1, 'runs': []}
 
     def site_shard(self):
         site = self.site

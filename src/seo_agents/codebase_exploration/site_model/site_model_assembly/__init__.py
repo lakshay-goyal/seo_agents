@@ -7,7 +7,11 @@ Files in reading order:
     page_assembly.py               best_summary(), merge_measured(), empty_page(), assemble_page(): one page record
     eeat_candidates.py             eeat_candidates(): deterministic E-E-A-T signal candidates per page
     keyword_profile.py             keyword_profile(): lexical uni/bi-gram keyword profile per page
-    lighthouse_and_link_checks.py  run_lighthouse(), run_link_checks(), link_state(), same_site()
+    lighthouse_and_link_checks.py  resolve_field_origin(), run_lighthouse(), site_field_history(), run_link_checks(),
+                                   link_state(), same_site()
+    performance_budget_evaluation.py  evaluate_budgets(): lab metrics / resource bytes vs budgets (exceeded vs noisy)
+    performance_history.py         cross-run history (performance_history.json) and before/after verdicts per page
+    web_vitals_site_summary.py     attach_web_vitals_analysis(): budgets + comparison per page, site['web_vitals']
     link_graph.py                  annotate_inbound_links_and_orphans(): internal in-degree per URL and orphan candidates
     attribution_gap_collection.py  collect_gaps(): source-lens ambiguities queued for the LLM gap resolver
     near_duplicate_detection.py    simhash(), near_duplicates(): SimHash clusters of near-duplicate pages

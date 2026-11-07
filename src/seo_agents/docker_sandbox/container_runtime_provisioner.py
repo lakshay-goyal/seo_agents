@@ -42,7 +42,11 @@ RENDER_STEPS = [
     ("system packages (node, npm)", "apt-get update -qq && apt-get install -y -qq nodejs npm"),
     ("playwright python package", shlex.join(["python3", "-m", "pip", "install", "--quiet", "--break-system-packages", "playwright>=1.48"])),
     ("chromium for playwright", "PLAYWRIGHT_BROWSERS_PATH=" + BROWSERS_PATH + " python3 -m playwright install --with-deps chromium"),
-    ("lighthouse CLI", "npm install -g --silent lighthouse"),
+    # Pinned major by Node version: Lighthouse 13 needs Node >= 22.19 (Debian's nodejs is 20), Lighthouse 12 runs on
+    # Node 18+. The report parser reads both (13 replaced many audits with "insight" audits).
+    ("lighthouse CLI", "if node -e " + shlex.quote("const [a, b] = process.versions.node.split('.').map(Number); "
+                                                    "process.exit(a > 22 || (a === 22 && b >= 19) ? 0 : 1)")
+                       + "; then npm install -g --silent lighthouse@13; else npm install -g --silent lighthouse@12; fi"),
 ]
 
 

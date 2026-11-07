@@ -135,7 +135,7 @@ Paths are relative to `src/seo_agents/`. Exploration collectors gather evidence;
 | Crawlability: robots.txt rules, sitemap coverage, crawl errors, 404, pagination | `crawlability_check.py` |
 | hreflang and `<html lang>` validity | `hreflang_i18n_check.py` |
 | HTTPS, HSTS, security headers, mixed content | `security_check.py` |
-| Core Web Vitals, Lighthouse opportunities, compression, caching | `performance_check.py` |
+| Core Web Vitals per device (field > lab), root causes, budgets, regressions, compression, caching | `performance_check.py` + `web_vitals_diagnosis.py` (see docs/web-vitals.md) |
 | Structured data (JSON-LD `@id` graph) | `structured_data_check.py` + `seo_optimization/json_ld_structured_data/` |
 | Link hygiene (nofollow, noopener, redirected/insecure hrefs, orphans, depth) | `link_hygiene_check.py` |
 | Image technical (width/height, lazy-loading, weight, format) | `media_technical_check.py` |
@@ -151,7 +151,7 @@ the proposals) and `qa_consolidation_check.py` (always last: scope gate, dedup, 
 | --- | --- |
 | Repository exploration (17 deterministic collectors) | `codebase_exploration/seo_signal_collectors/{site_inventory,on_page_seo,technical_seo,off_page_seo}_signals/`, order in `seo_signal_collector_factory.py` (`SeoSignalCollectorFactory`) |
 | Site model (URL manifest, rendering, attribution, gap workers) | `codebase_exploration/site_model/`, `codebase_exploration/llm_gap_resolution/` |
-| Runtime measurement (serve, render, Lighthouse/PageSpeed, link checks) | `codebase_exploration/live_site_measurement/` |
+| Runtime measurement (serve, render, browser Web Vitals probe, Lighthouse/PageSpeed, CrUX, link checks) | `codebase_exploration/live_site_measurement/` |
 | Legacy LLM category extractors (deprecated, opt-in) | `codebase_exploration/deprecated_llm_category_extractors/` |
 | Keyword generation (LLM ideas, business profile) | `keyword_research/keyword_candidate_generation/` |
 | Keyword evidence (provider calls, computed metrics) | `keyword_research/keyword_data_collection/` (`KeywordDataAggregator`, `derived_keyword_metrics.py`) |

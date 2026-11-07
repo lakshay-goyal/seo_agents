@@ -1,10 +1,19 @@
-"""Core Web Vitals per URL: Lighthouse CLI (lab) or PageSpeed Insights API (lab + CrUX field).
+"""Web Vitals per URL: lab data (Lighthouse CLI, else PageSpeed Insights) plus real-user field data (CrUX API).
 
-Selection order:
-1. `lighthouse` CLI on PATH (or `npx lighthouse` when SEO_LIGHTHOUSE=npx): mobile + desktop,
-   SEO_LIGHTHOUSE_RUNS runs each (default 3), median by LCP;
-2. PAGESPEED_API_KEY set and the URL is public: PSI v5 (also returns CrUX field data);
-3. otherwise `unavailable` with the reason — never a fabricated number.
+Lab data (one synthetic page load on an emulated device, repeated N times):
+1. `lighthouse` CLI on PATH (or `npx lighthouse@13|12` by Node version when SEO_LIGHTHOUSE=npx): mobile + desktop, SEO_LIGHTHOUSE_RUNS
+   runs each (default 3). Every metric is the MEDIAN of the successful runs; `metric_runs` keeps each run's value so
+   later comparisons can tell a real change from run-to-run noise.
+2. PAGESPEED_API_KEY set and the URL is public: one PageSpeed Insights run per device (noisier: a single run).
+3. otherwise lab is `unavailable` with the reason - never a fabricated number.
+
+Field data (what real Chrome users experienced, p75 over 28 days) comes from the CrUX API for the PUBLIC production
+URL of the page (`field_url`), because a site served inside the sandbox (localhost) has no real users. URL-level data
+is preferred; origin-level data is used only as a labelled fallback (scope 'origin').
+
+    measure_performance(url, field_url=None)  {'mobile': lab, 'desktop': lab, 'field_data': {...}, 'status': ...}
+    measure_many(urls_to_field_urls)           {url: result}
+    collect_field_history(origin)              CrUX History API weekly p75 trend for the origin (both devices)
 """
 
 from __future__ import annotations
@@ -15,16 +24,26 @@ import shutil
 import statistics
 import subprocess
 import tempfile
-from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 
+from seo_agents.codebase_exploration.live_site_measurement.lighthouse_report_parsing import parse_report
+from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import ProviderError
+from seo_agents.external_service_clients.web_performance_apis.chrome_ux_report_client import ChromeUxReportClient
+from seo_agents.external_service_clients.web_performance_apis.pagespeed_insights_client import PageSpeedInsightsClient
+from seo_agents.external_service_clients.web_performance_apis.provider_failure_classification import failure_record
 from seo_agents.shared.errors.error_reporting import describe_error
 
-AUDITS = {
-    'lcp_ms': 'largest-contentful-paint', 'fcp_ms': 'first-contentful-paint', 'cls': 'cumulative-layout-shift',
-    'tbt_ms': 'total-blocking-time', 'si_ms': 'speed-index', 'tti_ms': 'interactive', 'ttfb_ms': 'server-response-time',
-    'inp_ms': 'interaction-to-next-paint',
-}
+DEVICES = ('mobile', 'desktop')
+
+
+def lighthouse_npx_package():
+    """lighthouse@13 on Node >= 22.19 (its minimum), else lighthouse@12; the parser reads both report formats."""
+    try:
+        version = subprocess.run(['node', '--version'], capture_output=True, text=True, timeout=10, check=True).stdout
+        major, minor = (int(part) for part in version.strip().lstrip('v').split('.')[:2])
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return 'lighthouse@12'
+    return 'lighthouse@13' if (major, minor) >= (22, 19) else 'lighthouse@12'
 
 
 def lighthouse_command():
@@ -34,41 +53,8 @@ def lighthouse_command():
     if shutil.which('lighthouse'):
         return ['lighthouse']
     if mode == 'npx' and shutil.which('npx'):
-        return ['npx', '--yes', 'lighthouse@12']
+        return ['npx', '--yes', lighthouse_npx_package()]
     return None
-
-
-def parse_report(report):
-    audits = report.get('audits', {})
-    metrics = {}
-    for key, audit_id in AUDITS.items():
-        value = audits.get(audit_id, {}).get('numericValue')
-        if value is not None:
-            metrics[key] = round(value, 4 if key == 'cls' else 1)
-    categories = {name: (cat or {}).get('score') for name, cat in (report.get('categories') or {}).items()}
-    lcp_element = None
-    items = ((audits.get('largest-contentful-paint-element') or {}).get('details') or {}).get('items') or []
-    for item in items:
-        node = item.get('node') or next((row.get('node') for row in (item.get('items') or []) if row.get('node')), None)
-        if node:
-            lcp_element = {'selector': node.get('selector'), 'snippet': (node.get('snippet') or '')[:300],
-                           'label': node.get('nodeLabel')}
-            break
-    opportunities = []
-    for audit_id, audit in audits.items():
-        details = audit.get('details') or {}
-        if details.get('type') == 'opportunity' and (audit.get('score') is not None and audit['score'] < 0.9):
-            opportunities.append({'id': audit_id, 'savings_ms': round(details.get('overallSavingsMs') or 0),
-                                  'savings_bytes': details.get('overallSavingsBytes'),
-                                  'items': [{k: row.get(k) for k in ('url', 'wastedBytes', 'wastedMs', 'totalBytes') if k in row}
-                                            for row in (details.get('items') or [])[:5]]})
-    opportunities.sort(key=lambda o: -(o['savings_ms'] or 0))
-    failed_seo = [audit_id for audit_id, audit in audits.items()
-                  if audit.get('score') == 0 and audit_id in {ref.get('id') for ref in
-                      ((report.get('categories') or {}).get('seo') or {}).get('auditRefs', [])}]
-    return {'metrics': metrics, 'scores': categories, 'lcp_element': lcp_element,
-            'opportunities': opportunities[:12], 'failed_seo_audits': failed_seo,
-            'tool': 'lighthouse ' + str(report.get('lighthouseVersion') or '')}
 
 
 def chrome_flags():
@@ -78,8 +64,33 @@ def chrome_flags():
     return '--chrome-flags=' + flags
 
 
+def median_lab_result(results, errors):
+    """One lab record from several parsed runs: every metric is the median across runs; diagnostics (LCP element,
+    breakdowns, opportunities) come from the run whose LCP is closest to the median LCP."""
+    metric_runs = {}
+    for result in results:
+        for key, value in result['metrics'].items():
+            metric_runs.setdefault(key, []).append(value)
+    medians = {key: round(statistics.median(values), 4 if key == 'cls' else 1) for key, values in metric_runs.items()}
+    median_lcp = medians.get('lcp_ms') or 0
+    chosen = dict(min(results, key=lambda r: abs((r['metrics'].get('lcp_ms') or 0) - median_lcp)))
+    chosen.update(metrics=medians, metric_runs=metric_runs, lcp_ms_runs=metric_runs.get('lcp_ms', []), runs=len(results),
+                  failed_runs=len(errors), status='success' if not errors else 'partial', data_kind='lab')
+    if errors:
+        chosen['errors'] = errors[-3:]
+    return chosen
+
+
+def lighthouse_failure_text(error):
+    """The most useful line Lighthouse wrote to stderr ('Runtime error ...', 'LighthouseError ...'), else the exit code."""
+    stderr = error.stderr.decode('utf-8', 'replace') if isinstance(error.stderr, bytes) else str(error.stderr or '')
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    useful = next((line for line in reversed(lines) if 'error' in line.lower()), lines[-1] if lines else '')
+    return f'lighthouse exited with {error.returncode}: {useful[-300:]}' if useful else f'lighthouse exited with {error.returncode}'
+
+
 def run_cli(url, form_factor, runs, timeout):
-    """`runs` Lighthouse runs; a failed run no longer discards the successful ones.
+    """`runs` Lighthouse runs; a failed run never discards the successful ones.
     status: success (all runs), partial (some), failed (none, with the last error)."""
     command = lighthouse_command()
     results, errors = [], []
@@ -92,92 +103,113 @@ def run_cli(url, form_factor, runs, timeout):
             try:
                 subprocess.run(args, capture_output=True, timeout=timeout, check=True)
                 with open(output.name, encoding='utf-8') as stream:
-                    results.append(parse_report(json.load(stream)))
-            except (subprocess.SubprocessError, OSError, ValueError) as error:
-                errors.append(describe_error(error, 200))
+                    report = json.load(stream)
+                results.append(parse_report(report))
+            except subprocess.CalledProcessError as error:  # Lighthouse explains itself on stderr (e.g. status code 404)
+                errors.append(lighthouse_failure_text(error))
+            except (subprocess.SubprocessError, OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+                errors.append(describe_error(error, 200))  # incl. a report the parser cannot read
     if not results:
         return {'status': 'failed', 'error': errors[-1] if errors else 'no runs', 'runs': 0, 'failed_runs': len(errors),
                 'metrics': {}}
-    lcps = [r['metrics'].get('lcp_ms') for r in results if r['metrics'].get('lcp_ms') is not None]
-    median = statistics.median(lcps) if lcps else None
-    chosen = dict(min(results, key=lambda r: abs((r['metrics'].get('lcp_ms') or 0) - (median or 0))))
-    chosen['runs'] = len(results)
-    chosen['failed_runs'] = len(errors)
-    chosen['lcp_ms_runs'] = lcps
-    chosen['status'] = 'success' if not errors else 'partial'
-    if errors:
-        chosen['errors'] = errors[-3:]
-    chosen['method'] = 'lab: lighthouse CLI median-by-LCP of ' + str(len(results)) + ' successful runs'
-    return chosen
-
-
-def run_psi(url, strategy, key, timeout):
-    endpoint = ('https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=' + quote(url, safe='') +
-                '&strategy=' + strategy + '&category=PERFORMANCE&category=SEO&category=ACCESSIBILITY&category=BEST_PRACTICES&key=' + quote(key))
-    try:
-        with urlopen(Request(endpoint, headers={'User-Agent': 'seo-agents'}), timeout=timeout) as response:
-            payload = json.loads(response.read())
-    except (OSError, ValueError) as error:
-        return {'status': 'failed', 'error': type(error).__name__}
-    result = parse_report(payload.get('lighthouseResult') or {})
-    field = {}
-    for name, metric in ((payload.get('loadingExperience') or {}).get('metrics') or {}).items():
-        field[name.lower()] = {'p75': metric.get('percentile'), 'category': metric.get('category')}
-    result.update(status='success', runs=1, method='lab: PageSpeed Insights (single run)',
-                  field_data={'origin_fallback': (payload.get('loadingExperience') or {}).get('origin_fallback'),
-                              'metrics': field} if field else None)
+    result = median_lab_result(results, errors)
+    result['method'] = f'lab: lighthouse CLI, median of {len(results)} successful runs (simulated throttling)'
     return result
 
 
-def fetch_crux(url, key, timeout=20):
-    """CrUX field data (p75 per metric) for the URL, falling back to its origin. None when absent."""
-    endpoint = 'https://chromeuxreport.googleapis.com/v1/records:queryRecord?key=' + quote(key)
-    parts = urlsplit(url)
-    for scope, body in (('url', {'url': url}), ('origin', {'origin': parts.scheme + '://' + parts.netloc})):
-        request = Request(endpoint, data=json.dumps({**body, 'formFactor': 'PHONE'}).encode(),
-                          headers={'Content-Type': 'application/json', 'User-Agent': 'seo-agents'}, method='POST')
+def run_psi(url, device, client=None):
+    """One PageSpeed Insights lab run; failures become {'status': 'failed', 'reason': ...}."""
+    client = client or PageSpeedInsightsClient.from_env()
+    try:
+        answer = client.run(url, device)
+    except (ProviderError, ValueError, KeyError, TypeError) as error:
+        return failure_record(error)
+    try:
+        result = parse_report(answer['lighthouse_result'])
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        return failure_record(error)
+    result.update(status='success', runs=1, failed_runs=0, data_kind='lab', metric_runs={k: [v] for k, v in result['metrics'].items()},
+                  method='lab: PageSpeed Insights, single run on Google servers (noisier than a median of several runs)')
+    return result
+
+
+def collect_field_data(field_url, client=None):
+    """{'mobile': record|None, 'desktop': record|None, 'status', 'reason'?} from the CrUX API for one public URL."""
+    client = client or ChromeUxReportClient.from_env()
+    if not client.available:
+        return {'status': 'unavailable', 'reason': 'CRUX_API_KEY (or PAGESPEED_API_KEY) not set'}
+    if not field_url:
+        return {'status': 'unavailable', 'reason': 'no public production URL for this page (set SEO_WEB_VITALS_FIELD_ORIGIN)'}
+    out, failures = {'url': field_url}, {}
+    for device in DEVICES:  # one device failing (e.g. 429) must not discard the other's data
         try:
-            with urlopen(request, timeout=timeout) as response:
-                record = json.loads(response.read()).get('record') or {}
-        except (OSError, ValueError):
-            continue
-        metrics = {name: {'p75': (metric.get('percentiles') or {}).get('p75')}
-                   for name, metric in (record.get('metrics') or {}).items()}
-        if metrics:
-            return {'scope': scope, 'form_factor': 'PHONE', 'metrics': metrics, 'source': 'CrUX API'}
-    return None
+            out[device] = client.field_data_for_url(field_url, device)
+        except (ProviderError, ValueError, KeyError, TypeError) as error:
+            failures[device] = failure_record(error)
+    has_data = any(out.get(device) for device in DEVICES)
+    if failures:
+        return {**out, 'status': 'partial' if has_data else 'failed', 'failures': failures,
+                **({} if has_data else {k: v for k, v in next(iter(failures.values())).items() if k != 'status'})}
+    out['status'] = 'success' if has_data else 'no-data'
+    if not has_data:
+        out['reason'] = 'CrUX has too few real-user samples for this URL and its origin (common for small or new sites)'
+    return out
+
+
+def collect_field_history(origin, *, periods=25, client=None):
+    """CrUX History API p75 trend for the ORIGIN on both devices; {'status': ...} when unavailable."""
+    client = client or ChromeUxReportClient.from_env()
+    if not client.available or not origin:
+        return {'status': 'unavailable', 'reason': 'needs CRUX_API_KEY and a public production origin'}
+    out = {'origin': origin}
+    try:
+        for device in DEVICES:
+            out[device] = client.query_history(origin=origin, device=device, periods=periods)
+    except (ProviderError, ValueError, KeyError, TypeError) as error:
+        return {**out, **failure_record(error)}
+    out['status'] = 'success' if any(out.get(d) for d in DEVICES) else 'no-data'
+    return out
 
 
 def public_url(url):
-    host = (urlsplit(url).hostname or '').lower()
-    return bool(host) and host not in {'localhost', '127.0.0.1', '0.0.0.0', '::1'} and not host.endswith('.local')
+    host = (urlsplit(url or '').hostname or '').lower()
+    return bool(host) and host not in {'localhost', '127.0.0.1', '0.0.0.0', '::1'} and not host.endswith('.local') \
+        and not host.endswith('.localhost')
 
 
-def measure_performance(url, *, runs=None, timeout=180):
-    runs = runs or int(os.getenv('SEO_LIGHTHOUSE_RUNS', '3'))
-    key = os.getenv('PAGESPEED_API_KEY')
+def measure_lab(url, runs, timeout, psi_client=None):
+    """{'mobile': lab, 'desktop': lab} or {'status': 'unavailable', 'reason': ...}."""
     if lighthouse_command():
-        result = {'mobile': run_cli(url, 'mobile', runs, timeout), 'desktop': run_cli(url, 'desktop', runs, timeout)}
-        if key and public_url(url):
-            result['field_data'] = fetch_crux(url, key)  # lab numbers alone miss real-user CWV
-        result['status'] = overall_status(result)
-        return result
-    if key and public_url(url):
-        result = {'mobile': run_psi(url, 'mobile', key, timeout), 'desktop': run_psi(url, 'desktop', key, timeout)}
-        result['status'] = overall_status(result)
-        return result
-    reason = ('Lighthouse CLI not installed (npm i -g lighthouse) and PAGESPEED_API_KEY not set'
-              if not key else 'PageSpeed Insights needs a public URL; Lighthouse CLI not installed')
+        return {device: run_cli(url, device, runs, timeout) for device in DEVICES}
+    psi_client = psi_client or PageSpeedInsightsClient.from_env()
+    if psi_client.available and public_url(url):
+        return {device: run_psi(url, device, psi_client) for device in DEVICES}
+    reason = ('Lighthouse CLI not installed (npm i -g lighthouse) and PAGESPEED_API_KEY not set' if not psi_client.available
+              else 'PageSpeed Insights needs a public URL; Lighthouse CLI not installed')
     return {'status': 'unavailable', 'reason': reason}
+
+
+def measure_performance(url, *, field_url=None, runs=None, timeout=180, crux_client=None, psi_client=None):
+    """Lab (both devices) + field data for one URL. `field_url` is the page's public production URL (defaults to `url`
+    when that is public). Each part carries its own status; `status` summarizes the lab part."""
+    runs = runs or int(os.getenv('SEO_LIGHTHOUSE_RUNS', '3'))
+    result = measure_lab(url, runs, timeout, psi_client)
+    field_url = field_url or (url if public_url(url) else None)
+    result['field_data'] = collect_field_data(field_url, crux_client)  # kept even when unavailable: the reason is the finding
+    result['measured_url'] = url
+    result['status'] = overall_status(result)
+    return result
 
 
 def overall_status(result):
     """One status for a {mobile, desktop} result so ledgers never say "measured" for a failed run."""
     if not isinstance(result, dict):
         return 'failed'
-    if 'status' in result and 'mobile' not in result:
-        return result['status']
-    states = {(result.get(k) or {}).get('status') for k in ('mobile', 'desktop')}
+    if 'mobile' not in result and 'desktop' not in result:
+        if (result.get('field_data') or {}).get('status') == 'success':
+            return 'field-only'
+        return result.get('status') or 'failed'
+    states = {(result.get(k) or {}).get('status') for k in DEVICES}
     if states == {'success'}:
         return 'success'
     if 'success' in states or 'partial' in states:
@@ -186,34 +218,41 @@ def overall_status(result):
 
 
 def measure_many(urls, *, runs=None, timeout=180, concurrency=None):
-    """{url: result} for several URLs with a small pool (SEO_LIGHTHOUSE_CONCURRENCY, default 2).
-    Each result also carries `status` (success | partial | failed | unavailable)."""
+    """{url: result} for several URLs with a small pool (SEO_LIGHTHOUSE_CONCURRENCY, default 2). `urls` is a list of
+    URLs or a {url: field_url} mapping. Each result carries `status` (success | partial | failed | unavailable |
+    field-only)."""
     from concurrent.futures import ThreadPoolExecutor
     concurrency = max(1, concurrency or int(os.getenv('SEO_LIGHTHOUSE_CONCURRENCY', '2')))
-    urls = list(dict.fromkeys(urls))
+    field_urls = dict(urls) if isinstance(urls, dict) else {url: None for url in dict.fromkeys(urls)}
 
     def one(url):
-        result = measure_performance(url, runs=runs, timeout=timeout)
+        result = measure_performance(url, field_url=field_urls[url], runs=runs, timeout=timeout)
         result.setdefault('status', overall_status(result))
         return url, result
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        return dict(pool.map(one, urls))
+        return dict(pool.map(one, field_urls))
 
 
-def performance_available(url):
-    return bool(lighthouse_command()) or bool(os.getenv('PAGESPEED_API_KEY') and public_url(url))
+def performance_available(url, field_origin=None):
+    """True when any source can measure: the Lighthouse CLI, PSI for a public URL, or CrUX for a public origin."""
+    if lighthouse_command():
+        return True
+    public = public_url(url)
+    if os.getenv('PAGESPEED_API_KEY') and public:
+        return True
+    return ChromeUxReportClient.from_env().available and bool(public or field_origin)
 
 
 class LighthouseAuditor:
-    """Tool: Lighthouse CLI (median of N runs) or PageSpeed Insights with CrUX field data."""
+    """Tool: Lighthouse CLI (median of N runs) or PageSpeed Insights for lab data, CrUX API for field data."""
 
     name = 'lighthouse_audit'
 
-    def available(self, url):
-        return performance_available(url)
+    def available(self, url, field_origin=None):
+        return performance_available(url, field_origin)
 
-    def measure(self, url, *, runs=None, timeout=180):
-        return measure_performance(url, runs=runs, timeout=timeout)
+    def measure(self, url, *, field_url=None, runs=None, timeout=180):
+        return measure_performance(url, field_url=field_url, runs=runs, timeout=timeout)
 
     def measure_many(self, urls, *, runs=None, timeout=180, concurrency=None):
         return measure_many(urls, runs=runs, timeout=timeout, concurrency=concurrency)

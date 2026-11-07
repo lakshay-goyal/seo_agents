@@ -20,6 +20,10 @@ KEYWORD_DELIVERABLE_PATHS = {"seo_reports/keywords/keyword_map.json", "seo_repor
 # committed; the summary, drafts and opportunity table are the reviewer's deliverable.
 OFFPAGE_ALWAYS_COMMITTED_PATHS = {"seo_reports/offpage/ledger.json", "seo_reports/offpage/summary.md"}
 OFFPAGE_DELIVERABLE_PATHS = {"seo_reports/offpage/opportunities.csv", "seo_reports/offpage/measurement.json"}
+# The Web Vitals history is the next run's baseline (before/after comparison of applied fixes), so it is always
+# committed, like the off-page ledger; performance.json is the reviewer's Web Vitals deliverable.
+PERFORMANCE_HISTORY_PATH = "seo_reports/exploration/performance_history.json"
+PERFORMANCE_DELIVERABLE_PATH = "seo_reports/exploration/performance.json"
 
 
 @dataclass(frozen=True)
@@ -34,8 +38,9 @@ COMMIT_PRIORITY_RULES_IN_PRIORITY_ORDER = (
     CommitPriorityRule(0, matches=lambda path, name: name in {"manifest.json", "summary.json"}),
     # article drafts are the content deliverable the reviewer reads in the PR
     CommitPriorityRule(0, matches=lambda path, name: path.startswith("seo_reports/onpage/articles/") and name.endswith(".md")),
-    CommitPriorityRule(0, matches=lambda path, name: path in OFFPAGE_ALWAYS_COMMITTED_PATHS),
-    CommitPriorityRule(1, matches=lambda path, name: path.startswith("seo_reports/onpage/") or path in KEYWORD_DELIVERABLE_PATHS),
+    CommitPriorityRule(0, matches=lambda path, name: path in OFFPAGE_ALWAYS_COMMITTED_PATHS or path == PERFORMANCE_HISTORY_PATH),
+    CommitPriorityRule(1, matches=lambda path, name: path.startswith("seo_reports/onpage/") or path in KEYWORD_DELIVERABLE_PATHS
+                       or path == PERFORMANCE_DELIVERABLE_PATH),
     CommitPriorityRule(1, matches=lambda path, name: path.startswith("seo_reports/offpage/outreach/")
                        or path in OFFPAGE_DELIVERABLE_PATHS),
     CommitPriorityRule(2, matches=lambda path, name: name == "index.json"),

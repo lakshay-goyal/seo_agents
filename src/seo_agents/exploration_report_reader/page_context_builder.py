@@ -39,6 +39,8 @@ def _dict_rows(rows):
 SITE_FACT_KEYS = ('served', 'soft_404', 'robots', 'sitemap', 'canonical_host', 'hosting', 'redirects', 'trailing_slash',
                   'url_manifest', 'hreflang', 'duplicates', 'orphan_candidates', 'click_depth', 'crawl_errors',
                   'redirected_links', 'blocked_links', 'i18n', 'link_health')
+# Site-level Web Vitals facts a check may need (the full cross-run history stays in performance_history.json).
+WEB_VITALS_SITE_KEYS = ('field_origin', 'field_origin_chosen_by', 'field_history', 'budgets_source', 'previous_run_at')
 
 
 def framework_fingerprint(reports, site):
@@ -145,6 +147,8 @@ def build_page_context(reports, page_id, *, origin=None, run_date=None, site_url
         'http': page.get('http') or {},
         'mobile_parity': page.get('mobile_parity'),
         'performance': page.get('performance'),
+        'runtime_performance': page.get('runtime_performance'),
+        'web_vitals_site': {k: v for k, v in (site.get('web_vitals') or {}).items() if k in WEB_VITALS_SITE_KEYS},
         'site': {k: site.get(k) for k in SITE_FACT_KEYS if site.get(k) is not None},
         'site_served': site.get('served') or {},
         'site_gaps': {k: (v or {}).get('gaps') for k, v in (site.get('deterministic_signals') or {}).items() if isinstance(v, dict)},

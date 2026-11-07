@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -60,18 +61,43 @@ def file_stem(src):
     return BUILD_HASH.sub('', stem) or stem  # drop a bundler fingerprint (logo-Bx9k2LmQ.svg -> logo)
 
 
+SRC_ATTRIBUTE = re.compile(r'\bsrc="([^"]+)"')
+
+
+def same_image_url(url, image):
+    """True when `url` is this image: equal to its resolved URL / src, or ending in its path at a '/' boundary
+    (so big-hero.jpg never matches hero.jpg)."""
+    url = html.unescape(str(url or '')).split('#')[0]  # snippets are HTML-escaped (&amp; in /_next/image?url=...)
+    if not url:
+        return False
+    if url in {str(image.get('resolved') or ''), str(image.get('src') or '')}:
+        return True
+    path = source_path(image.get('src')).lstrip('./').lstrip('/')
+    target = source_path(url)  # an optimizer URL (/_next/image?url=...) compares by the image it wraps
+    return len(path) > 1 and (target == path or target.endswith('/' + path))
+
+
 def lcp_image(ctx, images):
-    """The LCP image: matched from performance.mobile.lcp_element, else the largest above-the-fold image."""
+    """The LCP image: matched from Lighthouse's mobile LCP element, else the browser probe's mobile LCP entry (its
+    resource URL), else the largest above-the-fold image."""
     perf = ctx.get('performance') if isinstance(ctx.get('performance'), dict) else {}
     element = ((perf.get('mobile') or {}) if isinstance(perf.get('mobile'), dict) else {}).get('lcp_element')
-    if element:
-        text = unquote(str(element))
+    observed = (((ctx.get('runtime_performance') or {}).get('mobile') or {}).get('lcp') or {}) if not element else {}
+    if observed.get('element'):
+        url = str(observed.get('url') or '')
+        if not url:
+            return None  # the observed LCP is text, not an image
         for image in images:
-            src = str(image.get('src') or '')
-            candidates = {src, src.split('#')[0], source_path(src), unquote(src)}
-            if any(c and len(c) > 1 and c in text for c in candidates):  # full path / decoded url=, never a bare basename
+            if same_image_url(url, image):
                 return image
-        return None  # LCP is a known non-image element (text block): no image to prioritise
+        element = observed['element']
+    if element:
+        match = SRC_ATTRIBUTE.search(str((element or {}).get('snippet') or '') if isinstance(element, dict) else str(element))
+        if match:
+            for image in images:
+                if same_image_url(match.group(1), image):
+                    return image
+        return None  # LCP is a known non-image element (text block) or an image we did not record
     fold = [i for i in images if i.get('above_fold')]
     area = lambda i: (i['rendered'][0] * i['rendered'][1]) if positive_dims(i.get('rendered')) else 0  # noqa: E731
     best = max(fold, key=area) if fold else None
@@ -123,6 +149,21 @@ def per_image_changes(ctx):
 def lcp_fetchpriority_finding(ctx, images, changes, advice):
     """fetchpriority="high" on the LCP image: a change, or advice when a shared template renders it; returns the LCP image."""
     lcp = lcp_image(ctx, images)
+    if lcp is not None and lcp.get('loading') == 'lazy' and not lcp.get('above_fold'):
+        # The measured LCP element (mobile Lighthouse / browser probe) can sit below the DESKTOP fold that `above_fold`
+        # describes, so per_image_changes() (above-the-fold images only) skipped it; being the LCP is the stronger evidence.
+        target = image_target(lcp)
+        if (target or {}).get('scope') == 'template':
+            advice.append(change_operations.advice(ctx, 'media_technical', 'images.loading',
+                                     'The measured LCP image is lazy-loaded and rendered from a shared template; load the first '
+                                     '(LCP) item eagerly with fetchpriority="high" and keep the rest lazy.', impact='high',
+                                     evidence={'src': lcp['src'], 'file': (target or {}).get('file')}))
+        else:
+            changes.append(change_operations.make_change(ctx, 'media_technical', 'images.loading', 'lazy', {'loading': 'eager', 'fetchpriority': 'high'},
+                                           target=dict(target, attr='loading') if target else None, op='set_attr', confidence=0.8,
+                                           rationale='This image was measured as the LCP element; lazy-loading it delays LCP',
+                                           extra={'src': lcp['src']}))
+        return lcp
     if lcp is not None and str(lcp.get('fetchpriority') or '').lower() != 'high' and lcp.get('loading') != 'lazy':
         target = change_operations.target_of(lcp.get('edit'), attr='fetchpriority')
         shared = (target or {}).get('scope') in ('template', 'data') or (image_target(lcp) or {}).get('scope') == 'template'

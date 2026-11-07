@@ -17,6 +17,7 @@ class ExplorationShardRegistry:
     SITE_WIDE_SHARDS = (('metadata.json', ExplorationShardBuilder.metadata),
                         ('structured_data.json', ExplorationShardBuilder.structured_data),
                         ('performance.json', ExplorationShardBuilder.performance),
+                        ('performance_history.json', ExplorationShardBuilder.performance_history),
                         ('keywords.json', ExplorationShardBuilder.keywords),
                         ('entity.json', ExplorationShardBuilder.entity),
                         ('site.json', ExplorationShardBuilder.site_shard))

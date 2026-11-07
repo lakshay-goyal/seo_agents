@@ -8,9 +8,11 @@ Files, in run order:
     indexability_check.py           16 'indexability'     robots directives, canonical edge cases, redirect chains
     hreflang_i18n_check.py          17 'hreflang_i18n'    hreflang + <html lang>
     security_check.py               18 'security'         HTTPS, HSTS, security headers, mixed content
-    performance_check.py            19 'performance'      Core Web Vitals, Lighthouse opportunities, caching
+    performance_check.py            19 'performance'      Core Web Vitals per device (field > lab), root causes,
+                                                          Lighthouse topics, budgets, regressions, caching
     crawlability_check.py           20 'crawlability'     robots.txt rules, sitemap, host redirects, crawl errors
 
-Shared helper (not a check):
+Shared helpers (not checks):
     robots_txt_parsing.py           robots.txt parsers used by crawlability (diagnostics) and indexability (Allow/Disallow)
+    web_vitals_diagnosis.py         Web Vitals root causes for performance_check (LCP phases, CLS culprits, interactions)
 """

@@ -68,7 +68,10 @@ modules. An exception to a rule would be added as a `(module, imported)` pair to
 | Served-site HTTP probes (canonical host, robots/sitemap, served files) | `codebase_exploration/live_site_measurement/live_site_probes.py` | site model (`probe_site`, `live_sitemap_urls`) |
 | Served-site HTTP baseline (one URL per isolated worker, redirects recorded) | `codebase_exploration/live_site_measurement/http_probe.py` (`fetch_baseline`) | site model, `live_site_measurement/page_renderer.py`, `live_site_measurement/live_site_probes.py` |
 | Playwright rendering | `codebase_exploration/live_site_measurement/page_renderer.py` | site model |
-| Lighthouse CLI / PageSpeed Insights API | `codebase_exploration/live_site_measurement/lighthouse_audit.py` | site model |
+| Lighthouse CLI (12 / 13 reports read by `lighthouse_report_parsing.py`) | `codebase_exploration/live_site_measurement/lighthouse_audit.py` | site model (`run_lighthouse`) |
+| PageSpeed Insights API (lab only) | `external_service_clients/web_performance_apis/pagespeed_insights_client.py` | `lighthouse_audit.run_psi` when the CLI is missing |
+| CrUX API + CrUX History API (field data) | `external_service_clients/web_performance_apis/chrome_ux_report_client.py` | `lighthouse_audit.collect_field_data` / `collect_field_history`, `resolve_field_origin` |
+| In-browser Web Vitals probe (PerformanceObserver, synthetic clicks) | `codebase_exploration/live_site_measurement/browser_web_vitals_probe.py` | `page_renderer.py` (every rendered page) |
 | Competitor page fetch, DuckDuckGo HTML fallback | `seo_optimization/new_article_generation/competitor_fetcher.py`, `duckduckgo_web_search.py` | `CompetitorResearch`, `ArticleGenerationPipeline`, off-page discovery search (keyless default) |
 | Public web pages for off-page (robots-aware, per-host delay, no-cache verification) | `external_service_clients/off_page_data_apis/public_web_page_client.py` | off-page discovery, inspection, `BacklinkVerifier` |
 | DataForSEO Backlinks API / SERP as web search | `external_service_clients/off_page_data_apis/dataforseo_backlinks_client.py`, `dataforseo_web_search.py` | off-page competitor gap, broken competitor links, competitors |

@@ -11,7 +11,9 @@
       images.json / links.json   deduplicated, used_on[] route ids, edit pointers
       metadata.json        per route head FACTs + add_target + head recipe for this stack
       structured_data.json present blocks, recommended-but-absent types, insertion target
-      performance.json     lab runs per route or {status: failed}; large assets
+      performance.json     Web Vitals per route: lab (Lighthouse), field (CrUX), budgets, comparison with the
+                           previous run, browser probe; site: field origin, CrUX history, totals; large assets
+      performance_history.json  lab medians + field p75 per run (always committed: the next run's baseline)
       keywords.json        top 20 terms per route (served/visible copy only)
       evidence/<ev_id>.json snippets + alternatives for an EDIT; never loaded by default
       schemas/*.schema.json JSON Schema per file (versioned $id)

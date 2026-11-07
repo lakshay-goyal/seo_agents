@@ -25,7 +25,13 @@ RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
 class ProviderError(RuntimeError):
-    """A provider call failed. The message is safe to log (no credentials)."""
+    """A provider call failed. The message is safe to log (no credentials). `status_code` is the HTTP status when the
+    provider answered (None for network errors and unparseable bodies), so callers can tell "no data" (404) from
+    quota (429) or bad input (400)."""
+
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def keyword_provider_cache_from_env() -> JsonFileCache:
@@ -82,7 +88,8 @@ class HttpTransport:
                 self._wait(attempt, response.headers.get('retry-after'))
                 continue
             if response.status_code >= 400:
-                raise ProviderError(_safe_url(url) + ': HTTP ' + str(response.status_code) + ' ' + _snippet(response))
+                raise ProviderError(_safe_url(url) + ': HTTP ' + str(response.status_code) + ' ' + _snippet(response),
+                                    status_code=response.status_code)
             try:
                 payload = response.json() if parse == 'json' else response.text
             except ValueError:
