@@ -38,7 +38,10 @@ FORWARDED_ENV = (
     "SEO_PR_COMMIT_FULL", "SEO_PR_COMMIT_BUDGET", "SEO_PR_BRANCH", "KEYWORD_SITE_AUTHORITY",
 )
 # Whole families forwarded by prefix (tracing, on-page + keyword stage settings, keyword data providers, Jev judge).
-FORWARDED_PREFIXES = ("LANGSMITH_", "SEO_ONPAGE_", "SEO_KEYWORD_", "DATAFORSEO_", "GOOGLE_ADS_", "GSC_", "TYPESAFE_")
+FORWARDED_PREFIXES = ("LANGSMITH_", "SEO_ONPAGE_", "SEO_KEYWORD_", "DATAFORSEO_", "GOOGLE_ADS_", "GSC_", "TYPESAFE_",
+                      "SEO_OFFPAGE_", "GA4_", "HUNTER_")
+# Never forwarded: the pipeline only PREPARES outreach; sending is a local, human CLI action (off_page_seo send).
+NEVER_FORWARDED_PREFIXES = ("SEO_OFFPAGE_SMTP_", "SEO_OFFPAGE_SEND_ENABLED")
 
 
 def forward_env(overrides=None):
@@ -48,7 +51,7 @@ def forward_env(overrides=None):
         if value:
             env[key] = value
     for key, value in os.environ.items():
-        if key.startswith(FORWARDED_PREFIXES) and value:
+        if key.startswith(FORWARDED_PREFIXES) and not key.startswith(NEVER_FORWARDED_PREFIXES) and value:
             env[key] = value
     for key, value in (overrides or {}).items():
         if value is not None:

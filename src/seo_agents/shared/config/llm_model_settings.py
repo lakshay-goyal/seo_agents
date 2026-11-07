@@ -82,6 +82,9 @@ AGENT_MODELS = {
     # Keyword research generator (keyword_research/generation): business profile once per site, ideation per page.
     'keyword_research.business-profile': AgentModelSettings(tier='small', ladder=('small', 'haiku', 'mid'), temperature=0),
     'keyword_research.keyword-ideation': AgentModelSettings(tier='mid', temperature=0.4),
+
+    # Off-page outreach drafts (off_page_seo/outreach_preparation): one short personalised draft per qualified prospect.
+    'offpage.outreach-draft': AgentModelSettings(tier='small', ladder=('small', 'haiku', 'mid'), temperature=0.3),
 }
 
 # Output-token caps
@@ -92,6 +95,8 @@ ARTICLE_WRITER_MAX_TOKENS = 24000                 # SEO_ARTICLE_MAX_TOKENS overr
 ONPAGE_MID_REASONING_EFFORT = 'low'               # SEO_ONPAGE_REASONING_EFFORT overrides; mid endpoints reject 'none'
 KEYWORD_WRITER_MAX_TOKENS = 12000                 # SEO_KEYWORD_MAX_TOKENS overrides (reasoning + output)
 KEYWORD_MID_REASONING_EFFORT = 'low'              # SEO_KEYWORD_REASONING_EFFORT overrides; mid endpoints reject 'none'
+OFFPAGE_WRITER_MAX_TOKENS = 4000                  # SEO_OFFPAGE_MAX_TOKENS overrides (a draft is short)
+OFFPAGE_MID_REASONING_EFFORT = 'low'              # SEO_OFFPAGE_REASONING_EFFORT overrides; mid endpoints reject 'none'
 
 
 def agent_model(agent):

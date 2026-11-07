@@ -14,6 +14,8 @@ from importlib import import_module
 
 CODEBASE_EXPLORATION_PACKAGE = 'seo_agents.codebase_exploration'
 KEYWORD_RESEARCH_PACKAGE = 'seo_agents.keyword_research'
+OFF_PAGE_PACKAGE = 'seo_agents.off_page_seo'
+OFF_PAGE_CLIENTS_PACKAGE = 'seo_agents.external_service_clients.off_page_data_apis'
 
 TOOL_CLASSES = {
     # ---- repository capture and parsing (codebase_exploration/source_code_analysis)
@@ -83,6 +85,33 @@ TOOL_CLASSES = {
     'jev_keyword_judge': f'{KEYWORD_RESEARCH_PACKAGE}.keyword_evaluation.jev_keyword_judge:JevKeywordJudge',
     'keyword_to_page_assigner': f'{KEYWORD_RESEARCH_PACKAGE}.keyword_page_assignment.keyword_to_page_assigner:KeywordToPageAssigner',
     'keyword_report_writer': f'{KEYWORD_RESEARCH_PACKAGE}.keyword_report_output.keyword_report_writer:KeywordReportWriter',
+    # ---- off-page SEO stage (off_page_seo) and its clients (external_service_clients/off_page_data_apis)
+    'public_web_page_client': f'{OFF_PAGE_CLIENTS_PACKAGE}.public_web_page_client:PublicWebPageClient',
+    'dataforseo_backlinks': f'{OFF_PAGE_CLIENTS_PACKAGE}.dataforseo_backlinks_client:DataForSeoBacklinksClient',
+    'dataforseo_web_search': f'{OFF_PAGE_CLIENTS_PACKAGE}.dataforseo_web_search:DataForSeoWebSearch',
+    'hunter_domain_search': f'{OFF_PAGE_CLIENTS_PACKAGE}.hunter_domain_search_client:HunterDomainSearchClient',
+    'google_analytics_data': f'{OFF_PAGE_CLIENTS_PACKAGE}.google_analytics_data_client:GoogleAnalyticsDataClient',
+    'google_search_console': 'seo_agents.external_service_clients.keyword_data_apis.google_search_console_client:GoogleSearchConsoleClient',
+    'target_site_profile_builder': f'{OFF_PAGE_PACKAGE}.site_intelligence.target_site_profile_builder:TargetSiteProfileBuilder',
+    'competitor_intelligence_collector': f'{OFF_PAGE_PACKAGE}.site_intelligence.competitor_intelligence_collector:CompetitorIntelligenceCollector',
+    'opportunity_discovery_strategies': f'{OFF_PAGE_PACKAGE}.opportunity_discovery.opportunity_discovery_strategy_factory:OpportunityDiscoveryStrategyFactory',
+    'opportunity_deduplicator': f'{OFF_PAGE_PACKAGE}.opportunity_evaluation.opportunity_deduplicator:OpportunityDeduplicator',
+    'publisher_page_inspector': f'{OFF_PAGE_PACKAGE}.publisher_inspection.publisher_page_inspector:PublisherPageInspector',
+    'publisher_credibility_evaluator': f'{OFF_PAGE_PACKAGE}.opportunity_evaluation.publisher_credibility_evaluator:PublisherCredibilityEvaluator',
+    'spam_risk_assessor': f'{OFF_PAGE_PACKAGE}.opportunity_evaluation.spam_risk_rules:SpamRiskAssessor',
+    'opportunity_matcher': f'{OFF_PAGE_PACKAGE}.opportunity_evaluation.opportunity_matcher:OpportunityMatcher',
+    'opportunity_prioritizer': f'{OFF_PAGE_PACKAGE}.opportunity_evaluation.opportunity_prioritizer:OpportunityPrioritizer',
+    'contact_route_finder': f'{OFF_PAGE_PACKAGE}.outreach_preparation.contact_route_finder:ContactRouteFinder',
+    'outreach_draft_preparer': f'{OFF_PAGE_PACKAGE}.outreach_preparation.outreach_draft_preparer:OutreachDraftPreparer',
+    'llm_outreach_draft_writer': f'{OFF_PAGE_PACKAGE}.outreach_preparation.llm_outreach_draft_writer:LlmOutreachDraftWriter',
+    'template_outreach_draft_writer': f'{OFF_PAGE_PACKAGE}.outreach_preparation.template_outreach_draft_writer:TemplateOutreachDraftWriter',
+    'outreach_draft_validator': f'{OFF_PAGE_PACKAGE}.outreach_preparation.outreach_draft_validator:OutreachDraftValidator',
+    'outreach_ledger': f'{OFF_PAGE_PACKAGE}.outreach_ledger.outreach_ledger:OutreachLedger',
+    'outreach_execution_gate': f'{OFF_PAGE_PACKAGE}.outreach_ledger.outreach_execution_gate:OutreachExecutionGate',
+    'backlink_verifier': f'{OFF_PAGE_PACKAGE}.backlink_monitoring.backlink_verifier:BacklinkVerifier',
+    'placement_monitor': f'{OFF_PAGE_PACKAGE}.backlink_monitoring.placement_monitor:PlacementMonitor',
+    'off_page_performance_reporter': f'{OFF_PAGE_PACKAGE}.performance_measurement.off_page_performance_reporter:OffPagePerformanceReporter',
+    'off_page_report_writer': f'{OFF_PAGE_PACKAGE}.off_page_report_output.off_page_report_writer:OffPageReportWriter',
 }
 
 AGENT_TOOLS = {
@@ -180,6 +209,26 @@ AGENT_TOOLS = {
     'keyword_research.page_loop.enrich': ('keyword_data_aggregator',),
     'keyword_research.page_loop.judge': ('jev_keyword_judge',),
     'keyword_research.page_loop.finish': (),
+
+    # ---- off-page SEO workflow (off_page_seo/off_page_seo_workflow.py), in execution order. Human-only actions
+    # (approve, send, respond, placement) are CLI subcommands, never workflow nodes.
+    'offpage.load': ('target_site_profile_builder', 'exploration_reports', 'outreach_ledger'),
+    'offpage.competitors': ('competitor_intelligence_collector', 'dataforseo_web_search', 'duckduckgo_web_search',
+                            'dataforseo_backlinks'),
+    'offpage.discover': ('opportunity_discovery_strategies', 'public_web_page_client', 'dataforseo_web_search',
+                         'duckduckgo_web_search', 'dataforseo_backlinks'),
+    'offpage.deduplicate': ('opportunity_deduplicator',),
+    'offpage.evaluate': ('publisher_page_inspector', 'public_web_page_client', 'publisher_credibility_evaluator',
+                         'spam_risk_assessor'),
+    'offpage.prioritize': ('opportunity_matcher', 'opportunity_prioritizer'),
+    'offpage.outreach': ('outreach_draft_preparer', 'contact_route_finder', 'hunter_domain_search',
+                         'llm_outreach_draft_writer', 'template_outreach_draft_writer', 'outreach_draft_validator'),
+    'offpage.ledger': ('outreach_ledger',),
+    'offpage.monitor': ('placement_monitor', 'backlink_verifier', 'public_web_page_client', 'outreach_ledger'),
+    'offpage.measure': ('off_page_performance_reporter', 'google_search_console', 'google_analytics_data'),
+    'offpage.write': ('off_page_report_writer',),
+    # explicit, human-run step (CLI `send --confirm`): approval, opt-out, cooldown and follow-up rules
+    'offpage.send': ('outreach_execution_gate', 'outreach_ledger'),
 }
 
 # LangChain tools given to every legacy LLM category extractor, in the order the model sees them.

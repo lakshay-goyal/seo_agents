@@ -5,6 +5,7 @@ Folders, in reading order:
                         and the ValidatedSkillWriter repair loop
     keyword_data_apis/  DataForSEO / Google Ads / Search Console / Google autocomplete / Google Trends HTTP clients
     typesafe_jev/       JevDecisionModelClient (TypeSafe Jev decision model)
+    off_page_data_apis/ public web pages (robots-aware), DataForSEO Backlinks, Hunter contacts, GA4 referrals
 
 Docker, git and GitHub live in seo_agents/docker_sandbox and seo_agents/report_publishing.
 """

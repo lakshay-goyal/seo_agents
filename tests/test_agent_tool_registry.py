@@ -6,7 +6,10 @@ import unittest
 from seo_agents.shared.config.llm_model_settings import AGENT_MODELS
 from seo_agents.keyword_research.keyword_research_state import PAGE_LOOP_NODES, WORKFLOW_NODES
 from seo_agents.keyword_research.keyword_research_workflow import KeywordResearchWorkflow
-from seo_agents.shared.config.prompts import GAP_WORKER_PROMPTS_DIR, KEYWORD_RESEARCH_PROMPTS_DIR, ONPAGE_PROMPTS_DIR
+from seo_agents.off_page_seo.off_page_seo_state import WORKFLOW_NODES as OFF_PAGE_WORKFLOW_NODES
+from seo_agents.off_page_seo.off_page_seo_workflow import OffPageSeoWorkflow
+from seo_agents.shared.config.prompts import (GAP_WORKER_PROMPTS_DIR, KEYWORD_RESEARCH_PROMPTS_DIR, OFFPAGE_PROMPTS_DIR,
+                                             ONPAGE_PROMPTS_DIR)
 from seo_agents.shared.config.agent_tool_registry import (AGENT_TOOLS, LEGACY_EXTRACTOR_DRAFT_TOOLS, LEGACY_EXTRACTOR_HANDOFF_TOOLS,
                                          LEGACY_EXTRACTOR_TOOLS, TOOL_CLASSES, tool_class)
 from seo_agents.seo_optimization.seo_check_framework.seo_check_factory import SeoCheckFactory
@@ -47,6 +50,13 @@ class ToolMappingTests(unittest.TestCase):
         for node in loop:
             self.assertIn('keyword_research.page_loop.' + node, AGENT_TOOLS, node)
 
+    def test_every_off_page_node_has_a_mapping(self):
+        workflow = OffPageSeoWorkflow(component_factory=object())
+        nodes = [n for n in workflow.build_graph().get_graph().nodes if not n.startswith('__')]
+        self.assertEqual(nodes, list(OFF_PAGE_WORKFLOW_NODES))
+        for node in nodes:
+            self.assertIn('offpage.' + node, AGENT_TOOLS, node)
+
     def test_collectors_only_read_results_of_earlier_collectors(self):
         seen = set()
         for collector in SeoSignalCollectorFactory().create_all_in_run_order():
@@ -72,6 +82,8 @@ class ModelSettingsTests(unittest.TestCase):
                 self.assertTrue((ONPAGE_PROMPTS_DIR / skill / 'SKILL.md').exists(), key)
             elif stage == 'keyword_research':
                 self.assertTrue((KEYWORD_RESEARCH_PROMPTS_DIR / skill / 'SKILL.md').exists(), key)
+            elif stage == 'offpage':
+                self.assertTrue((OFFPAGE_PROMPTS_DIR / skill / 'SKILL.md').exists(), key)
 
     def test_model_checks_and_gap_tasks_have_model_settings(self):
         for check in SeoCheckFactory().create_all_in_run_order():

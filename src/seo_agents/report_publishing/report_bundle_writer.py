@@ -3,7 +3,8 @@
 The analyze phase (no GitHub token) writes the bundle; the publish phase (token only) reads it and opens the PR.
 
     ReportBundleWriter  the step-6 tool used by the pipeline (wraps the two functions below)
-    report_files(...)   {repo-relative path: text} for the site model, exploration, keywords, on-page and repo_context
+    report_files(...)   {repo-relative path: text} for the site model, exploration, keywords, on-page, off-page and
+                        repo_context
     write_bundle(...)   scrub local paths, plan the commit (commit_budget_planner.py), write the bundle JSON
 """
 
@@ -41,12 +42,15 @@ def site_model_files(directory):
     return directory_files(directory, "seo_reports/site_model")
 
 
-def report_files(repo_path, *, site_model_dir=None, keywords_dir=None, onpage_dir=None, repo_context_path=None):
-    """Every report file to commit: site model, exploration, keywords, on-page proposals and repo_context.json."""
+def report_files(repo_path, *, site_model_dir=None, keywords_dir=None, onpage_dir=None, offpage_dir=None,
+                 repo_context_path=None):
+    """Every report file to commit: site model, exploration, keywords, on-page proposals, off-page reports and
+    repo_context.json."""
     files = site_model_files(site_model_dir)
     files.update(directory_files(Path(repo_path) / "seo_reports" / "exploration", "seo_reports/exploration"))
     files.update(directory_files(keywords_dir, "seo_reports/keywords"))
     files.update(directory_files(onpage_dir, "seo_reports/onpage"))
+    files.update(directory_files(offpage_dir, "seo_reports/offpage"))
     if repo_context_path:
         files["seo_reports/repo_context.json"] = Path(repo_context_path).read_text()
     return files
@@ -71,10 +75,10 @@ def write_bundle(github_url, sha, repo_path, files, legacy_reports=None, bundle_
 class ReportBundleWriter:
     """Tool: pipeline step 6, collect the report files and write the bundle JSON the publish phase reads."""
 
-    def report_files(self, repo_path, *, site_model_dir=None, keywords_dir=None, onpage_dir=None,
+    def report_files(self, repo_path, *, site_model_dir=None, keywords_dir=None, onpage_dir=None, offpage_dir=None,
                      repo_context_path=None):
         return report_files(repo_path, site_model_dir=site_model_dir, keywords_dir=keywords_dir,
-                            onpage_dir=onpage_dir, repo_context_path=repo_context_path)
+                            onpage_dir=onpage_dir, offpage_dir=offpage_dir, repo_context_path=repo_context_path)
 
     def write_bundle(self, github_url, sha, repo_path, files, legacy_reports=None, bundle_dir=BUNDLE_DIR):
         return write_bundle(github_url, sha, repo_path, files, legacy_reports, bundle_dir)

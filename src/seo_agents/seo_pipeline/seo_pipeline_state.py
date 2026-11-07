@@ -22,7 +22,9 @@ class SeoPipelineState:
     keywords_dir: str | None = None
     # step 5: on-page + technical
     onpage_dir: str | None = None
-    # step 6: bundle
+    # step 6: off-page
+    offpage_dir: str | None = None
+    # step 7: bundle
     bundle_path: str | None = None
-    # failures of the optional steps (4, 5)
+    # failures of the optional steps (4, 5, 6)
     errors: list = field(default_factory=list)

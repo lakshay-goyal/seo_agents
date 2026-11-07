@@ -8,6 +8,7 @@ Files, in reading order:
     dataforseo_client.py                      DataForSEOClient: keyword / SERP endpoints
     google_ads_keyword_planner_client.py      GoogleAdsKeywordPlannerClient: Google Ads keyword planner metrics
     google_search_console_client.py           GoogleSearchConsoleClient: the site's own search queries
+                                              (+ page_totals() for off-page measurement windows)
     google_autocomplete_questions_client.py   GoogleAutocompleteQuestionsClient: autocomplete question mining
     google_trends_client.py                   GoogleTrendsClient: relative interest via DataForSEO Google Trends
 """

@@ -1,7 +1,7 @@
 """The reports PR's title and Markdown body (no git or GitHub calls).
 
     pull_request_title(files)        the proposals title when any on-page file is committed
-    summary_markdown(files)          'Top issues' + 'On-page proposals' sections from the summary.json files
+    summary_markdown(files)          'Top issues' + 'On-page proposals' + 'Off-page opportunities' sections
     pull_request_body(...)           PR_BODY filled with the commit, the committed / excluded sizes and the summary
 """
 
@@ -65,4 +65,9 @@ def summary_markdown(files, limit=15):
     if proposals:
         lines.append("\n### On-page proposals\n")
         lines.append("Review `seo_reports/onpage/` (" + str(len(proposals)) + " JSON files); apply only what you approve.")
+    drafts = [p for p in files if p.startswith("seo_reports/offpage/outreach/") and p.endswith(".json")]
+    if any(p.startswith("seo_reports/offpage/") for p in files):
+        lines.append("\n### Off-page opportunities\n")
+        lines.append("Read `seo_reports/offpage/summary.md`. " + str(len(drafts)) + " outreach drafts are prepared and NOT "
+                     "sent: approve and send each one yourself with `python -m seo_agents.off_page_seo`.")
     return "\n".join(lines)

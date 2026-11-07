@@ -8,7 +8,8 @@ orchestrator a fake factory, and swapping a stage's implementation is a change i
     step 3 explore    create_codebase_exploration_workflow(...)
     step 4 keywords   create_keyword_research_workflow()
     step 5 onpage     create_seo_optimization_workflow()
-    step 6 bundle     create_report_bundle_writer()
+    step 6 offpage    create_off_page_seo_workflow()
+    step 7 bundle     create_report_bundle_writer()
 
 Imports are inside the methods so loading the pipeline does not import every stage up front.
 """
@@ -42,6 +43,10 @@ class SeoStageWorkflowFactory:
     def create_seo_optimization_workflow(self):
         from seo_agents.seo_optimization.seo_optimization_workflow import SeoOptimizationWorkflow
         return SeoOptimizationWorkflow()
+
+    def create_off_page_seo_workflow(self):
+        from seo_agents.off_page_seo.off_page_seo_workflow import OffPageSeoWorkflow
+        return OffPageSeoWorkflow()
 
     def create_report_bundle_writer(self):
         from seo_agents.report_publishing.report_bundle_writer import ReportBundleWriter

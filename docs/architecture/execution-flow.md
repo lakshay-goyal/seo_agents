@@ -41,12 +41,14 @@ flowchart LR
     install --> explore["3 explore<br/>CodebaseExplorationWorkflow"]
     explore --> kw["4 keywords<br/>KeywordResearchWorkflow"]
     kw --> op["5 optimize (on-page + technical)<br/>SeoOptimizationWorkflow"]
-    op --> bundle["6 bundle<br/>ReportBundleWriter"]
+    op --> off["6 off-page<br/>OffPageSeoWorkflow"]
+    off --> bundle["7 bundle<br/>ReportBundleWriter"]
     bundle --> E((END))
 ```
 
-Steps 1-3 and 6 must succeed. Steps 4 and 5 catch exceptions, record them in `state.errors`, and the run continues
-so the exploration reports are still published. Keyword research runs before on-page because the on-page
+Steps 1-3 and 7 must succeed. Steps 4, 5 and 6 catch exceptions, record them in `state.errors`, and the run continues
+so the exploration reports are still published. Off-page runs after on-page: it works on other people's websites
+(prospects, publishers, live links), reads the keyword business profile, and keeps its own ledger. Keyword research runs before on-page because the on-page
 `keyword_plan` check (`KeywordPlacementCheck`) reads `seo_reports/keywords/keyword_map.json`.
 
 ## 3. Each workflow's LangGraph nodes
@@ -96,7 +98,18 @@ constructor received.
 - `qa`: `QaConsolidationCheck` dedups across all checks. `site`: `SiteWideChangeBuilder`.
 - `articles`: `ArticleGenerationPipeline` (`SEO_ONPAGE_ARTICLES`, 0 = off). `write`: `OnpageReportWriter` -> `seo_reports/onpage/`.
 
-### Step 6: bundle
+### Step 6: `off_page_seo/off_page_seo_workflow.py` (`OffPageSeoWorkflow`)
+
+```
+load -> competitors -> discover (9 strategies) -> deduplicate -> evaluate -> prioritize -> outreach -> ledger -> monitor -> measure -> write
+```
+
+Nodes are built in graph order by `OffPageNodeFactory`; components (page client, search, backlink provider, Hunter,
+GSC, GA4, model writer, settings) are injected or built by `OffPageComponentFactory`. Output: `seo_reports/offpage/`
+(including `ledger.json`). Nothing is sent: approval and sending are CLI subcommands. Details:
+[`off_page_seo/README.md`](../../src/seo_agents/off_page_seo/README.md).
+
+### Step 7: bundle
 
 `report_publishing/report_bundle_writer.py` (`ReportBundleWriter`) collects the report files into one bundle JSON and prints its path as `SEO_BUNDLE=`.
 
@@ -123,9 +136,15 @@ python -m seo_agents.keyword_research /path/to/site/seo_reports [--country US] [
 # step 5: on-page + technical proposals -> seo_reports/onpage/
 python -m seo_agents.seo_optimization /path/to/site/seo_reports [--site-url URL] [--pages ID|URL ...] \
     [--run-date YYYY-MM-DD] [--out DIR] [--publish]
+
+# step 6: off-page opportunities, drafts, ledger -> seo_reports/offpage/ (then human actions on the ledger)
+python -m seo_agents.off_page_seo run /path/to/site/seo_reports [--site-url URL] [--competitor rival.com ...] [--strategies a,b]
+python -m seo_agents.off_page_seo monitor /path/to/site/seo_reports
+python -m seo_agents.off_page_seo approve <id> --by NAME ; python -m seo_agents.off_page_seo send <id> --confirm
 ```
 
-Requirements: `keyword_research` and `seo_optimization` exit if `OPENROUTER_API_KEY` is unset. Provider keys
+Requirements: `keyword_research` and `seo_optimization` exit if `OPENROUTER_API_KEY` is unset. `off_page_seo` needs no
+key at all (keyless search + robots-aware page fetches; templates instead of model drafts). Provider keys
 (`DATAFORSEO_*`, `GOOGLE_ADS_*`, `GSC_*`) and `TYPESAFE_API_KEY` are optional; without them keyword research runs
 degraded and data-dependent keywords become `review`. `seo_optimization --publish` commits `seo_reports/onpage/` and pushes the
 current branch (`seo_optimization/optimization_report_output/onpage_reports_git_publisher.py`).

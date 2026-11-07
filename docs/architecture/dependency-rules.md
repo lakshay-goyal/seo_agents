@@ -15,14 +15,20 @@ Paths are relative to `src/seo_agents/`. `tests/test_import_boundaries.py` enfor
 | read side | `exploration_report_reader` | `shared/` | any stage package, clients |
 | step 3 | `codebase_exploration` | clients, `shared/` | every other stage, sandbox, publishing, pipeline |
 | step 4 | `keyword_research` | reader, clients, `shared/` | `seo_optimization`, `codebase_exploration`, sandbox, publishing, pipeline |
-| step 5 | `seo_optimization` | reader, `keyword_research`, clients, `shared/` | `codebase_exploration`, sandbox, publishing, pipeline |
+| step 5 | `seo_optimization` | reader, `keyword_research`, clients, `shared/` | `codebase_exploration`, `off_page_seo`, sandbox, publishing, pipeline |
+| step 6 | `off_page_seo` | reader, clients, `shared/` (+ one documented exception below) | `codebase_exploration`, `keyword_research`, `seo_optimization`, sandbox, publishing, pipeline |
 | sandbox | `docker_sandbox` | pipeline (entrypoint), `report_publishing`, `codebase_exploration` (step-2 installer), `shared/` | `keyword_research`, `seo_optimization`, reader |
 | publishing | `report_publishing` | `docker_sandbox` (runners), `codebase_exploration` report contracts, `shared/` | `keyword_research`, `seo_optimization`, reader, pipeline |
 | composition root | `seo_pipeline` | every stage (through `SeoStageWorkflowFactory`, lazily) | - |
 | composition root | `main.py` | `docker_sandbox`, `shared/` | every stage, reader, pipeline, publishing |
 
 Data flows between stages only through files in `seo_reports/`: step 3 writes them, `exploration_report_reader`
-reads them for steps 4 and 5, and step 5 also reads `seo_reports/keywords/keyword_map.json`.
+reads them for steps 4, 5 and 6, and steps 5 and 6 also read `seo_reports/keywords/keyword_map.json` (through the
+reader's `ExplorationReports.keyword_map`).
+
+Documented exception (`ALLOWED` in the test): `off_page_seo/off_page_component_factory.py` lazily imports the content
+studio's keyless `DuckDuckGoWebSearch` (`seo_optimization/new_article_generation/duckduckgo_web_search.py`) instead of
+duplicating it.
 
 ## Rules inside a stage (enforced)
 
@@ -63,7 +69,13 @@ modules. An exception to a rule would be added as a `(module, imported)` pair to
 | Served-site HTTP baseline (one URL per isolated worker, redirects recorded) | `codebase_exploration/live_site_measurement/http_probe.py` (`fetch_baseline`) | site model, `live_site_measurement/page_renderer.py`, `live_site_measurement/live_site_probes.py` |
 | Playwright rendering | `codebase_exploration/live_site_measurement/page_renderer.py` | site model |
 | Lighthouse CLI / PageSpeed Insights API | `codebase_exploration/live_site_measurement/lighthouse_audit.py` | site model |
-| Competitor page fetch, DuckDuckGo HTML fallback | `seo_optimization/new_article_generation/competitor_fetcher.py`, `duckduckgo_web_search.py` | `CompetitorResearch`, `ArticleGenerationPipeline` |
+| Competitor page fetch, DuckDuckGo HTML fallback | `seo_optimization/new_article_generation/competitor_fetcher.py`, `duckduckgo_web_search.py` | `CompetitorResearch`, `ArticleGenerationPipeline`, off-page discovery search (keyless default) |
+| Public web pages for off-page (robots-aware, per-host delay, no-cache verification) | `external_service_clients/off_page_data_apis/public_web_page_client.py` | off-page discovery, inspection, `BacklinkVerifier` |
+| DataForSEO Backlinks API / SERP as web search | `external_service_clients/off_page_data_apis/dataforseo_backlinks_client.py`, `dataforseo_web_search.py` | off-page competitor gap, broken competitor links, competitors |
+| Hunter Domain Search | `external_service_clients/off_page_data_apis/hunter_domain_search_client.py` | `ContactRouteFinder` (role-based addresses by default) |
+| GA4 Data API | `external_service_clients/off_page_data_apis/google_analytics_data_client.py` | `OffPagePerformanceReporter` (referral sessions) |
+| Search Console page windows | `GoogleSearchConsoleClient.page_totals` | `OffPagePerformanceReporter` |
+| SMTP (opt-in, local CLI only) | `off_page_seo/outreach_ledger/outreach_senders.py` (`SmtpOutreachSender`) | `send --smtp` after the execution gate |
 
 Credentials come from environment variables (loaded from `.env` by `seo_agents/__init__.py`). The host forwards
 only allowlisted names into the container (`main.py`).
@@ -85,6 +97,7 @@ when an argument is omitted. Tests pass fakes, so the suite runs offline.
 | `ChatModelFactory` | `(verifier=None, usage_tracker_factory=None)` | `EnvironmentVerifier()`, `UsageTracker` (one per created model) |
 | `DataForSEOClient` / `GoogleAdsKeywordPlannerClient` / `GoogleSearchConsoleClient` | `(..., verifier=None)` | `EnvironmentVerifier()` (stateless: reads os.environ at call time) |
 | `JevDecisionModelClient` | `(*, api_key, ..., sdk_client=None, payload_log=None)` | TypeSafe SDK client, `PayloadLog(evidence_dir)` |
+| `OffPageSeoWorkflow` | `(*, component_factory=None, strategies=None, now=..., profile_builder=None, report_writer=None, node_factory_class=None, page_client=, web_search=, backlinks=, hunter=, search_console=, analytics=, llm_outreach_writer=, settings=)` | `OffPageComponentFactory()` builds each omitted component lazily; `OpportunityDiscoveryStrategyFactory`, `OffPageNodeFactory` |
 
 `keyword_research/keyword_research_protocols.py` defines the Protocols `ResearchToolkit`, `KeywordGenerator` and `KeywordJudge`;
 any object with those methods can be injected. `docker_sandbox/command_runners/command_runner.py` defines the

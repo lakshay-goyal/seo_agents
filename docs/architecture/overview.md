@@ -26,13 +26,14 @@ every package `__init__.py` lists its own files in reading order.
 src/seo_agents/
   main.py                      host CLI `seo-agents` (verify input, start the Docker sandbox, run the 2 phases)
   docker_sandbox/              steps 0-2: container lifecycle, command runners, clone, dependency install, phase entrypoint
-  seo_pipeline/                the 6 in-container steps: orchestrator, state, stage workflow factory
+  seo_pipeline/                the 7 in-container steps: orchestrator, state, stage workflow factory
   codebase_exploration/        step 3: SEO signal collectors, source analysis (incl. source_text_scanning/ cursor + scanner classes), live measurement, site model, report writers
   exploration_report_reader/   read side of seo_reports/ for steps 4-5 (loader, per-page context, head recipes, hosting)
   keyword_research/            step 4: data collection, candidate generation, evaluation, page assignment, report output
   seo_optimization/            step 5: check framework, on-page / technical / QA checks, change proposals, new articles
-  report_publishing/           step 6 + publish phase: bundle, commit budget, PR body, GitHub PR
-  external_service_clients/    adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/
+  off_page_seo/                step 6: link opportunities, credibility + spam risk, approval-gated outreach, ledger, live link checks, measurement
+  report_publishing/           step 7 + publish phase: bundle, commit budget, PR body, GitHub PR
+  external_service_clients/    adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/
   shared/config/               model per agent, tool registry, prompts/, signal_profiles/, env loading, head-tag recipes
   shared/errors/               exceptions.py, exit_codes.py, error_reporting.py (describe_error, log_failure, attempt, ...)
   shared/precondition_verifiers/  github_verifier.py, environment_verifier.py, input_verifier.py
@@ -45,7 +46,10 @@ src/seo_agents/
 | Factory | Key | Builds | File |
 | --- | --- | --- | --- |
 | `CommandRunnerFactory` | `'docker'` / `'local'` | where shell commands run | `docker_sandbox/command_runners/command_runner_factory.py` |
-| `SeoStageWorkflowFactory` | one method per step | cloner, installer, the three stage workflows, bundle writer | `seo_pipeline/seo_stage_workflow_factory.py` |
+| `SeoStageWorkflowFactory` | one method per step | cloner, installer, the four stage workflows, bundle writer | `seo_pipeline/seo_stage_workflow_factory.py` |
+| `OffPageComponentFactory` | one method per component | page client, web search, backlinks, Hunter, GSC, GA4, outreach writer, settings | `off_page_seo/off_page_component_factory.py` |
+| `OpportunityDiscoveryStrategyFactory` | strategy `name` | 9 off-page discovery strategies in run order | `off_page_seo/opportunity_discovery/opportunity_discovery_strategy_factory.py` |
+| `OffPageNodeFactory` | graph order | the 11 off-page workflow nodes | `off_page_seo/off_page_nodes/off_page_node_factory.py` |
 | `SeoSignalCollectorFactory` | collector `name` | 17 collectors in run order, grouped by SEO area | `codebase_exploration/seo_signal_collectors/seo_signal_collector_factory.py` |
 | `SeoCheckFactory` | check `name` / category | 21 checks in run order (on-page, technical, QA) | `seo_optimization/seo_check_framework/seo_check_factory.py` |
 | `KeywordResearchComponentFactory` | component | toolkit, generator, judge | `keyword_research/keyword_research_component_factory.py` |
@@ -159,10 +163,12 @@ the proposals) and `qa_consolidation_check.py` (always last: scope gate, dedup, 
 | Output files, on-page PR push | `seo_optimization/optimization_report_output/` |
 | Change operations, limits and validators (incl. article limits), model calls | `seo_optimization/change_proposals/`, `seo_optimization/content_validation/`, `seo_optimization/llm_content_writer/` |
 
+| Off-page SEO (step 6): discovery, credibility + spam risk, outreach drafts, ledger, live link verification, measurement | `off_page_seo/` ([README](../../src/seo_agents/off_page_seo/README.md)), clients in `external_service_clients/off_page_data_apis/` |
+
 ### Not covered
 
-There is no off-page proposal step: off-page signals (brand/entity, local business, shareable assets) are only
-collected in `codebase_exploration/seo_signal_collectors/off_page_seo_signals/`. No backlink audit, link building or
-domain authority data.
+Off-page SEO never acts on its own: it prepares outreach and records human actions; nothing is sent, submitted or
+posted without `approve` + `send --confirm`. It has no complete backlink inventory (Search Console's Links report has
+no API; third-party backlink data needs a DataForSEO Backlinks subscription).
 Competitor content research is the only competitor feature: it reads the pages that rank for a page's keywords
 to compare structure and depth. `KEYWORD_SITE_AUTHORITY` is a manual setting, not measured data.

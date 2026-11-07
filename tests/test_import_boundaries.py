@@ -10,11 +10,13 @@ Layers, bottom to top (a package may import only from the layers below it):
     codebase_exploration    (step 3)    no other stage; source_code_analysis is its bottom layer; collectors and
                                         live_site_measurement never reach up into site_model or report writers
     keyword_research        (step 4)    never imports seo_optimization, codebase_exploration or the sandbox
+    off_page_seo            (step 6)    reads seo_reports/ through exploration_report_reader; never imports another stage
+                                        except the content studio's keyless DuckDuckGoWebSearch (one documented exception)
     seo_optimization        (step 5)    never imports codebase_exploration or the sandbox; on-page / technical
                                         checks never import new_article_generation; its building blocks
                                         (llm_content_writer, content_validation, change_proposals,
                                         json_ld_structured_data) never import the check framework or outputs
-    docker_sandbox, report_publishing   sandbox + publishing; never import keyword_research or seo_optimization
+    docker_sandbox, report_publishing   sandbox + publishing; never import keyword_research, seo_optimization or off_page_seo
     seo_pipeline, main                  composition roots; main (host side) only starts the docker sandbox
 """
 
@@ -27,6 +29,7 @@ import pytest
 SRC = Path(__file__).parents[1] / 'src'
 PKG = SRC / 'seo_agents'
 FEATURES = ('seo_agents.codebase_exploration', 'seo_agents.keyword_research', 'seo_agents.seo_optimization',
+            'seo_agents.off_page_seo',
             'seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
             'seo_agents.seo_pipeline', 'seo_agents.main')
 
@@ -65,8 +68,14 @@ def under(name, prefix):
 
 
 # Known, documented exceptions as (module, imported) pairs (docs/architecture/dependency-rules.md).
-# Currently none. Adding to this set is a design decision.
-ALLOWED = set()
+# Adding to this set is a design decision.
+ALLOWED = {
+    # off-page reuses the content studio's keyless web search instead of duplicating it (lazy import in the factory)
+    ('seo_agents.off_page_seo.off_page_component_factory',
+     'seo_agents.seo_optimization.new_article_generation.duckduckgo_web_search'),
+    ('seo_agents.off_page_seo.off_page_component_factory',
+     'seo_agents.seo_optimization.new_article_generation.duckduckgo_web_search.DuckDuckGoWebSearch'),
+}
 
 
 def violations(source_prefix, forbidden):
@@ -81,18 +90,21 @@ def test_every_module_imports(module):
 
 CE = 'seo_agents.codebase_exploration'
 SO = 'seo_agents.seo_optimization'
+OP = 'seo_agents.off_page_seo'
 
 RULES = [
     # ---- top-level layers
     ('seo_agents.main', ('seo_agents.codebase_exploration', 'seo_agents.keyword_research', 'seo_agents.seo_optimization',
                          'seo_agents.exploration_report_reader', 'seo_agents.seo_pipeline', 'seo_agents.report_publishing')),
-    (CE, ('seo_agents.keyword_research', SO, 'seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox',
+    (CE, ('seo_agents.keyword_research', SO, OP, 'seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox',
           'seo_agents.report_publishing', 'seo_agents.seo_pipeline')),
-    ('seo_agents.keyword_research', (SO, CE, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
+    ('seo_agents.keyword_research', (SO, CE, OP, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
                                      'seo_agents.seo_pipeline')),
-    (SO, (CE, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing', 'seo_agents.seo_pipeline')),
-    ('seo_agents.docker_sandbox', ('seo_agents.keyword_research', SO, 'seo_agents.exploration_report_reader')),
-    ('seo_agents.report_publishing', ('seo_agents.keyword_research', SO, 'seo_agents.exploration_report_reader',
+    (SO, (CE, OP, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing', 'seo_agents.seo_pipeline')),
+    (OP, (CE, SO, 'seo_agents.keyword_research', 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
+          'seo_agents.seo_pipeline')),
+    ('seo_agents.docker_sandbox', ('seo_agents.keyword_research', SO, OP, 'seo_agents.exploration_report_reader')),
+    ('seo_agents.report_publishing', ('seo_agents.keyword_research', SO, OP, 'seo_agents.exploration_report_reader',
                                       'seo_agents.seo_pipeline')),
     ('seo_agents.exploration_report_reader', tuple(f for f in FEATURES if f != 'seo_agents.exploration_report_reader')
      + ('seo_agents.external_service_clients',)),

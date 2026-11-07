@@ -1,4 +1,4 @@
-"""The orchestrator runs its six steps in order, carries state between them and survives optional-step failures."""
+"""The orchestrator runs its seven steps in order, carries state between them and survives optional-step failures."""
 
 import json
 import unittest
@@ -36,13 +36,17 @@ def fake_steps(calls, *, keywords_error=None):
         calls.append("onpage")
         return {"onpage_dir": state.reports_dir + "/onpage"}
 
+    def offpage(state):
+        calls.append("offpage")
+        return {"offpage_dir": state.reports_dir + "/offpage"}
+
     def bundle(state):
         calls.append("bundle")
         return {"bundle_path": "/tmp/bundle.json"}
 
     return {"clone_repository": clone, "install_dependencies": install, "explore_repository": explore,
             "research_keywords": keywords, "propose_onpage_and_technical_seo_changes": onpage,
-            "write_report_bundle": bundle}
+            "find_and_track_off_page_opportunities": offpage, "write_report_bundle": bundle}
 
 
 def as_methods(steps):
@@ -58,17 +62,18 @@ class PipelineOrderTests(unittest.TestCase):
     def test_steps_run_in_order_and_share_state(self):
         calls = []
         state = self.run_with(fake_steps(calls))
-        self.assertEqual(calls, ["clone", "install", "explore", "keywords", "onpage", "bundle"])
+        self.assertEqual(calls, ["clone", "install", "explore", "keywords", "onpage", "offpage", "bundle"])
         self.assertIsInstance(state, SeoPipelineState)
         self.assertEqual(state.keywords_dir, "/tmp/repo/seo_reports/keywords")
         self.assertEqual(state.onpage_dir, "/tmp/repo/seo_reports/onpage")
+        self.assertEqual(state.offpage_dir, "/tmp/repo/seo_reports/offpage")
         self.assertEqual(state.bundle_path, "/tmp/bundle.json")
         self.assertEqual(state.errors, [])
 
     def test_optional_step_failure_is_recorded_and_run_continues(self):
         calls = []
         state = self.run_with(fake_steps(calls, keywords_error="no API key"))
-        self.assertEqual(calls[-2:], ["onpage", "bundle"])
+        self.assertEqual(calls[-3:], ["onpage", "offpage", "bundle"])
         self.assertIsNone(state.keywords_dir)
         self.assertEqual(state.errors, ["keywords: no API key"])
 
@@ -90,6 +95,13 @@ class PipelineOrderTests(unittest.TestCase):
                         side_effect=RuntimeError("boom")):
             changes = SeoPipelineOrchestrator().research_keywords(state)
         self.assertEqual(changes, {"errors": ["keywords: RuntimeError: boom"]})
+
+    def test_real_off_page_step_records_exceptions(self):
+        state = SeoPipelineState(github_url="https://github.com/o/r", reports_dir="/nowhere")
+        with mock.patch("seo_agents.off_page_seo.off_page_seo_workflow.OffPageSeoWorkflow.run",
+                        side_effect=RuntimeError("boom")):
+            changes = SeoPipelineOrchestrator().find_and_track_off_page_opportunities(state)
+        self.assertEqual(changes, {"errors": ["offpage: RuntimeError: boom"]})
 
 
 class FakeStageWorkflowFactory:
@@ -140,6 +152,15 @@ class FakeStageWorkflowFactory:
                 return {"out_dir": reports_dir + "/onpage"}
         return SeoOptimization()
 
+    def create_off_page_seo_workflow(self):
+        calls = self.calls
+
+        class OffPage:
+            def run(self, reports_dir, site_url=None):
+                calls.append("offpage " + reports_dir)
+                return {"out_dir": reports_dir + "/offpage"}
+        return OffPage()
+
     def create_report_bundle_writer(self):
         calls = self.calls
 
@@ -159,7 +180,7 @@ class StageWorkflowFactoryInjectionTests(unittest.TestCase):
         state = orchestrator.run_pipeline("https://github.com/o/r", build=False, render=False,
                                           stage_workflow_factory=FakeStageWorkflowFactory(calls))
         self.assertEqual(calls, ["clone https://github.com/o/r", "explore /tmp/repo", "onpage /tmp/repo/seo_reports",
-                                 "bundle cccc"])
+                                 "offpage /tmp/repo/seo_reports", "bundle cccc"])
         self.assertEqual(state.errors, ["keywords: RuntimeError: no API key"])
         self.assertEqual(state.bundle_path, "/tmp/bundle.json")
 
@@ -183,15 +204,17 @@ class ReportBundleTests(unittest.TestCase):
     def test_collects_every_report_folder(self):
         with TemporaryDirectory() as tmp:
             reports = Path(tmp) / "seo_reports"
-            for folder in ("site_model", "exploration", "keywords", "onpage"):
+            for folder in ("site_model", "exploration", "keywords", "onpage", "offpage"):
                 (reports / folder).mkdir(parents=True)
                 (reports / folder / "index.json").write_text("{}")
             (reports / "repo_context.json").write_text("{}")
             files = report_bundle.report_files(tmp, site_model_dir=reports / "site_model",
                                                keywords_dir=reports / "keywords", onpage_dir=reports / "onpage",
+                                               offpage_dir=reports / "offpage",
                                                repo_context_path=reports / "repo_context.json")
         self.assertEqual(sorted(files), ["seo_reports/exploration/index.json", "seo_reports/keywords/index.json",
-                                         "seo_reports/onpage/index.json", "seo_reports/repo_context.json",
+                                         "seo_reports/offpage/index.json", "seo_reports/onpage/index.json",
+                                         "seo_reports/repo_context.json",
                                          "seo_reports/site_model/index.json"])
 
     def test_write_bundle_scrubs_local_paths(self):

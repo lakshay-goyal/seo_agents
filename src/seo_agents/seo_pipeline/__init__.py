@@ -1,4 +1,4 @@
-"""SEO pipeline: the six-step run that happens inside the sandbox container (clone -> ... -> report bundle).
+"""SEO pipeline: the seven-step run that happens inside the sandbox container (clone -> ... -> report bundle).
 
 Files, in reading order:
     seo_pipeline_orchestrator.py   SeoPipelineOrchestrator: one method per step, explicit LangGraph edges;

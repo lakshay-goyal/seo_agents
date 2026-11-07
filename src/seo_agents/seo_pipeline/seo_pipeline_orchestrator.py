@@ -10,17 +10,23 @@ step 6.
       -> explore      3. explore the repository -> seo_reports/*.json (incl. Lighthouse / Web Vitals measurements)
       -> keywords     4. keyword research for every page; the Jev judge accepts or rejects each keyword
       -> onpage       5. on-page content + technical SEO change proposals (performance, security, crawlability, ...)
-      -> bundle       6. collect every report into one bundle JSON for the publish phase
+      -> offpage      6. off-page SEO: link opportunities, credibility + spam risk, approval-gated outreach drafts,
+                         live checks of reported links, measurement (nothing is sent or submitted)
+      -> bundle       7. collect every report into one bundle JSON for the publish phase
     END
 
 Every step is one method of SeoPipelineOrchestrator: it receives the SeoPipelineState, calls ONE workflow or tool
 (created by SeoStageWorkflowFactory, passed in through the constructor), and returns only the fields it changed.
-Steps 1-3 and 6 must succeed (an exception stops the run). Steps 4-5 are allowed to fail: the error is recorded in
+Steps 1-3 and 7 must succeed (an exception stops the run). Steps 4-6 are allowed to fail: the error is recorded in
 `errors` and the exploration reports are still published.
 
 Why on-page and technical SEO are one step: both are checks of the same SeoOptimizationWorkflow, whose final QA
 check removes duplicates across ALL checks and writes one seo_reports/onpage/ folder. Keyword research runs first
 because the on-page `keyword_plan` check reads seo_reports/keywords/keyword_map.json.
+
+Why off-page is its own step after on-page: it works on OTHER people's websites (prospects, publishers, live links),
+not on the client's pages, so it shares no checks with step 5. It reads the keyword business profile (brand, topics)
+from step 4 and the site pages from step 3, and keeps its own ledger in seo_reports/offpage/ledger.json.
 """
 
 import os
@@ -35,7 +41,7 @@ from seo_agents.shared.workflow_support.step_logger import done, log, start
 
 
 class SeoPipelineOrchestrator:
-    """The six pipeline steps as methods, wired into one straight LangGraph line by build_graph()."""
+    """The seven pipeline steps as methods, wired into one straight LangGraph line by build_graph()."""
 
     def __init__(self, stage_workflow_factory=None):
         self.stage_workflow_factory = stage_workflow_factory or SeoStageWorkflowFactory()
@@ -103,12 +109,23 @@ class SeoPipelineOrchestrator:
             return {"errors": state.errors + [log_failure("onpage", error, limit=300)]}
         return {"onpage_dir": result.get("out_dir")}
 
+    def find_and_track_off_page_opportunities(self, state):
+        """Step 6: off-page SEO -> seo_reports/offpage/ (opportunities, evidence, drafts awaiting approval, ledger).
+
+        Nothing is sent, submitted or posted; a person approves and sends outreach with the off_page_seo CLI."""
+        try:
+            workflow = self.stage_workflow_factory.create_off_page_seo_workflow()
+            result = workflow.run(state.reports_dir, site_url=state.site_url)
+        except Exception as error:  # noqa: BLE001 - optional step: the exploration PR still opens
+            return {"errors": state.errors + [log_failure("offpage", error, limit=300)]}
+        return {"offpage_dir": result.get("out_dir")}
+
     def write_report_bundle(self, state):
-        """Step 6: collect every report file into one bundle JSON that the publish phase turns into a PR."""
+        """Step 7: collect every report file into one bundle JSON that the publish phase turns into a PR."""
         bundle_writer = self.stage_workflow_factory.create_report_bundle_writer()
         files = bundle_writer.report_files(state.repo_path, site_model_dir=state.site_model_dir,
                                            keywords_dir=state.keywords_dir, onpage_dir=state.onpage_dir,
-                                           repo_context_path=state.repo_context_path)
+                                           offpage_dir=state.offpage_dir, repo_context_path=state.repo_context_path)
         bundle_path = bundle_writer.write_bundle(state.github_url, state.commit_sha, state.repo_path, files,
                                                  state.legacy_reports)
         return {"bundle_path": bundle_path}
@@ -117,25 +134,27 @@ class SeoPipelineOrchestrator:
     def build_graph(self):
         graph = StateGraph(SeoPipelineState)
 
-        graph.add_node("clone", logged("1/6 clone", self.clone_repository))
-        graph.add_node("install", logged("2/6 install dependencies", self.install_dependencies))
-        graph.add_node("explore", logged("3/6 explore repository", self.explore_repository))
-        graph.add_node("keywords", logged("4/6 keyword research", self.research_keywords))
-        graph.add_node("onpage", logged("5/6 on-page + technical SEO", self.propose_onpage_and_technical_seo_changes))
-        graph.add_node("bundle", logged("6/6 write bundle", self.write_report_bundle))
+        graph.add_node("clone", logged("1/7 clone", self.clone_repository))
+        graph.add_node("install", logged("2/7 install dependencies", self.install_dependencies))
+        graph.add_node("explore", logged("3/7 explore repository", self.explore_repository))
+        graph.add_node("keywords", logged("4/7 keyword research", self.research_keywords))
+        graph.add_node("onpage", logged("5/7 on-page + technical SEO", self.propose_onpage_and_technical_seo_changes))
+        graph.add_node("offpage", logged("6/7 off-page SEO", self.find_and_track_off_page_opportunities))
+        graph.add_node("bundle", logged("7/7 write bundle", self.write_report_bundle))
 
         graph.add_edge(START, "clone")
         graph.add_edge("clone", "install")
         graph.add_edge("install", "explore")
         graph.add_edge("explore", "keywords")
         graph.add_edge("keywords", "onpage")
-        graph.add_edge("onpage", "bundle")
+        graph.add_edge("onpage", "offpage")
+        graph.add_edge("offpage", "bundle")
         graph.add_edge("bundle", END)
 
         return graph.compile()
 
     def run(self, github_url, site_url=None, *, build=False, render=False):
-        """Run steps 1-6 and return the final SeoPipelineState (its `bundle_path` goes to the publish phase)."""
+        """Run steps 1-7 and return the final SeoPipelineState (its `bundle_path` goes to the publish phase)."""
         first = SeoPipelineState(github_url=github_url, site_url=site_url, build=build, render=render)
         final = self.build_graph().invoke(first)
         state = SeoPipelineState(**final)

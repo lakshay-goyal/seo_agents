@@ -42,6 +42,11 @@ class EnvironmentVerifier:
         if os.getenv(name) == '1':
             raise error(message)
 
+    def require_flag(self, name, message, error=ConfigurationError):
+        """Raise `error(message)` unless `name` is set to exactly '1' (an explicit opt-in switch)."""
+        if os.getenv(name) != '1':
+            raise error(message)
+
     def verify_model_tier(self, tier, allow_large=False):
         """Tier 'large' only offline: allow_large=True or SEO_ALLOW_LARGE=1."""
         if tier == 'large' and not (allow_large or os.getenv('SEO_ALLOW_LARGE') == '1'):

@@ -81,6 +81,21 @@ class GoogleSearchConsoleClient:
                              'ctr': row.get('ctr'), 'position': row.get('position')})
         return rows
 
+    def page_totals(self, page_url: str, start_date: str, end_date: str) -> dict:
+        """Clicks / impressions / ctr / position of one page for an explicit date window (off-page measurement).
+
+        {} when Search Console returned no row: UNKNOWN for that window (not indexed, below thresholds or no data),
+        never zero."""
+        self.verifier.require_credentials(self.available, 'gsc', ProviderError)
+        body = {'startDate': start_date, 'endDate': end_date, 'dimensions': ['page'], 'rowLimit': 10, 'type': 'web',
+                'dimensionFilterGroups': [{'filters': [{'dimension': 'page', 'operator': 'equals', 'expression': page_url}]}]}
+        data = self.transport.fetch('POST', self.endpoint, json_body=body,
+                                    headers={'Authorization': 'Bearer ' + self._token()}).data or {}
+        for row in data.get('rows') or []:
+            return {'clicks': row.get('clicks'), 'impressions': row.get('impressions'), 'ctr': row.get('ctr'),
+                    'position': row.get('position')}
+        return {}
+
     def page_queries(self, page_url: str) -> list[dict]:
         return self.query(page_url=page_url)
 

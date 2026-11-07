@@ -23,8 +23,8 @@ src/seo_agents/
 │   ├── container_phase_entrypoint.py       runs INSIDE the container: analyze | publish | all
 │   ├── git_repository_cloner.py            step 1: GitRepositoryCloner (fresh clone + commit SHA)
 │   └── repository_dependency_installer.py  step 2: npm / pnpm / yarn / bun install (only with --build)
-├── seo_pipeline/                   the 6 in-container steps, one method each (read this first)
-│   ├── seo_pipeline_orchestrator.py        SeoPipelineOrchestrator: clone -> install -> explore -> keywords -> optimize -> bundle
+├── seo_pipeline/                   the 7 in-container steps, one method each (read this first)
+│   ├── seo_pipeline_orchestrator.py        SeoPipelineOrchestrator: clone -> install -> explore -> keywords -> optimize -> offpage -> bundle
 │   ├── seo_pipeline_state.py               SeoPipelineState: what each step reads and writes
 │   └── seo_stage_workflow_factory.py       SeoStageWorkflowFactory: builds every step's workflow (swap it in tests)
 ├── codebase_exploration/           step 3: CodebaseExplorationWorkflow -> seo_reports/{repo_context.json, site_model/, exploration/}
@@ -56,8 +56,18 @@ src/seo_agents/
 │   ├── llm_content_writer/  content_validation/  json_ld_structured_data/   building blocks the checks use
 │   ├── new_article_generation/     competitor research + new blog articles
 │   └── optimization_report_output/ write seo_reports/onpage/ (+ optional git publish)
-├── report_publishing/              step 6 + publish phase: report bundle, commit budget, PR body, GitHub PR
-├── external_service_clients/       adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/
+├── off_page_seo/                   step 6: OffPageSeoWorkflow -> seo_reports/offpage/ (opportunities, drafts, ledger; never sends)
+│   ├── site_intelligence/          client profile from seo_reports/, business / search / link-profile competitors
+│   ├── opportunity_discovery/      9 strategies: competitor gap, resource pages, broken links, unlinked mentions, digital PR,
+│   │                               guest contributions, partnerships, business citations, community distribution
+│   ├── publisher_inspection/       HTML parsing + observed publisher signals (editorial, transparency, spam footprints)
+│   ├── opportunity_evaluation/     dedup, 6 weighted credibility factors, spam-risk rules, page matching, action categories
+│   ├── outreach_preparation/       public contact routes, evidence packet, template / model drafts, validator
+│   ├── outreach_ledger/            JSON ledger + state machine, execution gate (approval, opt-out, cooldown), senders
+│   ├── backlink_monitoring/        live link verification: present, rel, noindex, canonical, changed, lost
+│   └── performance_measurement/    funnel, verified links, GA4 referrals, Search Console before/after (correlation only)
+├── report_publishing/              step 7 + publish phase: report bundle, commit budget, PR body, GitHub PR
+├── external_service_clients/       adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/
 └── shared/                         bottom layer used by everything
     ├── config/                     model per agent, tool registry, prompts/, signal_profiles/, env loading
     ├── errors/                     exception types, exit codes, error reporting helpers
@@ -66,8 +76,9 @@ src/seo_agents/
                                     on-disk JSON cache, www-less host names
 ```
 
-Off-page SEO: signals are collected during exploration (`off_page_seo_signals/`); there is no off-page proposal
-check in step 5 yet.
+Off-page SEO: signals about the client are collected during exploration (`off_page_seo_signals/`); step 6
+(`off_page_seo/`, [README](src/seo_agents/off_page_seo/README.md), [ADR 0005](docs/decisions/0005-off-page-seo-stage.md))
+finds and judges external link opportunities, prepares approval-gated outreach and verifies real placements.
 
 ### Learning path
 
@@ -75,7 +86,8 @@ check in step 5 yet.
 2. `seo_pipeline/seo_stage_workflow_factory.py` — which class does each step.
 3. Each stage's own README: [`codebase_exploration/`](src/seo_agents/codebase_exploration/README.md),
    [`keyword_research/`](src/seo_agents/keyword_research/README.md),
-   [`seo_optimization/`](src/seo_agents/seo_optimization/README.md).
+   [`seo_optimization/`](src/seo_agents/seo_optimization/README.md),
+   [`off_page_seo/`](src/seo_agents/off_page_seo/README.md).
 4. Every package `__init__.py` lists its files in reading order.
 5. [`docs/refactoring/solid-module-review.md`](docs/refactoring/solid-module-review.md) — every module with its SOLID verdict.
 
