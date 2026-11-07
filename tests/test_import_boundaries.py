@@ -1,21 +1,21 @@
 """Package layering: every module imports, and the dependency rules between top-level packages hold.
 
-Layers (allowed direction ->):
-    config, runtime                    no feature package
-    errors                             runtime only (exception types, exit codes, error-handling helpers)
-    verification                       errors, runtime (precondition checks: GitHub, environment, CLI input)
-    infrastructure                     config, runtime (adapters for external services)
-    site_reports                       read side of the exploration JSON; no feature package, no infrastructure
-    repo_analysis                      feature; no other feature package; tools never import agents, evidence,
-                                       site_model, measurement or output; agents and measurement never import
-                                       site_model or output
-    keyword_research                   feature; never imports onpage, repo_analysis or sandbox
-    onpage                             feature; never imports repo_analysis or sandbox;
-                                       checks/on_page + checks/technical never import content_studio;
-                                       writer / validation / changes / structured_data never import checks,
-                                       content_studio or output
-    orchestrator, main, sandbox        composition roots; sandbox never imports keyword_research or onpage;
-                                       main never imports a stage package directly
+Layers, bottom to top (a package may import only from the layers below it):
+    shared/workflow_support             step logger, LangGraph reducers, ordered rule chain, JSON file cache, URL host names, UTC timestamps; imports nothing else
+    shared/errors                       exception types, exit codes, error reporting; imports workflow_support only
+    shared/precondition_verifiers       GitHub / environment / input checks; imports errors (+ workflow_support)
+    shared/config                       models, prompts, signal profiles, tool registry; no stage package
+    external_service_clients            OpenRouter LLM, keyword data APIs, TypeSafe Jev; shared/ only
+    exploration_report_reader           read side of seo_reports/ for steps 4-5; no stage package, no clients
+    codebase_exploration    (step 3)    no other stage; source_code_analysis is its bottom layer; collectors and
+                                        live_site_measurement never reach up into site_model or report writers
+    keyword_research        (step 4)    never imports seo_optimization, codebase_exploration or the sandbox
+    seo_optimization        (step 5)    never imports codebase_exploration or the sandbox; on-page / technical
+                                        checks never import new_article_generation; its building blocks
+                                        (llm_content_writer, content_validation, change_proposals,
+                                        json_ld_structured_data) never import the check framework or outputs
+    docker_sandbox, report_publishing   sandbox + publishing; never import keyword_research or seo_optimization
+    seo_pipeline, main                  composition roots; main (host side) only starts the docker sandbox
 """
 
 import ast
@@ -26,8 +26,9 @@ import pytest
 
 SRC = Path(__file__).parents[1] / 'src'
 PKG = SRC / 'seo_agents'
-FEATURES = ('seo_agents.repo_analysis', 'seo_agents.keyword_research', 'seo_agents.onpage', 'seo_agents.site_reports',
-            'seo_agents.sandbox', 'seo_agents.orchestrator', 'seo_agents.main')
+FEATURES = ('seo_agents.codebase_exploration', 'seo_agents.keyword_research', 'seo_agents.seo_optimization',
+            'seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
+            'seo_agents.seo_pipeline', 'seo_agents.main')
 
 
 def module_name(path):
@@ -78,40 +79,47 @@ def test_every_module_imports(module):
     importlib.import_module(module)
 
 
+CE = 'seo_agents.codebase_exploration'
+SO = 'seo_agents.seo_optimization'
+
 RULES = [
-    ('seo_agents.main', ('seo_agents.repo_analysis', 'seo_agents.keyword_research', 'seo_agents.onpage',
-                         'seo_agents.site_reports')),
-    ('seo_agents.repo_analysis', ('seo_agents.keyword_research', 'seo_agents.onpage', 'seo_agents.site_reports',
-                                  'seo_agents.sandbox')),
-    ('seo_agents.keyword_research', ('seo_agents.onpage', 'seo_agents.repo_analysis', 'seo_agents.sandbox')),
-    ('seo_agents.onpage', ('seo_agents.repo_analysis', 'seo_agents.sandbox')),
-    ('seo_agents.sandbox', ('seo_agents.keyword_research', 'seo_agents.onpage')),
-    ('seo_agents.site_reports', tuple(f for f in FEATURES if f != 'seo_agents.site_reports')
-     + ('seo_agents.infrastructure',)),
-    ('seo_agents.infrastructure', FEATURES),
-    ('seo_agents.config', FEATURES + ('seo_agents.infrastructure',)),
-    ('seo_agents.runtime', FEATURES + ('seo_agents.infrastructure',)),
-    ('seo_agents.errors', FEATURES + ('seo_agents.infrastructure', 'seo_agents.config', 'seo_agents.verification')),
-    ('seo_agents.verification', FEATURES + ('seo_agents.infrastructure', 'seo_agents.config')),
-    ('seo_agents.onpage.checks.on_page', ('seo_agents.onpage.content_studio',)),
-    ('seo_agents.onpage.checks.technical', ('seo_agents.onpage.content_studio',)),
-    # onpage building blocks sit below the checks, the content studio and the output writers
-    ('seo_agents.onpage.writer', ('seo_agents.onpage.content_studio', 'seo_agents.onpage.checks')),
-    ('seo_agents.onpage.validation', ('seo_agents.onpage.checks', 'seo_agents.onpage.content_studio',
-                                      'seo_agents.onpage.writer', 'seo_agents.onpage.output')),
-    ('seo_agents.onpage.changes', ('seo_agents.onpage.checks', 'seo_agents.onpage.content_studio',
-                                   'seo_agents.onpage.output')),
-    ('seo_agents.onpage.structured_data', ('seo_agents.onpage.checks', 'seo_agents.onpage.content_studio',
-                                           'seo_agents.onpage.output')),
-    # repo_analysis: tools are the bottom layer; agents and measurement never reach up into the site model or output
-    ('seo_agents.repo_analysis.tools', ('seo_agents.repo_analysis.agents', 'seo_agents.repo_analysis.evidence',
-                                        'seo_agents.repo_analysis.site_model', 'seo_agents.repo_analysis.measurement',
-                                        'seo_agents.repo_analysis.output')),
-    ('seo_agents.repo_analysis.agents', ('seo_agents.repo_analysis.site_model', 'seo_agents.repo_analysis.output',
-                                         'seo_agents.repo_analysis.measurement')),
-    ('seo_agents.repo_analysis.measurement', ('seo_agents.repo_analysis.agents', 'seo_agents.repo_analysis.site_model',
-                                              'seo_agents.repo_analysis.output', 'seo_agents.repo_analysis.evidence')),
-    ('seo_agents.repo_analysis.output', ('seo_agents.repo_analysis.agents',)),
+    # ---- top-level layers
+    ('seo_agents.main', ('seo_agents.codebase_exploration', 'seo_agents.keyword_research', 'seo_agents.seo_optimization',
+                         'seo_agents.exploration_report_reader', 'seo_agents.seo_pipeline', 'seo_agents.report_publishing')),
+    (CE, ('seo_agents.keyword_research', SO, 'seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox',
+          'seo_agents.report_publishing', 'seo_agents.seo_pipeline')),
+    ('seo_agents.keyword_research', (SO, CE, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
+                                     'seo_agents.seo_pipeline')),
+    (SO, (CE, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing', 'seo_agents.seo_pipeline')),
+    ('seo_agents.docker_sandbox', ('seo_agents.keyword_research', SO, 'seo_agents.exploration_report_reader')),
+    ('seo_agents.report_publishing', ('seo_agents.keyword_research', SO, 'seo_agents.exploration_report_reader',
+                                      'seo_agents.seo_pipeline')),
+    ('seo_agents.exploration_report_reader', tuple(f for f in FEATURES if f != 'seo_agents.exploration_report_reader')
+     + ('seo_agents.external_service_clients',)),
+    ('seo_agents.external_service_clients', FEATURES),
+    ('seo_agents.shared.config', FEATURES + ('seo_agents.external_service_clients',)),
+    ('seo_agents.shared.workflow_support', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config',
+                                                       'seo_agents.shared.errors', 'seo_agents.shared.precondition_verifiers')),
+    ('seo_agents.shared.errors', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config',
+                                             'seo_agents.shared.precondition_verifiers')),
+    ('seo_agents.shared.precondition_verifiers', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config')),
+    # ---- seo_optimization: checks never use the article generator; building blocks sit below checks and outputs
+    (f'{SO}.on_page_seo_checks', (f'{SO}.new_article_generation',)),
+    (f'{SO}.technical_seo_checks', (f'{SO}.new_article_generation',)),
+    (f'{SO}.llm_content_writer', (f'{SO}.new_article_generation', f'{SO}.seo_check_framework')),
+    (f'{SO}.content_validation', (f'{SO}.seo_check_framework', f'{SO}.new_article_generation', f'{SO}.llm_content_writer',
+                                  f'{SO}.optimization_report_output')),
+    (f'{SO}.change_proposals', (f'{SO}.seo_check_framework', f'{SO}.new_article_generation', f'{SO}.optimization_report_output')),
+    (f'{SO}.json_ld_structured_data', (f'{SO}.seo_check_framework', f'{SO}.new_article_generation',
+                                       f'{SO}.optimization_report_output')),
+    # ---- codebase_exploration: source_code_analysis is the bottom layer; collectors and measurement never reach up
+    (f'{CE}.source_code_analysis', (f'{CE}.seo_signal_collectors', f'{CE}.deprecated_llm_category_extractors',
+                                    f'{CE}.site_model', f'{CE}.live_site_measurement', f'{CE}.exploration_report_writers')),
+    (f'{CE}.seo_signal_collectors', (f'{CE}.site_model', f'{CE}.exploration_report_writers', f'{CE}.live_site_measurement',
+                                     f'{CE}.deprecated_llm_category_extractors')),
+    (f'{CE}.live_site_measurement', (f'{CE}.seo_signal_collectors', f'{CE}.site_model', f'{CE}.exploration_report_writers',
+                                     f'{CE}.deprecated_llm_category_extractors')),
+    (f'{CE}.exploration_report_writers', (f'{CE}.seo_signal_collectors',)),
 ]
 
 
@@ -129,4 +137,11 @@ def test_allowed_exceptions_are_still_real():
 
 def test_scanner_sees_lazy_imports():
     """Guard against a vacuous pass: a known lazy (function-level) import must be detected."""
-    assert 'seo_agents.infrastructure.llm.usage_tracking' in imports_of('seo_agents.repo_analysis.site_model.site_model_builder')
+    assert 'seo_agents.external_service_clients.openrouter_llm.token_usage_tracking' in imports_of(
+        'seo_agents.codebase_exploration.site_model.site_model_assembly.site_facts_and_planning_index')
+
+
+def test_site_model_workflow_does_not_import_its_entry_point():
+    """explore_site (site_model_builder) starts SiteModelWorkflow; the workflow must not import back (no cycle)."""
+    assert 'seo_agents.codebase_exploration.site_model.site_model_builder' not in imports_of(
+        'seo_agents.codebase_exploration.site_model.site_model_workflow')

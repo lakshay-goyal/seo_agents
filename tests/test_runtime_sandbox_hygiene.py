@@ -7,9 +7,12 @@ import unittest
 from unittest.mock import patch
 
 from seo_agents import main as cli
-from seo_agents.sandbox.host_pipeline import phase_envs
-from seo_agents.sandbox.git.pull_request import commit_plan, run_branch, scrub_paths, summary_markdown
-from seo_agents.sandbox.runners import docker_sandbox as docker
+from seo_agents.docker_sandbox.host_side_sandbox_runner import phase_environments
+from seo_agents.report_publishing.commit_budget_planner import commit_plan
+from seo_agents.report_publishing.github_pull_request_publisher import run_branch
+from seo_agents.report_publishing.pull_request_body_renderer import summary_markdown
+from seo_agents.report_publishing.report_path_scrubber import scrub_paths
+from seo_agents.docker_sandbox.command_runners import docker_container_command_runner
 
 
 class DockerSecretsTests(unittest.TestCase):
@@ -26,8 +29,8 @@ class DockerSecretsTests(unittest.TestCase):
             class Proc:
                 stdout, stderr, returncode = 'ok', '', 0
             return Proc()
-        with patch.object(docker.subprocess, 'run', side_effect=fake_run):
-            result = docker.DockerSandbox('c1').run('echo hi', env={'GITHUB_TOKEN': 'ghp_secret'})
+        with patch.object(docker_container_command_runner.subprocess, 'run', side_effect=fake_run):
+            result = docker_container_command_runner.DockerContainerCommandRunner('c1').run('echo hi', env={'GITHUB_TOKEN': 'ghp_secret'})
         self.assertTrue(result.success)
         self.assertNotIn('-e', seen['cmd'])
         self.assertFalse(any('ghp_secret' in part for part in seen['cmd']))
@@ -37,20 +40,20 @@ class DockerSecretsTests(unittest.TestCase):
 
     def test_newline_values_are_refused(self):
         with self.assertRaises(ValueError):
-            docker.write_env_file({'A': 'x\nB=y'})
+            docker_container_command_runner.write_env_file({'A': 'x\nB=y'})
 
     def test_per_run_container_is_removed_and_limited(self):
-        command = docker.run_command('seo-agents-abc', env={})
+        command = docker_container_command_runner.docker_run_command('seo-agents-abc', env={})
         self.assertIn('--rm', command)
         for flag in ('--cpus', '--memory', '--pids-limit'):
             self.assertIn(flag, command)
         self.assertIn('no-new-privileges', command)
-        self.assertNotIn('--rm', docker.run_command('seo-agents-sandbox', reuse=True, env={}))
+        self.assertNotIn('--rm', docker_container_command_runner.docker_run_command('seo-agents-sandbox', reuse=True, env={}))
 
 
 class PhaseSplitTests(unittest.TestCase):
     def test_token_only_reaches_the_publish_phase(self):
-        analyze, publish = phase_envs({'GITHUB_TOKEN': 't', 'GH_TOKEN': 't', 'OPENROUTER_API_KEY': 'k', 'SEO_RENDER': '1'})
+        analyze, publish = phase_environments({'GITHUB_TOKEN': 't', 'GH_TOKEN': 't', 'OPENROUTER_API_KEY': 'k', 'SEO_RENDER': '1'})
         self.assertNotIn('GITHUB_TOKEN', analyze)
         self.assertNotIn('GH_TOKEN', analyze)
         self.assertEqual(analyze['OPENROUTER_API_KEY'], 'k')

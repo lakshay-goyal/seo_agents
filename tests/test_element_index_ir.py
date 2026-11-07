@@ -2,7 +2,7 @@
 
 import unittest
 
-from seo_agents.repo_analysis.tools.parsing.element_index import build_element_index
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_index_builder import build_element_index
 
 
 def index(files):

@@ -1,11 +1,12 @@
-"""KeywordMapper: cannibalization guard, one primary per page, clusters, content gaps. No network."""
+"""KeywordToPageAssigner: cannibalization guard, one primary per page, clusters, content gaps. No network."""
 
 import unittest
 
-from seo_agents.keyword_research.contracts import (BusinessProfile, Decision, JudgeVerdict, KeywordCandidate,
-                                                   KeywordEvidence, KeywordKind, KeywordRecord, Metric, PageBrief,
-                                                   RejectionCode, ResearchTargets, Source, Tail)
-from seo_agents.keyword_research.mapping.keyword_mapper import KeywordMapper
+from seo_agents.keyword_research.keyword_domain_models import (BusinessProfile, Decision, JudgeVerdict,
+                                                               KeywordCandidate, KeywordEvidence, KeywordKind,
+                                                               KeywordRecord, Metric, PageBrief, RejectionCode,
+                                                               ResearchTargets, Source, Tail)
+from seo_agents.keyword_research.keyword_page_assignment.keyword_to_page_assigner import KeywordToPageAssigner
 
 
 def page(pid, url, copy=()):
@@ -46,7 +47,7 @@ class CannibalizationTests(unittest.TestCase):
         judge = FakeJudge({frozenset({'hire react app developers', 'hire react app developer'}): 0.92})
         results = {'a': {'records': [record('a', 'hire react app developers', score=80, alignment=0.9)], 'status': 'done'},
                    'b': {'records': [record('b', 'hire react app developer', score=70, alignment=0.4)], 'status': 'done'}}
-        out = KeywordMapper(judge).map(PAGES, results, targets=TARGETS)
+        out = KeywordToPageAssigner(judge).map(PAGES, results, targets=TARGETS)
         self.assertEqual(judge.asked, [('hire react app developers', 'hire react app developer')])
         loser = next(r for r in out.records if r.candidate.page_id == 'b')
         self.assertEqual(loser.verdict.decision, Decision.REJECT)
@@ -63,7 +64,7 @@ class CannibalizationTests(unittest.TestCase):
         judge = FakeJudge({})
         results = {'a': {'records': [record('a', 'react app development agency')]},
                    'b': {'records': [record('b', 'react app development tutorial')]}}
-        out = KeywordMapper(judge).map(PAGES, results, targets=TARGETS)
+        out = KeywordToPageAssigner(judge).map(PAGES, results, targets=TARGETS)
         self.assertEqual(len(judge.asked), 1)
         self.assertEqual((out.plans['a'].primary, out.plans['b'].primary),
                          ('react app development agency', 'react app development tutorial'))
@@ -72,7 +73,7 @@ class CannibalizationTests(unittest.TestCase):
         judge = FakeJudge({})
         results = {'a': {'records': [record('a', 'react consulting', score=50)]},
                    'b': {'records': [record('b', 'react consulting', score=90, alignment=1.0)]}}
-        out = KeywordMapper(judge).map(PAGES, results, targets=TARGETS)
+        out = KeywordToPageAssigner(judge).map(PAGES, results, targets=TARGETS)
         self.assertEqual(judge.asked, [])
         self.assertEqual(out.plans['b'].primary, 'react consulting')
         self.assertIsNone(out.plans['a'].primary)
@@ -81,7 +82,7 @@ class CannibalizationTests(unittest.TestCase):
         results = {'a': {'records': [record('a', 'react consulting', score=90, alignment=1.0)]},
                    'b': {'records': [record('b', 'react consulting', score=40),
                                      record('b', 'react performance tips guide', KeywordKind.SECONDARY, score=55)]}}
-        out = KeywordMapper(FakeJudge({})).map(PAGES, results, targets=TARGETS)
+        out = KeywordToPageAssigner(FakeJudge({})).map(PAGES, results, targets=TARGETS)
         self.assertEqual(out.plans['b'].primary, 'react performance tips guide')
         self.assertEqual(out.plans['b'].secondary, [])
         self.assertEqual(out.plans['b'].status, 'partial')
@@ -89,7 +90,7 @@ class CannibalizationTests(unittest.TestCase):
     def test_extra_primaries_become_secondary_then_quota_full(self):
         results = {'a': {'records': [record('a', 'react agency berlin', score=90), record('a', 'react studio berlin', score=80),
                                      record('a', 'react shop berlin', score=70)]}}
-        out = KeywordMapper(FakeJudge({})).map({'a': PAGES['a']}, results, targets=TARGETS)
+        out = KeywordToPageAssigner(FakeJudge({})).map({'a': PAGES['a']}, results, targets=TARGETS)
         plan = out.plans['a']
         self.assertEqual((plan.primary, plan.secondary), ('react agency berlin', ['react studio berlin']))
         shop = next(r for r in out.records if r.candidate.keyword == 'react shop berlin')
@@ -103,7 +104,7 @@ class PlanTests(unittest.TestCase):
         results = {'a': {'records': [record('a', 'react tutorials')]},
                    'b': {'records': [record('b', 'react hooks tutorial for beginners')]},
                    'c': {'records': [record('c', 'contact a web agency')]}}
-        out = KeywordMapper(FakeJudge({})).map(pages, results, business=BusinessProfile('Acme', 'business', 'x'),
+        out = KeywordToPageAssigner(FakeJudge({})).map(pages, results, business=BusinessProfile('Acme', 'business', 'x'),
                                                targets=TARGETS)
         self.assertEqual(out.plans['a'].cluster['role'], 'pillar')
         self.assertEqual(out.plans['b'].cluster, {'role': 'cluster', 'pillar_url': '/react', 'related_urls': ['/react'],
@@ -118,7 +119,7 @@ class PlanTests(unittest.TestCase):
                    codes=[RejectionCode.QUOTA_FULL], source=Source.COMPETITOR_REVERSE),
             record('a', 'vue migration services', KeywordKind.SECONDARY, decision=Decision.REJECT,
                    codes=[RejectionCode.NOT_RELEVANT], source=Source.COMPETITOR_REVERSE)]}}
-        out = KeywordMapper(FakeJudge({})).map({'a': PAGES['a']}, results, targets=TARGETS)
+        out = KeywordToPageAssigner(FakeJudge({})).map({'a': PAGES['a']}, results, targets=TARGETS)
         self.assertEqual(out.plans['a'].content_gaps, ['react native consulting rates'])
 
 

@@ -1,6 +1,6 @@
 # ADR 0002: Shared `site_reports` package for reading exploration output
 
-Status: accepted (2026-11)
+Status: accepted (2026-11). Package and class names below are historical: superseded by [ADR 0004](0004-pipeline-aligned-layout.md).
 
 ## Context
 

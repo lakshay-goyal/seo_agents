@@ -1,5 +1,7 @@
 # Acceptance checklist
 
+> Historical document: written before the pipeline-aligned layout of [ADR 0004](../decisions/0004-pipeline-aligned-layout.md). Old paths map to new ones in [learning-layout-rename-map.md](learning-layout-rename-map.md).
+
 Built from the approved findings in [repository-audit.md](repository-audit.md); tasks in
 [refactoring-plan.md](refactoring-plan.md). A box is ticked only with recorded evidence. Status: **COMPLETE** (plus B1-B3 bug fixes, see follow-up section)
 (2026-11-06). Pre-refactor reference: a tarball of `src/ tests/ docs/ scripts/` taken before any change (the branch
@@ -65,7 +67,7 @@ files green.
 | C1 | [x] | `platform_change` defined once (`check_helpers`), `headers_where`/`HEADERS_WHERE` once (`site_reports/head_recipes`); lazy shims in `indexability_check`: 0 |
 | C2 | [x] | `CheckNode` gates on `self.check.depends_on`; `DEPENDS` 0 refs; docs updated |
 | C3 | [x] | grep: `ContentPolicy`, `OnpageHeadRecipes`, `served_as_spa_html`, `clean_keyword`, `FAQ_HEADING`, `OPS/STATUSES/SCOPES` gone; `selectable` noqa re-import gone; `contains_query` wrapper gone |
-| C4 | [x] | one def each: `human_date` (`article_renderer`), `shingles` (`content_validators`, re-exported by `article_rules`), `bare_host` (`check_helpers`), `LOGOISH` (`page_context_builder`) |
+| C4 | [x] | one def each: `human_date` (`article_renderer`), `shingles` (`content_validators`, re-exported by `article_rules`), `bare_host` (`check_helpers`), `LOGOISH` (`brand_and_site_type_detection`) |
 | C5 | [x] | `outcome` calls `change_state` |
 | C6 | [x] | one `strings_in(obj, skip)`; each caller passes its own skip set |
 | C7 | [x] | `page_headers(ctx)` once, used by security + performance |

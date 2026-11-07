@@ -1,5 +1,7 @@
 # Repository audit
 
+> Historical document: written before the pipeline-aligned layout of [ADR 0004](../decisions/0004-pipeline-aligned-layout.md). Old paths map to new ones in [learning-layout-rename-map.md](learning-layout-rename-map.md).
+
 Date: 2026-11-06. Branch: `refactor/oop-structure` (on top of the uncommitted feature-first layout move, ADR 0001).
 Spec: [architecture-spec.md](architecture-spec.md). Plan: [refactoring-plan.md](refactoring-plan.md).
 

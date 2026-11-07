@@ -8,13 +8,13 @@ from unittest import mock
 import pytest
 
 from seo_agents import main as cli
-from seo_agents.errors import (EXIT_INVALID_INPUT, CommandFailedError, ConfigurationError, InvalidInputError,
+from seo_agents.shared.errors import (EXIT_INVALID_INPUT, CommandFailedError, ConfigurationError, InvalidInputError,
                                PreconditionError, attempt, describe_error, exit_on_error, labelled_error, log_failure,
                                reject_input, require_success)
-from seo_agents.keyword_research.keyword_research import KeywordResearchConfigError
-from seo_agents.sandbox import container_entrypoint
-from seo_agents.sandbox.container_entrypoint import ContainerRequest
-from seo_agents.verification import EnvironmentVerifier, GitHubVerifier, InputVerifier
+from seo_agents.keyword_research.keyword_research_workflow import KeywordResearchConfigError
+from seo_agents.docker_sandbox import container_phase_entrypoint
+from seo_agents.docker_sandbox.container_phase_entrypoint import ContainerRequest
+from seo_agents.shared.precondition_verifiers import EnvironmentVerifier, GitHubVerifier, InputVerifier
 
 
 # ---------------------------------------------------------------- errors/
@@ -107,8 +107,8 @@ def test_environment_verifier():
 
 
 @pytest.mark.parametrize('argv, message', [
-    ([], 'usage: container_entrypoint.py'),
-    (['publish'], 'usage: container_entrypoint.py'),
+    ([], 'usage: container_phase_entrypoint.py'),
+    (['publish'], 'usage: container_phase_entrypoint.py'),
     (['analyze', 'https://github.com/a/b;rm'], "Refusing malformed GitHub URL: 'https://github.com/a/b;rm'"),
     (['', 'x'], "Refusing malformed GitHub URL: ''"),
 ])
@@ -137,7 +137,7 @@ def test_input_verifier_bundle_and_paths():
 
 # ---------------------------------------------------------------- CLI boundaries
 def test_seo_agents_cli_exit_codes():
-    with mock.patch.object(cli, 'create_sandbox') as create:
+    with mock.patch.object(cli.CommandRunnerFactory, 'create') as create:
         assert cli.main(['https://gitlab.com/a/b']) == 2
         with mock.patch.dict(os.environ, {'GITHUB_TOKEN': ''}), pytest.raises(ConfigurationError):
             cli.main(['https://github.com/a/b'])
@@ -146,15 +146,15 @@ def test_seo_agents_cli_exit_codes():
 
 def test_seo_agents_cli_closes_the_sandbox_on_failure():
     sandbox = mock.Mock()
-    with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 't'}), mock.patch.object(cli, 'create_sandbox', return_value=sandbox), \
-            mock.patch.object(cli.SandboxPipeline, 'run', side_effect=RuntimeError('boom')), pytest.raises(RuntimeError):
+    with mock.patch.dict(os.environ, {'GITHUB_TOKEN': 't'}), mock.patch.object(cli.CommandRunnerFactory, 'create', return_value=sandbox), \
+            mock.patch.object(cli.HostSideSandboxRunner, 'run', side_effect=RuntimeError('boom')), pytest.raises(RuntimeError):
         cli.main(['https://github.com/a/b'])
     sandbox.close.assert_called_once()
 
 
-def test_container_entrypoint_exits_with_the_verifier_message():
+def test_container_phase_entrypoint_exits_with_the_verifier_message():
     with pytest.raises(SystemExit) as raised:
-        container_entrypoint.main(['analyze', 'not-a-url'])
+        container_phase_entrypoint.main(['analyze', 'not-a-url'])
     assert raised.value.code == "Refusing malformed GitHub URL: 'not-a-url'"
 
 
@@ -211,7 +211,7 @@ def test_input_verifier_choices_snapshot_and_reports():
 
 
 def test_close_quietly_drops_cleanup_failures_only():
-    from seo_agents.errors import close_quietly
+    from seo_agents.shared.errors import close_quietly
     calls = []
     close_quietly(lambda: calls.append('closed'))
     close_quietly(None)
@@ -230,7 +230,7 @@ def test_spend_cap_hint_and_narrow_close():
     failed = SimpleNamespace(success=False, stdout='o', stderr='e')
     with pytest.raises(CommandFailedError, match='^Tool install failed\noe\nretry by hand$'):
         require_success(failed, 'Tool install failed\n', include_output=True, hint='\nretry by hand')
-    from seo_agents.errors import close_quietly
+    from seo_agents.shared.errors import close_quietly
     close_quietly(mock.Mock(side_effect=OSError('gone')), ignore=OSError)
     with pytest.raises(ValueError):
         close_quietly(mock.Mock(side_effect=ValueError('not ignored')), ignore=OSError)

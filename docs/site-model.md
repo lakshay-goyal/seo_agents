@@ -1,7 +1,7 @@
 # Site model contract (`seo-site-model/1.0`) and sharded exploration output (`seo-exploration/2.0`)
 
 Written to `seo_reports/site_model/` by `site_model.explore_site()` (also via
-`repo_analysis()` and the PR flow). Designed for an SEO execution agent that must act
+`run_codebase_exploration()` in `codebase_exploration/codebase_exploration_workflow.py` and the PR flow). Designed for an SEO execution agent that must act
 from JSON alone: plan from `index.json`, read `site.json` once, load one
 `pages/<id>.json` at a time.
 

@@ -1,7 +1,7 @@
 [project]
 name = "seo-agents"
 version = "0.1.0"
-description = "Add your description here"
+description = "Explore a website's GitHub repository for SEO, research keywords, propose on-page and technical SEO changes, and open a reports pull request."
 readme = "README.md"
 authors = [
     { name = "Lakshay Goyal", email = "lakshaygoyal201@gmail.com" }

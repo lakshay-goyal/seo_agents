@@ -4,15 +4,16 @@ import json
 
 import pytest
 
-from seo_agents.keyword_research.contracts import (BusinessProfile, Decision, JudgeVerdict, KeywordCandidate,
-                                                   KeywordEvidence, KeywordKind, KeywordRecord, Metric, PageBrief,
-                                                   Provenance, RejectionCode, ResearchTargets, SerpResult, SerpSnapshot,
-                                                   Source, Tail)
-from seo_agents.keyword_research.judge import HEURISTIC_MODE, JevError, JevKeywordJudge, JevResult
-from seo_agents.keyword_research.judge import jev_questions as jq
-from seo_agents.keyword_research.judge.gates import keyword_key, run_gates
-from seo_agents.infrastructure.typesafe.jev_client import JevClient
-from seo_agents.keyword_research.judge.scoring import WEIGHTS, composite_score, factor_scores
+from seo_agents.keyword_research.keyword_domain_models import (BusinessProfile, Decision, JudgeVerdict,
+                                                               KeywordCandidate, KeywordEvidence, KeywordKind,
+                                                               KeywordRecord, Metric, PageBrief, Provenance,
+                                                               RejectionCode, ResearchTargets, SerpResult,
+                                                               SerpSnapshot, Source, Tail)
+from seo_agents.keyword_research.keyword_evaluation import HEURISTIC_MODE, JevError, JevKeywordJudge, JevResult
+from seo_agents.keyword_research.keyword_evaluation import jev_question_catalog
+from seo_agents.keyword_research.keyword_evaluation.hard_rejection_gates import keyword_key, run_gates
+from seo_agents.external_service_clients.typesafe_jev.jev_decision_model_client import JevDecisionModelClient
+from seo_agents.keyword_research.keyword_evaluation.composite_keyword_score import WEIGHTS, composite_score, factor_scores
 
 PROV = Provenance(provider='dataforseo', endpoint='keywords_data', retrieved_at='2026-11-03T10:00:00Z')
 
@@ -206,7 +207,7 @@ def test_question_kind_noul():
     assert v.decision is Decision.REVIEW and 'question_answerable 0.50' in v.reasons[0]
 
 
-@pytest.mark.parametrize('qid', list(jq.KEY_NOULS))
+@pytest.mark.parametrize('qid', list(jev_question_catalog.KEY_NOULS))
 def test_unsettled_band_goes_to_review(qid):
     [v] = run(['crm for small marketing agencies'], overrides={'crm for small marketing agencies': {qid: {'type': 'noul', 'noul': 0.5}}})
     assert v.decision is Decision.REVIEW and v.rejection_codes == []
@@ -332,7 +333,7 @@ def test_request_shape_references_state_paths():
     state, questions = client.requests[0]
     assert set(state) == {'business', 'page', 'candidates'} and list(state['candidates']) == ['k0']
     assert '`candidates.k0.keyword`' in questions['k0__user_intent']['instructions']
-    assert len(questions) == len(jq.QUESTIONS)
+    assert len(questions) == len(jev_question_catalog.QUESTIONS)
     assert state['candidates']['k0']['facts']['monthly_searches'].startswith('moderate')   # numbers -> buckets
     assert 'rationale' not in state['candidates']['k0']
 
@@ -367,12 +368,12 @@ def test_jev_client_logs_payload_and_wraps_errors(tmp_path):
             return type('R', (), {'answers': {'q': Answer({'type': 'noul', 'noul': 0.8})}, 'model': 'jev-1.14.0',
                                   'usage': None, 'request_id': 'r1'})()
 
-    client = JevClient(api_key='secret-key', evidence_dir=tmp_path, sdk_client=SDK())
+    client = JevDecisionModelClient(api_key='secret-key', evidence_dir=tmp_path, sdk_client=SDK())
     result = client.ask({'doc': 'x'}, {'q': {'type': 'noul', 'instructions': 'Is `doc` x?'}})
     assert result.answers == {'q': {'type': 'noul', 'noul': 0.8}} and result.model == 'jev-1.14.0'
     logged = json.loads((tmp_path / result.payload_ref).read_text())
     assert logged['questions']['q']['instructions'] == 'Is `doc` x?' and 'secret-key' not in json.dumps(logged)
-    failing = JevClient(api_key='secret-key', evidence_dir=tmp_path, sdk_client=SDK(fail=True))
+    failing = JevDecisionModelClient(api_key='secret-key', evidence_dir=tmp_path, sdk_client=SDK(fail=True))
     with pytest.raises(JevError) as err:
         failing.ask({'doc': 'y'}, {'q': {'type': 'noul', 'instructions': 'Is `doc` y?'}})
     assert 'boom' in json.loads((tmp_path / err.value.payload_ref).read_text())['error']

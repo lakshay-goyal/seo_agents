@@ -1,133 +1,112 @@
 # Dependency rules
 
-Which package may import which, where external services are called, and how to extend the on-page stage.
-Paths are relative to `src/seo_agents/`.
+Which package may import which, how collaborators are injected, and where external services live.
+Paths are relative to `src/seo_agents/`. `tests/test_import_boundaries.py` enforces the rules marked (enforced).
 
-## Allowed import directions
+## Layers (bottom to top)
 
-| Package | May import | Must not import |
-| --- | --- | --- |
-| `main.py` | `sandbox`, `runtime` | features directly |
-| `orchestrator.py` | `sandbox`, `repo_analysis`, `keyword_research`, `onpage`, `runtime` | - |
-| `sandbox` | `orchestrator` (entrypoint only), `repo_analysis` report contracts, `runtime` | `keyword_research`, `onpage` |
-| `repo_analysis` | `infrastructure`, `config`, `runtime` | other features |
-| `keyword_research` | `site_reports`, `infrastructure`, `config`, `runtime` | `onpage` |
-| `onpage` | `site_reports`, `keyword_research` (contracts, evidence toolkit), `infrastructure`, `config`, `runtime` | - |
-| `site_reports` | `config`, `runtime` | any feature package |
-| `infrastructure` | `config`, `runtime` (and other `infrastructure` modules) | any feature package |
-| `config`, `runtime` | standard library / third-party only | any feature package |
-| `errors` | `runtime` | any feature package, `infrastructure`, `config`, `verification` |
-| `verification` | `errors`, `runtime` | any feature package, `infrastructure`, `config` |
+| Layer | Package | May import | Must not import (enforced) |
+| --- | --- | --- | --- |
+| shared | `shared/workflow_support` | standard library / third party | anything else in `seo_agents` |
+| shared | `shared/errors` | `shared/workflow_support` | stages, clients, `shared/config`, `shared/precondition_verifiers` |
+| shared | `shared/precondition_verifiers` | `shared/errors`, `shared/workflow_support` | stages, clients, `shared/config` |
+| shared | `shared/config` | other `shared/` layers | stages, clients |
+| adapters | `external_service_clients` | `shared/` | any stage package |
+| read side | `exploration_report_reader` | `shared/` | any stage package, clients |
+| step 3 | `codebase_exploration` | clients, `shared/` | every other stage, sandbox, publishing, pipeline |
+| step 4 | `keyword_research` | reader, clients, `shared/` | `seo_optimization`, `codebase_exploration`, sandbox, publishing, pipeline |
+| step 5 | `seo_optimization` | reader, `keyword_research`, clients, `shared/` | `codebase_exploration`, sandbox, publishing, pipeline |
+| sandbox | `docker_sandbox` | pipeline (entrypoint), `report_publishing`, `codebase_exploration` (step-2 installer), `shared/` | `keyword_research`, `seo_optimization`, reader |
+| publishing | `report_publishing` | `docker_sandbox` (runners), `codebase_exploration` report contracts, `shared/` | `keyword_research`, `seo_optimization`, reader, pipeline |
+| composition root | `seo_pipeline` | every stage (through `SeoStageWorkflowFactory`, lazily) | - |
+| composition root | `main.py` | `docker_sandbox`, `shared/` | every stage, reader, pipeline, publishing |
 
-"Feature package" means `repo_analysis`, `keyword_research`, `onpage`, `sandbox`.
+Data flows between stages only through files in `seo_reports/`: step 3 writes them, `exploration_report_reader`
+reads them for steps 4 and 5, and step 5 also reads `seo_reports/keywords/keyword_map.json`.
 
-The table describes the intended direction. Only the rules below are enforced, by
-`tests/test_import_boundaries.py`, which parses imports (including imports inside functions) and fails on:
+## Rules inside a stage (enforced)
 
-- `main.py` importing `repo_analysis`, `keyword_research`, `onpage` or `site_reports`
-- `repo_analysis` importing `keyword_research`, `onpage`, `site_reports` or `sandbox`
-- `keyword_research` importing `onpage`, `repo_analysis` or `sandbox`
-- `onpage` importing `repo_analysis` or `sandbox`
-- `sandbox` importing `keyword_research` or `onpage`
-- `site_reports` importing a feature package or `infrastructure`
-- `infrastructure` importing a feature package (`infrastructure/llm` may use `config` and `runtime`)
-- `config` or `runtime` importing a feature package or `infrastructure`
-- `errors` importing a feature package, `infrastructure`, `config` or `verification`; `verification` importing a
-  feature package, `infrastructure` or `config`
-- `onpage/checks/on_page` or `onpage/checks/technical` importing `onpage/content_studio`
-- `onpage/writer`, `onpage/validation`, `onpage/changes` or `onpage/structured_data` importing `onpage/checks`,
-  `onpage/content_studio` or `onpage/output` (and `validation` importing `writer`)
-- `repo_analysis/tools` importing `agents`, `evidence`, `site_model`, `measurement` or `output`;
-  `repo_analysis/agents` importing `site_model`, `output` or `measurement`; `repo_analysis/measurement` importing
-  `agents`, `site_model`, `output` or `evidence`; `repo_analysis/output` importing `agents`
+- `codebase_exploration/source_code_analysis/` is the bottom layer: it never imports `seo_signal_collectors/`,
+  `site_model/`, `live_site_measurement/`, `exploration_report_writers/` or `deprecated_llm_category_extractors/`.
+- `seo_signal_collectors/` and `live_site_measurement/` never import `site_model/`, `exploration_report_writers/` or
+  the deprecated package; `exploration_report_writers/` never imports `seo_signal_collectors/`.
+- `seo_optimization/on_page_seo_checks/` and `technical_seo_checks/` never import `new_article_generation/`.
+- `seo_optimization/` building blocks (`llm_content_writer/`, `content_validation/`, `change_proposals/`,
+  `json_ld_structured_data/`) never import `seo_check_framework/`, `new_article_generation/` or
+  `optimization_report_output/` (and `content_validation/` never imports `llm_content_writer/`).
 
-Not enforced: `config/tool_mapping.py` names feature classes as `'module:Class'` strings (a registry, resolved
-lazily), the `orchestrator.py` row, and the rest of the "May import" columns; `sandbox` reaching
-`keyword_research` / `onpage` transitively through `orchestrator` is allowed.
-
-`onpage` depending on `keyword_research` is allowed (one direction only): `onpage/content_studio/` uses
-`keyword_research.contracts.Market`, `keyword_research.evidence.ProviderResearchToolkit` (for live SERP results) and
-`keyword_research.evidence.metrics_compute`.
-
-Inside `repo_analysis`, agents (`agents/**`) import parsers from `tools/**`, never from another agent; pure
-text parsers shared by several agents live in `tools/` (for example `tools/repository/hosting_rules.py` for hosting
-redirects and response headers, `tools/content/robots_sitemap.py`). `tools/` never imports `agents/`, `evidence/`,
-`site_model/`, `measurement/` or `output/`; agents and `measurement/` never import `site_model/` or `output/`
-(enforced). Issue ranking (an SEO rule set) lives in `site_model/issue_ranking.py`; `output/` only writes files. Inside `onpage`, `writer/`, `validation/`, `changes/` and `structured_data/` are building blocks: they never import
-`checks/`, `content_studio/` or `output/` (enforced). Content limits (`LIMITS`, `ARTICLE_LIMITS`) live in
-`validation/content_policy.py`, shared regexes (`WEAK_ALT`, `YEAR`, `SENTENCE_SPLIT`, `INLINE_LINK`) in
-`validation/content_validators.py`, and site-level change building in `changes/site_level_builder.py`. Shared change builders (`platform_change`,
-`page_headers`, `owns_site_items`, ...) live in `checks/check_helpers.py` and hosting tables (`HEADERS_WHERE`,
-`REDIRECT_WHERE`, ...) in `site_reports/head_recipes.py`. A check may reuse another check's pure predicates in one
-direction only (`technical_check` -> `indexability_check` robots helpers, `page_plan_check` ->
-`heading_structure_check.primary_h1`, and `qa_consolidation_check` reads the checks it consolidates); no other
-cycles.
-
-Known exceptions: `checks/qa_consolidation_check.py` (`check_qa`) and
-`checks/on_page/fact_check_freshness_check.py` import `checks/checklist.CHECKS` inside a function. `checklist` imports
-both modules, so these function-level imports are the only import cycles in `onpage`; both read the global `CHECKS`
-rather than the workflow's `checks=` tuple (audit C-D6, deferred because fixing it changes the graph state shape).
-No package-level exception exists. The framework head-recipe table (`config/framework_head_recipes.py`) is shared data, so both
-`repo_analysis` and `site_reports/head_recipes.py` import it from `config`. An exception would be added as a
-`(module, imported)` pair to `ALLOWED` in the test (a test fails if an entry no longer matches a real import).
+A check may reuse another check's pure predicates in one direction only (`page_technical_basics_check` ->
+`indexability_check` robots helpers, `page_plan_check` -> `heading_structure_check.primary_h1`). robots.txt is read by
+`technical_seo_checks/robots_txt_parsing.py` (one module, two parsers: crawlability diagnostics and indexability
+Allow/Disallow rules). Known function-level
+imports that would otherwise be cycles: `qa_consolidation_check.py` reads `CHECK_RUN_ORDER` and `fact_check_freshness_check.py`
+/ `onpage_report_writer.py` read `SeoCheckFactory` inside a function, because `seo_check_factory.py` imports the check
+modules. An exception to a rule would be added as a `(module, imported)` pair to `ALLOWED` in the test.
 
 ## Where external services are integrated
 
 | Service | Module | Used by |
 | --- | --- | --- |
-| OpenRouter (all LLM calls) | `infrastructure/llm/` (`ChatModelFactory`, `get_chat_model`, tiers, prompt caching, backoff, usage/cost, `SkillWriter` repair loop) | gap workers, legacy extractors, `KeywordWriter` and `ContentWriter` (both subclass `skill_writer.SkillWriter`) |
-| DataForSEO | `infrastructure/seo_providers/dataforseo.py` | `keyword_research/evidence/research_toolkit.py`; content studio SERP via the toolkit |
-| Google Ads Keyword Planner | `infrastructure/seo_providers/google_ads.py` | research toolkit |
-| Google Search Console | `infrastructure/seo_providers/search_console.py` | research toolkit |
-| Autocomplete questions | `infrastructure/seo_providers/questions.py` | research toolkit |
-| Google Trends | `infrastructure/seo_providers/trends.py` | research toolkit |
-| HTTP transport + JSON cache for providers | `infrastructure/seo_providers/http_cache.py` (`HttpTransport`, `JsonCache`) | all providers |
-| TypeSafe Jev | `infrastructure/typesafe/jev_client.py` | `keyword_research/judge/keyword_judge.py` |
-| Docker | `sandbox/runners/docker_sandbox.py` | `main.py` |
-| git clone / commit / push, GitHub PR | `sandbox/git/repository_clone.py`, `sandbox/git/pull_request.py` | orchestrator step 1, publish phase |
-| git commit / push of `seo_reports/onpage/` (`onpage --publish`) | `onpage/output/pr_publisher.py` | `python -m seo_agents.onpage --publish` only |
-| Served-site HTTP probes (canonical host, robots/sitemap, served files) | `repo_analysis/measurement/served_probes.py` | site model (`probe_site`, `live_sitemap_urls`) |
-| Served-site HTTP baseline (one URL per isolated worker, redirects recorded) | `repo_analysis/tools/http/http_probe.py` (`fetch_baseline`) | site model, `measurement/page_renderer.py`, `measurement/served_probes.py` |
-| Playwright rendering | `repo_analysis/measurement/page_renderer.py` | site model |
-| Lighthouse CLI / PageSpeed Insights API | `repo_analysis/measurement/lighthouse_audit.py` | site model |
-| Competitor page fetch, DuckDuckGo HTML fallback | `onpage/content_studio/competitor_fetcher.py` | `CompetitorResearch`, `ArticleStudio` |
+| OpenRouter (all LLM calls) | `external_service_clients/openrouter_llm/` (`ChatModelFactory`, `get_chat_model`, tiers, prompt caching, backoff, usage/cost, `ValidatedSkillWriter` repair loop) | `LlmGapResolver`, deprecated category extractors, `KeywordSkillWriter` and `ContentWriter` (both subclass `ValidatedSkillWriter`) |
+| DataForSEO | `external_service_clients/keyword_data_apis/dataforseo_client.py` | `keyword_research/keyword_data_collection/keyword_data_aggregator.py`; new-article SERP lookups (`serp_source.py`) |
+| Google Ads Keyword Planner | `external_service_clients/keyword_data_apis/google_ads_keyword_planner_client.py` | `KeywordDataAggregator` (built by `KeywordDataProviderFactory`) |
+| Google Search Console | `external_service_clients/keyword_data_apis/google_search_console_client.py` | `KeywordDataAggregator` (built by `KeywordDataProviderFactory`) |
+| Autocomplete questions | `external_service_clients/keyword_data_apis/google_autocomplete_questions_client.py` | `KeywordDataAggregator` (built by `KeywordDataProviderFactory`) |
+| Google Trends | `external_service_clients/keyword_data_apis/google_trends_client.py` | `KeywordDataAggregator` (built by `KeywordDataProviderFactory`) |
+| HTTP transport for providers | `external_service_clients/keyword_data_apis/cached_http_transport.py` (`HttpTransport`, `keyword_provider_cache_from_env`) | all providers |
+| On-disk JSON cache | `shared/workflow_support/json_file_cache.py` (`JsonFileCache`) | `HttpTransport`, `CompetitorFetcher` |
+| TypeSafe Jev | `external_service_clients/typesafe_jev/jev_decision_model_client.py` | `keyword_research/keyword_evaluation/jev_keyword_judge.py` |
+| Docker | `docker_sandbox/command_runners/docker_container_command_runner.py` | `main.py` via `CommandRunnerFactory` |
+| git clone / commit / push, GitHub PR | `docker_sandbox/git_repository_cloner.py`, `report_publishing/github_pull_request_publisher.py` | orchestrator step 1, publish phase |
+| git commit / push of `seo_reports/onpage/` (`--publish`) | `seo_optimization/optimization_report_output/onpage_reports_git_publisher.py` | `python -m seo_agents.seo_optimization --publish` only |
+| Served-site HTTP probes (canonical host, robots/sitemap, served files) | `codebase_exploration/live_site_measurement/live_site_probes.py` | site model (`probe_site`, `live_sitemap_urls`) |
+| Served-site HTTP baseline (one URL per isolated worker, redirects recorded) | `codebase_exploration/live_site_measurement/http_probe.py` (`fetch_baseline`) | site model, `live_site_measurement/page_renderer.py`, `live_site_measurement/live_site_probes.py` |
+| Playwright rendering | `codebase_exploration/live_site_measurement/page_renderer.py` | site model |
+| Lighthouse CLI / PageSpeed Insights API | `codebase_exploration/live_site_measurement/lighthouse_audit.py` | site model |
+| Competitor page fetch, DuckDuckGo HTML fallback | `seo_optimization/new_article_generation/competitor_fetcher.py`, `duckduckgo_web_search.py` | `CompetitorResearch`, `ArticleGenerationPipeline` |
 
 Credentials come from environment variables (loaded from `.env` by `seo_agents/__init__.py`). The host forwards
-only allowlisted names into the container (`main.forward_env`).
+only allowlisted names into the container (`main.py`).
 
 ## How dependencies are injected
 
-Workflows take their collaborators as constructor arguments and build the real ones only when an argument is
-omitted. Tests pass fakes, so the suite runs offline.
+Classes take their collaborators as constructor arguments and build the real ones (usually through a factory) only
+when an argument is omitted. Tests pass fakes, so the suite runs offline.
 
 | Class | Constructor | Default when omitted |
 | --- | --- | --- |
-| `OnpageAnalysisWorkflow` | `(writer=None, checks=CHECKS, research=None, studio=None)` | `ContentWriter()`, `CompetitorResearch()`, `ArticleStudio(research)` |
-| `KeywordResearchWorkflow` | `(toolkit=None, generator=None, judge=None, *, targets=None, concurrency=None)` | built lazily on first use: `ProviderResearchToolkit`, `LlmKeywordGenerator`, `JevKeywordJudge` |
-| `ContentWriter` | `(model_factory=None, tier=None, attempts=None)` | `model_factory(tier, label, temperature)` -> `infrastructure.llm.get_chat_model` |
+| `SeoPipelineOrchestrator` | `(stage_workflow_factory=None)` | `SeoStageWorkflowFactory()` |
+| `CodebaseExplorationWorkflow` | `(github_url, repo_path, *, ..., collector_factory=None)` | `SeoSignalCollectorFactory()` |
+| `KeywordResearchWorkflow` | `(toolkit=None, generator=None, judge=None, *, targets=None, concurrency=None, component_factory=None, page_brief_selector=None, keyword_report_writer=None, site_accepted_keywords=None, node_factory_class=None, verifier=None)` | `KeywordResearchComponentFactory()` builds toolkit / generator / judge lazily; `PageBriefSelector()`, `KeywordReportWriter()`, `SiteAcceptedKeywords()`, `KeywordResearchNodeFactory`, `EnvironmentVerifier()` |
+| `KeywordToPageAssigner` | `(judge=None, *, ..., primary_keyword_selector=None, page_keyword_plan_builder=None, cannibalization_resolver=None)` | `PrimaryKeywordSelector()`, `PageKeywordPlanBuilder()`, `CannibalizationResolver(judge, thresholds)` |
+| `SeoOptimizationWorkflow` | `(writer=None, checks=None, research=None, studio=None, *, reports_loader=None, page_context_builder=None, site_change_builder=None, report_writer=None, node_factory_class=None)` | `ContentWriter()`, `SeoCheckFactory().create_all_in_run_order()`, `CompetitorResearch()`, `ArticleGenerationPipeline(research)`, `ExplorationReportsLoader()`, `PageContextBuilder()`, `SiteWideChangeBuilder()`, `OnpageReportWriter()`, `SeoOptimizationNodeFactory` |
+| `ContentWriter` | `(model_factory=None, tier=None, attempts=None)` | OpenRouter chat model per tier |
 | `CompetitorResearch` | `(fetcher=None, serp=None, ...)` | `CompetitorFetcher()`, `SerpSource()` |
-| `ArticleStudio` | `(research, *, count=None, planner=None, article_writer=None)` | `ArticlePlanner()`, `ArticleWriter()` |
+| `ChatModelFactory` | `(verifier=None, usage_tracker_factory=None)` | `EnvironmentVerifier()`, `UsageTracker` (one per created model) |
+| `DataForSEOClient` / `GoogleAdsKeywordPlannerClient` / `GoogleSearchConsoleClient` | `(..., verifier=None)` | `EnvironmentVerifier()` (stateless: reads os.environ at call time) |
+| `JevDecisionModelClient` | `(*, api_key, ..., sdk_client=None, payload_log=None)` | TypeSafe SDK client, `PayloadLog(evidence_dir)` |
 
-`keyword_research/contracts.py` defines the Protocols `ResearchToolkit`, `KeywordGenerator` and `KeywordJudge`;
-any object with those methods can be injected.
+`keyword_research/keyword_research_protocols.py` defines the Protocols `ResearchToolkit`, `KeywordGenerator` and `KeywordJudge`;
+any object with those methods can be injected. `docker_sandbox/command_runners/command_runner.py` defines the
+`CommandRunner` interface shared by the Docker and local runners.
 
 ## Recipe: add an on-page or technical check
 
-1. **Class.** Create `onpage/checks/on_page/<name>_check.py` (content) or `onpage/checks/technical/<name>_check.py`
-   (technical). Subclass `OnpageCheck` from `onpage/checks/base_check.py` and set:
-   - `name`: node name and result key (e.g. `'image_captions'`)
-   - `skill`: prompt/doc folder name (e.g. `'image-captions'`)
-   - `uses_model`: `True` only if it calls the writer
-   - `depends_on`: checks that must be `done` for the page first
-   - `run(self, ctx, prior, writer)`: return `check_helpers.result(...)`. `ctx` is the page context from
-     `site_reports`; `prior` holds earlier check results for that page. Never read client source.
-2. **Register.** Add an instance to `CHECKS` in `onpage/checks/checklist.py`, **before** `QaConsolidationCheck()`
-   (it must stay last) and after every check listed in `depends_on`.
-3. **Prompt (model checks).** Write `config/prompts/onpage/<skill>/SKILL.md`; `ContentWriter.write(skill, packet,
-   validate, schema)` loads it. Deterministic checks keep a SKILL.md there as documentation.
-4. **Model tier (model checks).** Add `'onpage.<skill>': AgentModelSettings(tier='small', ...)` to `AGENT_MODELS`
-   in `config/models.py`. Deterministic checks must have no entry.
-5. **Tools.** Add `'onpage.<name>': (...)` to `AGENT_TOOLS` in `config/tool_mapping.py`
-   (usually `('change_operations',)`, plus `'content_writer', 'content_validators'` for model checks).
-6. **Test.** Add a test with a fake model (`FakeModel` in `tests/test_onpage.py` is passed via `ContentWriter(model_factory=...)`) and a hand-built `ctx`.
-   `tests/test_tool_mapping.py` already fails if step 3, 4 or 5 is missing.
+1. **Class.** Create `seo_optimization/on_page_seo_checks/<name>_check.py` or
+   `seo_optimization/technical_seo_checks/<name>_check.py`. Subclass `BaseSeoCheck`
+   (`seo_optimization/seo_check_framework/base_seo_check.py`) and set `name` (node name and result key), `skill`
+   (prompt/doc folder), `seo_category`, `uses_model`, `depends_on`, and `run(self, ctx, prior, writer)` returning
+   `check_result_shape.check_result(...)`. `ctx` is the page context from `exploration_report_reader`; `prior` holds
+   earlier check results for that page. Never read client source.
+2. **Register.** Add the class to its category tuple in `seo_check_framework/seo_check_factory.py` and its `name`
+   to `CHECK_RUN_ORDER` after every check in `depends_on` and before `'qa'` (QA must stay last).
+3. **Prompt (model checks).** Write `shared/config/prompts/onpage/<skill>/SKILL.md`; `ContentWriter.write(skill,
+   packet, validate, schema)` loads it. Deterministic checks keep a SKILL.md there as documentation.
+4. **Model tier (model checks).** Add `'onpage.<skill>': AgentModelSettings(tier='small', ...)` (`shared/config/agent_model_settings.py`) to `AGENT_MODELS`
+   in `shared/config/llm_model_settings.py`. Deterministic checks must have no entry.
+5. **Tools.** Add `'onpage.<name>': (...)` to `AGENT_TOOLS` in `shared/config/agent_tool_registry.py`.
+6. **Test.** Use a fake model (`FakeModel` in `tests/test_onpage.py`, passed via `ContentWriter(model_factory=...)`)
+   and a hand-built `ctx`. `tests/test_agent_tool_registry.py` fails if step 3, 4 or 5 is missing.
+
+The same shape adds an exploration collector: subclass `BaseSeoSignalCollector` in the right
+`seo_signal_collectors/<area>_signals/` folder and register it in `SeoSignalCollectorFactory`.

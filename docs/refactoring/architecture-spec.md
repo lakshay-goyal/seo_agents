@@ -1,5 +1,7 @@
 # Architecture specification (refactoring target)
 
+> Historical document: written before the pipeline-aligned layout of [ADR 0004](../decisions/0004-pipeline-aligned-layout.md). Old paths map to new ones in [learning-layout-rename-map.md](learning-layout-rename-map.md).
+
 Status: active, 2026-11-06. Companion documents: [repository-audit.md](repository-audit.md),
 [refactoring-plan.md](refactoring-plan.md), [acceptance-checklist.md](acceptance-checklist.md).
 

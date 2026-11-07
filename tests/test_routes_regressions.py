@@ -5,13 +5,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from seo_agents.repo_analysis.tools.routing import framework_route_adapters as adapters
-from seo_agents.repo_analysis.tools.repository.framework_detection import detect_frameworks
-from seo_agents.config.framework_head_recipes import head_recipe, head_scope
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.static_mode.react_source_evaluator import discover_app
-from seo_agents.repo_analysis.tools.repository.repository_snapshot import snapshot_repository
-from seo_agents.repo_analysis.tools.routing.route_discovery import normalize_route, parse_object_routes
-from seo_agents.repo_analysis.site_model.url_manifest import build_manifest, catch_all_rewrites, merge_suggested_instances
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.declared_spa_router_adapters import spa_routes
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.dynamic_route_instances import static_params
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.file_system_router_adapters import next_routes, remix_routes
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.page_front_matter import parse_front_matter
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.framework_route_adapter_factory import adapter_routes
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.server_framework_adapters import express_routes, laravel_routes, rails_routes
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.static_site_generator_adapters import gatsby_routes
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.framework_detection import detect_frameworks
+from seo_agents.shared.config.framework_head_tag_recipes import framework_head_recipe, framework_head_scope
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.offline_react_extractor.react_source_evaluator.react_app_discovery import discover_app
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import snapshot_repository
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.route_declaration_parsers.route_object_tree_parser import RouteObjectTreeParser
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.signal_profile_route_discovery import normalize_route
+from seo_agents.codebase_exploration.site_model.url_manifest import build_manifest, merge_suggested_instances
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.hosting_config_parsing import catch_all_rewrites
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'sites'
 REACT_PKG = json.dumps({'dependencies': {'react': '18.3.1', 'react-dom': '18.3.1'}, 'devDependencies': {'vite': '5.4.0'}})
@@ -52,7 +60,7 @@ class FrameworkDetectionTests(unittest.TestCase):
                               'apps/docs/docs/intro.md': '# Intro'})
         self.assertEqual(result['primary'], 'next')
         self.assertEqual({(s['root'], s['primary']) for s in result['sites']}, {('apps/web', 'next'), ('apps/docs', 'docusaurus')})
-        rows, name = adapters.adapter_routes({**{'apps/web/app/page.tsx': '', 'apps/docs/docs/intro.md': '# Intro'}}, result)
+        rows, name = adapter_routes({**{'apps/web/app/page.tsx': '', 'apps/docs/docs/intro.md': '# Intro'}}, result)
         self.assertIn('/', urls(rows))
         self.assertIn('/intro', urls(rows))
         self.assertIn('@apps/docs', name)
@@ -76,14 +84,14 @@ class RouteDiscoveryTests(unittest.TestCase):
         self.assertIn('doc', row['roles'])
 
     def test_next_intercepting_and_parallel_routes_are_not_urls(self):
-        rows = adapters.next_routes({'app/(.)photo/[id]/page.tsx': '', 'app/photo/[id]/page.tsx': '', 'app/@modal/page.tsx': '',
-                                     'app/(marketing)/about/page.tsx': ''})
+        rows = next_routes({'app/(.)photo/[id]/page.tsx': '', 'app/photo/[id]/page.tsx': '', 'app/@modal/page.tsx': '',
+                            'app/(marketing)/about/page.tsx': ''})
         self.assertEqual(urls(rows), ['/about', '/photo/[id]'])
         self.assertIsNone(normalize_route('(.)photo/[id]/page'))
 
     def test_next_locale_param_is_marked_and_expanded(self):
         files = {'app/[locale]/about/page.tsx': '', 'middleware.ts': "createMiddleware({locales: ['en', 'de'], defaultLocale: 'en'})"}
-        rows = adapters.next_routes(files)
+        rows = next_routes(files)
         self.assertEqual(rows[0]['i18n_param'], 'locale')
         pages, _ = build_manifest({'files': files, 'inventory': [], 'assets': {}}, {'primary': 'next'})
         self.assertTrue({'/en/about', '/de/about'} <= {p['url'] for p in pages})
@@ -92,9 +100,9 @@ class RouteDiscoveryTests(unittest.TestCase):
         files = {'src/config.js': "export const endpoints = [{ path: '/api/v1' }, { path: '/api/v2', method: 'GET' }]",
                  'src/router.jsx': "import Home from './Home'\nconst router = createBrowserRouter([{ path: '/', element: <Home /> }])",
                  'src/Home.jsx': 'export default function Home(){return <h1>Home</h1>}'}
-        self.assertEqual(urls(adapters.spa_routes(files)), ['/'])
-        self.assertEqual(parse_object_routes(files['src/config.js']), [])
-        self.assertEqual([r[2] for r in parse_object_routes("[{ path: '/', element: <Home/> }]")], ['/'])
+        self.assertEqual(urls(spa_routes(files)), ['/'])
+        self.assertEqual(RouteObjectTreeParser(files['src/config.js']).route_spans(), [])
+        self.assertEqual([r[2] for r in RouteObjectTreeParser("[{ path: '/', element: <Home/> }]").route_spans()], ['/'])
 
     def test_route_constants_resolve_and_unresolved_paths_are_gaps(self):
         files = {'src/paths.js': "export const P = { ABOUT: '/about', BLOG: '/blog' };",
@@ -102,39 +110,39 @@ class RouteDiscoveryTests(unittest.TestCase):
                                     "createBrowserRouter([{ path: P.ABOUT, element: <About /> }, { path: `${P.BLOG}/:slug`, element: <Blog /> },"
                                     " { path: routes[key], element: <About /> }])"),
                  'src/About.jsx': 'export default function About(){return null}', 'src/Blog.jsx': 'export default function Blog(){return null}'}
-        rows = adapters.spa_routes(files)
+        rows = spa_routes(files)
         self.assertEqual(urls(rows), ['/about', '/blog/:slug'])
         self.assertTrue(any(r['kind'] == 'gap' and r['gap'] == 'unresolved-route-path' for r in rows))
 
     def test_literal_slug_outside_generator_is_not_a_page(self):
         source = ("const featured = { slug: 'not-a-page' };\n"
                   "export async function generateStaticParams() { return [{ slug: 'hello' }, { slug: 'world' }]; }")
-        self.assertEqual(adapters.static_params({'app/blog/[slug]/page.tsx': source}, 'app/blog/[slug]/page.tsx', '/blog/[slug]'),
+        self.assertEqual(static_params({'app/blog/[slug]/page.tsx': source}, 'app/blog/[slug]/page.tsx', '/blog/[slug]'),
                          ['hello', 'world'])
 
     def test_static_params_map_over_imported_json(self):
         files = {'app/blog/[slug]/page.tsx': ("import posts from '../../../data/posts.json'\n"
                                               "export function generateStaticParams() { return posts.map(p => ({ slug: p.slug })) }"),
                  'data/posts.json': json.dumps([{'slug': 'a'}, {'slug': 'b'}])}
-        self.assertEqual(adapters.static_params(files, 'app/blog/[slug]/page.tsx', '/blog/[slug]'), ['a', 'b'])
+        self.assertEqual(static_params(files, 'app/blog/[slug]/page.tsx', '/blog/[slug]'), ['a', 'b'])
 
     def test_gatsby_create_page_with_nested_context(self):
         snapshot = snapshot_repository(FIXTURES / 'gatsby')
-        rows = adapters.gatsby_routes(snapshot['files'])
+        rows = gatsby_routes(snapshot['files'])
         created = next(r for r in rows if r['adapter'] == 'gatsby-create-page')
         self.assertEqual((created['url'], created['template']), ('/posts/:param', 'src/templates/post.js'))
 
     def test_remix_v1_nested_and_v2_folder_routes(self):
-        rows = adapters.remix_routes({'app/routes/blog/$slug.tsx': '', 'app/routes/blog/index.tsx': '', 'app/routes/_index.tsx': '',
-                                      'app/routes/posts.$id/route.tsx': '', 'app/routes/posts.$id/byline.tsx': '',
-                                      'app/routes/__auth/login.tsx': '', 'app/routes/api.health.ts': ''})
+        rows = remix_routes({'app/routes/blog/$slug.tsx': '', 'app/routes/blog/index.tsx': '', 'app/routes/_index.tsx': '',
+                             'app/routes/posts.$id/route.tsx': '', 'app/routes/posts.$id/byline.tsx': '',
+                             'app/routes/__auth/login.tsx': '', 'app/routes/api.health.ts': ''})
         self.assertEqual(urls(rows), ['/', '/blog', '/blog/:slug', '/login', '/posts/:id'])
 
     def test_front_matter_yaml_lists_folded_toml_and_json(self):
-        fields = adapters.front_matter('---\ntitle: "A: B"\naliases:\n  - /old\n  - /older\ndescription: >\n  one\n  two\n---\nbody')
+        fields = parse_front_matter('---\ntitle: "A: B"\naliases:\n  - /old\n  - /older\ndescription: >\n  one\n  two\n---\nbody')
         self.assertEqual(fields, {'title': 'A: B', 'aliases': ['/old', '/older'], 'description': 'one two'})
-        self.assertEqual(adapters.front_matter('+++\ntitle = "Hugo"\nslug = "x"\n+++\n')['slug'], 'x')
-        self.assertEqual(adapters.front_matter('{"title": "J", "permalink": "/j/"}\nbody')['permalink'], '/j/')
+        self.assertEqual(parse_front_matter('+++\ntitle = "Hugo"\nslug = "x"\n+++\n')['slug'], 'x')
+        self.assertEqual(parse_front_matter('{"title": "J", "permalink": "/j/"}\nbody')['permalink'], '/j/')
 
     def test_hugo_aliases_become_declared_redirects(self):
         files = {'config.toml': 'baseURL = "https://x.test/"', 'content/post.md': '---\ntitle: P\naliases:\n  - /old-post\n---\n'}
@@ -144,19 +152,19 @@ class RouteDiscoveryTests(unittest.TestCase):
     def test_laravel_prefix_groups_resources_and_views(self):
         source = ("<?php\nRoute::view('/about', 'about');\nRoute::prefix('blog')->group(function () {\n"
                   "    Route::get('/{post}', [PostController::class, 'show']);\n});\nRoute::resource('photos', PhotoController::class);\n")
-        rows = adapters.laravel_routes({'routes/web.php': source, 'routes/api.php': "Route::get('/users', fn() => []);",
-                                        'resources/views/about.blade.php': ''})
+        rows = laravel_routes({'routes/web.php': source, 'routes/api.php': "Route::get('/users', fn() => []);",
+                               'resources/views/about.blade.php': ''})
         self.assertEqual(urls(rows), ['/about', '/blog/{post}', '/photos', '/photos/{photo}'])
 
     def test_express_mounts_and_far_render_calls(self):
         snapshot = snapshot_repository(FIXTURES / 'express')
-        rows = adapters.express_routes(snapshot['files'])
+        rows = express_routes(snapshot['files'])
         self.assertEqual(urls(rows), ['/', '/menu', '/menu/:dish'])
 
     def test_rails_nested_resources(self):
         source = ('Rails.application.routes.draw do\n  root "pages#home"\n  resources :articles do\n'
                   '    resources :comments, only: [:index]\n  end\nend\n')
-        self.assertIn('/articles/:article_id/comments', urls(adapters.rails_routes({'config/routes.rb': source})))
+        self.assertIn('/articles/:article_id/comments', urls(rails_routes({'config/routes.rb': source})))
 
     def test_gap_suggested_instances_feed_back_into_the_manifest(self):
         files = {'app/blog/[slug]/page.tsx': 'export default function P(){}'}
@@ -230,16 +238,16 @@ class SnapshotTests(unittest.TestCase):
 
 class HeadRecipeTests(unittest.TestCase):
     def test_spa_shell_is_shared_and_needs_prerender(self):
-        recipe = head_recipe({'primary': 'react-spa', 'build': {'scripts': ['build', 'dev']}})
+        recipe = framework_head_recipe({'primary': 'react-spa', 'build': {'scripts': ['build', 'dev']}})
         self.assertEqual(recipe['scope'], 'shared-shell')
         self.assertIn('prerender', recipe['precondition'])
-        self.assertEqual(head_scope({'primary': 'react-spa', 'build': {'scripts': ['build', 'prerender']}}), 'per-route')
+        self.assertEqual(framework_head_scope({'primary': 'react-spa', 'build': {'scripts': ['build', 'prerender']}}), 'per-route')
 
     def test_meta_frameworks_are_per_route(self):
-        self.assertEqual(head_scope({'primary': 'next', 'router': 'app'}), 'per-route')
-        self.assertIn('generateMetadata', head_recipe({'primary': 'next', 'router': 'app'})['mechanism'])
-        self.assertIn('next/head', head_recipe({'primary': 'next', 'router': 'pages'})['mechanism'])
-        self.assertEqual(head_scope('wordpress-theme'), 'mixed')
+        self.assertEqual(framework_head_scope({'primary': 'next', 'router': 'app'}), 'per-route')
+        self.assertIn('generateMetadata', framework_head_recipe({'primary': 'next', 'router': 'app'})['mechanism'])
+        self.assertIn('next/head', framework_head_recipe({'primary': 'next', 'router': 'pages'})['mechanism'])
+        self.assertEqual(framework_head_scope('wordpress-theme'), 'mixed')
 
 
 if __name__ == '__main__':

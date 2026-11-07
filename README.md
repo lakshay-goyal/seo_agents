@@ -11,28 +11,89 @@ Design: [`docs/seo-agents-analysis.html`](docs/seo-agents-analysis.html). Output
 
 ## Architecture at a glance
 
+Folders are named after the pipeline step they implement, and are listed here in the order a run uses them.
+
 ```
 src/seo_agents/
-├── __init__.py          load_dotenv() at import
-├── main.py              `seo-agents` CLI: verify GitHub URL + GITHUB_TOKEN -> DockerSandbox -> SandboxPipeline
-├── orchestrator.py      6-step LangGraph pipeline (in the container): clone -> install -> explore -> keywords -> onpage -> bundle
-├── sandbox/             Docker sandbox, git clone, PR publisher, container entrypoint (analyze / publish), report bundle
-├── repo_analysis/       step 3: RepoAnalysisWorkflow (17 deterministic agents, site model, gap workers) -> seo_reports/
-├── keyword_research/    step 4: KeywordResearchWorkflow (generation/, evidence/, judge/, mapping/, output/) -> seo_reports/keywords/
-├── onpage/              step 5: OnpageAnalysisWorkflow -> seo_reports/onpage/
-│   ├── checks/          base_check.py, checklist.py (order), qa_consolidation_check.py, on_page/, technical/
-│   ├── content_studio/  competitor research + ArticleStudio new-article writer
-│   └── structured_data/ changes/ validation/ writer/ output/
-├── site_reports/        shared read side of seo_reports/: ExplorationReportsLoader, PageContextBuilder, head recipes
-├── infrastructure/      external services: llm/ (OpenRouter), seo_providers/ (DataForSEO, Ads, GSC, Trends, autocomplete), typesafe/ (Jev)
-├── config/              models.py (model per agent), tool_mapping.py, prompts/, signal_profiles/, env_settings.py, framework_head_recipes.py
-├── runtime/             step_logger.py, state_reducers.py
-├── verification/        precondition checks: GitHubVerifier, EnvironmentVerifier, InputVerifier (raise errors/ types)
-└── errors/              shared exceptions, CLI exit codes, error-handling helpers (describe_error, attempt, require_success)
+├── main.py                         HOST: `seo-agents <github-url>` -> verify input -> start Docker sandbox -> run 2 phases
+├── docker_sandbox/                 steps 0-2: the isolated container the whole run happens in
+│   ├── command_runners/            CommandRunner interface + CommandRunnerFactory ('docker' | 'local')
+│   ├── host_side_sandbox_runner.py         HostSideSandboxRunner: copy sources in, run analyze + publish phases
+│   ├── container_runtime_provisioner.py    pip / Playwright / Lighthouse inside the container
+│   ├── container_phase_entrypoint.py       runs INSIDE the container: analyze | publish | all
+│   ├── git_repository_cloner.py            step 1: GitRepositoryCloner (fresh clone + commit SHA)
+│   └── repository_dependency_installer.py  step 2: npm / pnpm / yarn / bun install (only with --build)
+├── seo_pipeline/                   the 6 in-container steps, one method each (read this first)
+│   ├── seo_pipeline_orchestrator.py        SeoPipelineOrchestrator: clone -> install -> explore -> keywords -> optimize -> bundle
+│   ├── seo_pipeline_state.py               SeoPipelineState: what each step reads and writes
+│   └── seo_stage_workflow_factory.py       SeoStageWorkflowFactory: builds every step's workflow (swap it in tests)
+├── codebase_exploration/           step 3: CodebaseExplorationWorkflow -> seo_reports/{repo_context.json, site_model/, exploration/}
+│   ├── seo_signal_collectors/      17 deterministic collectors grouped by SEO area + SeoSignalCollectorFactory
+│   │   ├── site_inventory_signals/ project profile, routes
+│   │   ├── on_page_seo_signals/    page inventory, source keyword candidates, structured data
+│   │   ├── technical_seo_signals/  sitemap/robots, canonicals, hreflang, rendering, performance, mobile, HTTPS, AI search
+│   │   └── off_page_seo_signals/   brand/entity signals, local business presence, shareable link assets
+│   ├── source_code_analysis/       libraries: repository snapshot, element index (parsing), route discovery, page content, text scanners
+│   ├── live_site_measurement/      build + serve the site, render pages, Lighthouse, link checks, live probes
+│   ├── site_model/                 page-centric model: URL manifest, source lens, served-value attribution
+│   ├── llm_gap_resolution/         LlmGapResolver: small-model tasks for what code could not resolve
+│   ├── exploration_report_writers/ write repo_context.json, site_model/, sharded exploration/
+│   └── deprecated_llm_category_extractors/  old opt-in LLM pipeline (SEO_RUN_LLM_AGENTS=1)
+├── exploration_report_reader/      read side of seo_reports/ used by steps 4 and 5 (loader, per-page context)
+├── keyword_research/               step 4: KeywordResearchWorkflow -> seo_reports/keywords/
+│   ├── keyword_research_component_factory.py   default toolkit / generator / judge
+│   ├── keyword_data_collection/    KeywordDataProviderFactory + KeywordDataAggregator (DataForSEO, Ads, GSC, Trends, autocomplete)
+│   ├── keyword_candidate_generation/  LLM proposes keywords (business profile, candidates)
+│   ├── keyword_evaluation/         hard gates -> Jev judgments -> decision table -> composite score
+│   ├── keyword_page_assignment/    KeywordToPageAssigner: one primary per page, no cannibalization, clusters
+│   └── keyword_report_output/      KeywordReportWriter: CSV + keyword_map.json
+├── seo_optimization/               step 5: SeoOptimizationWorkflow -> seo_reports/onpage/ (proposals, never edits)
+│   ├── seo_check_framework/        BaseSeoCheck + SeoCheckFactory (21 checks, fixed run order)
+│   ├── on_page_seo_checks/         10 content checks: intent, keyword placement, page plan, headings, alts, ...
+│   ├── technical_seo_checks/       9 technical checks: indexability, crawlability, hreflang, security, performance, ...
+│   ├── quality_assurance_checks/   fact check of proposals, then QA consolidation (always last)
+│   ├── change_proposals/           change schema, site-wide changes, expected-page preview
+│   ├── llm_content_writer/  content_validation/  json_ld_structured_data/   building blocks the checks use
+│   ├── new_article_generation/     competitor research + new blog articles
+│   └── optimization_report_output/ write seo_reports/onpage/ (+ optional git publish)
+├── report_publishing/              step 6 + publish phase: report bundle, commit budget, PR body, GitHub PR
+├── external_service_clients/       adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/
+└── shared/                         bottom layer used by everything
+    ├── config/                     model per agent, tool registry, prompts/, signal_profiles/, env loading
+    ├── errors/                     exception types, exit codes, error reporting helpers
+    ├── precondition_verifiers/     GitHub / environment / input checks (run before work starts)
+    └── workflow_support/           step logger, LangGraph state reducers, ordered rule chain helper, UTC timestamps,
+                                    on-disk JSON cache, www-less host names
 ```
 
-To move an agent to a cheaper or stronger model, edit `config/models.py`. To see which tools an agent gets, read
-`config/tool_mapping.py` (a test keeps it in sync with the code). Prompts are only in `config/prompts/`.
+Off-page SEO: signals are collected during exploration (`off_page_seo_signals/`); there is no off-page proposal
+check in step 5 yet.
+
+### Learning path
+
+1. `seo_pipeline/seo_pipeline_orchestrator.py` — the whole run on one screen.
+2. `seo_pipeline/seo_stage_workflow_factory.py` — which class does each step.
+3. Each stage's own README: [`codebase_exploration/`](src/seo_agents/codebase_exploration/README.md),
+   [`keyword_research/`](src/seo_agents/keyword_research/README.md),
+   [`seo_optimization/`](src/seo_agents/seo_optimization/README.md).
+4. Every package `__init__.py` lists its files in reading order.
+5. [`docs/refactoring/solid-module-review.md`](docs/refactoring/solid-module-review.md) — every module with its SOLID verdict.
+
+### Patterns used
+
+| Pattern | Where |
+| --- | --- |
+| Factory (pick a class by key) | `CommandRunnerFactory`, `SeoStageWorkflowFactory`, `SeoSignalCollectorFactory`, `SeoCheckFactory`, `KeywordResearchComponentFactory`, `KeywordDataProviderFactory`, `KeywordResearchNodeFactory`, `SeoOptimizationNodeFactory`, `ChatModelFactory` |
+| Template method / base class | `BaseSeoSignalCollector`, `BaseSeoCheck`, `CommandRunner`, `ValidatedSkillWriter` |
+| Dependency injection | orchestrator gets the stage factory; workflows get their collectors / checks / components via the constructor |
+| Single responsibility | one step per orchestrator method; PR publishing split into planner, body renderer, path scrubber, publisher |
+| Ordered rule chain (Chain of Responsibility) | a priority list of small rule objects (`name`, `matches`, `result` / `apply`) in a `*_RULES_IN_PRIORITY_ORDER` tuple; `first_matching_rule()` (`shared/workflow_support/ordered_rule_chain.py`) returns the first rule that matches: `PREVIEW_SERVER_FLAG_RULES_IN_PRIORITY_ORDER` (preview server flags), `EDIT_SCOPE_RULES_IN_PRIORITY_ORDER`, `WORDPRESS_TEMPLATE_RULES_IN_PRIORITY_ORDER`, `FRAMEWORK_CONFIG_RENDERING_RULES_IN_PRIORITY_ORDER`, `BLOCK_SHAPE_RULES_IN_PRIORITY_ORDER`, `CHARACTER_WIDTH_RULES_IN_PRIORITY_ORDER`, `RECIPE_KEY_RULES_IN_PRIORITY_ORDER`, `HOSTING_RULES_IN_PRIORITY_ORDER`, `ALT_QUALITY_RULES_IN_PRIORITY_ORDER`, `SITE_TYPE_RULES_IN_PRIORITY_ORDER`, `COMMIT_PRIORITY_RULES_IN_PRIORITY_ORDER`, `FILE_PRESENCE_STATE_RULES_IN_PRIORITY_ORDER`; decision tables as row tuples: `REJECT_ROWS` / `REVIEW_ROWS` (keyword accept/reject), `HARD_GATES`, the QA `CHECKLIST_ITEMS` |
+
+Naming: classes `PascalCase`, functions / modules / folders `snake_case`, constants `UPPER_SNAKE` (PEP 8).
+Deterministic code is a `*Collector` / `*Builder` / `*Writer` / `*Check`; only model-driven classes are called LLM-something.
+
+To move an agent to a cheaper or stronger model, edit `shared/config/llm_model_settings.py`. To see which tools an agent gets, read
+`shared/config/agent_tool_registry.py` (a test keeps it in sync with the code). Prompts are only in `shared/config/prompts/`.
 
 More detail: [overview and capability map](docs/architecture/overview.md),
 [execution flow](docs/architecture/execution-flow.md), [dependency rules](docs/architecture/dependency-rules.md),
@@ -46,7 +107,7 @@ uv pip install -e '.[render]'             # optional: Playwright for rendered-DO
 seo-agents https://github.com/<owner>/<repo> [--site-url https://example.com] [--render] [--build] [--llm-agents]
 
 # Local checkout, no clone/PR:
-python -m seo_agents.repo_analysis /path/to/site [--site-url URL] [--render] [--build]
+python -m seo_agents.codebase_exploration /path/to/site [--site-url URL] [--render] [--build]
 ```
 
 Requires Docker and `GITHUB_TOKEN` (classic PAT, `repo` scope) for the PR flow. Only
@@ -75,13 +136,13 @@ any stack: the rendered site (when available) is ground truth, framework adapter
 
 | Stage | What happens | Module |
 | --- | --- | --- |
-| A acquire | one snapshot (source dirs first; assets have their own budget; build output skipped; README/docs tagged `role: doc` and never treated as page content) → framework fingerprint (every framework above threshold, per package root for monorepos) → unified element index (JSX/TSX via tree-sitter; Vue/Svelte/Astro; HTML and every server template language; Markdown; JSON/YAML/TOML/PO data and i18n catalogs; composition edges). Every value has an exact span (`line, col, end_line, end_col`), content-anchored ids, same-file constant / prop / namespaced-i18n data flow, loop context (`in_loop`, `template_n`, `data_source` JSON pointers) and `shared`/`used_by` flags | `tools/repository/framework_detection.py`, `tools/parsing/element_index.py` |
-| B build/serve | `site_url`, else opt-in install+build+serve (per-tool port flags, yarn berry/corepack, workspace-root installs, readiness = 2xx), else pre-built HTML (flagged possibly stale), else source-only (degraded-mode banner in `manifest.json`). `SEO_INSTRUMENT=1` stamps `data-seo-src="file:line:col"` on rendered Vite/React elements for exact attribution | `measurement/site_server.py` |
-| C URL manifest | adapters for every detected framework (file routes, router configs incl. route constants, pathname-switch SPAs, nav arrays, Next intercepting/parallel/`[locale]`, Remix v1, Gatsby `createPage`, Shopify, WordPress, Hugo/Jekyll/11ty front matter incl. TOML/aliases, Django/Laravel/Rails/Flask/Express/Razor) ∪ static params ∪ content collections ∪ sitemaps ∪ build output ∪ crawl ∪ gap-worker suggestions; every row has `discovered_by[]`; catch-all rewrites / client not-found views recorded as soft-404 risks | `tools/routing/framework_route_adapters.py`, `site_model/url_manifest.py`, `config/framework_head_recipes.py` |
-| D measure | canonical host resolved first (apex→www, http→https chain), then per URL in parallel: raw HTML + headers, rendered DOM desktop+mobile (pooled Chromium), Lighthouse (parallel, partial runs kept), link status (`ok/broken/blocked/error`), served probes on the final host (robots/sitemap incl. `spa-shell-fallback`, soft 404, trailing slash on a real route, HSTS, X-Robots-Tag) | `measurement/*`, `site_model/site_model_workflow.py` |
-| E attribute | served value → file:line:col: `data-seo-src` hint → lens agreement → exact literal → data/i18n → composed; links match href + anchor + DOM order; no `line:1` placeholders (unresolved → gap) | `site_model/source_lens.py`, `site_model/value_attribution.py` |
-| F gap workers | typed small-model tasks with JSON-schema structured output, closed-set candidate ids, edit kind derived in code; transport retries separate from validation retries; small → haiku → mid only after 2 validation failures; caches keyed by repo + snapshot + code version | `agents/gap_workers/`, `config/prompts/gap_workers/` |
-| G assemble + verify | grounding validator (`verify: grounded/heuristic/failed` on every EDIT), scope pass (`scope: shell/layout/template/data/literal`, `shared_by`, `template_n`, per-route `head_scope`), coverage ledger reflecting failures, JSON Schema + referential-integrity validation | `site_model/site_model_builder.py`, `output/` |
+| A acquire | one snapshot (source dirs first; assets have their own budget; build output skipped; README/docs tagged `role: doc` and never treated as page content) → framework fingerprint (every framework above threshold, per package root for monorepos) → unified element index (JSX/TSX via tree-sitter; Vue/Svelte/Astro; HTML and every server template language; Markdown; JSON/YAML/TOML/PO data and i18n catalogs; composition edges). Every value has an exact span (`line, col, end_line, end_col`), content-anchored ids, same-file constant / prop / namespaced-i18n data flow, loop context (`in_loop`, `template_n`, `data_source` JSON pointers) and `shared`/`used_by` flags | `source_code_analysis/repository_snapshot/framework_detection.py`, `source_code_analysis/source_parsing/element_index/` (`element_index_builder.py`, `SourceFileParserFactory`) |
+| B build/serve | `site_url`, else opt-in install+build+serve (per-tool port flags, yarn berry/corepack, workspace-root installs, readiness = 2xx), else pre-built HTML (flagged possibly stale), else source-only (degraded-mode banner in `manifest.json`). `SEO_INSTRUMENT=1` stamps `data-seo-src="file:line:col"` on rendered Vite/React elements for exact attribution | `live_site_measurement/site_build_and_serve/` (`SiteServingStrategyFactory`: deployed URL, prebuilt files, install + build + preview, source-only) |
+| C URL manifest | adapters for every detected framework (file routes, router configs incl. route constants, pathname-switch SPAs, nav arrays, Next intercepting/parallel/`[locale]`, Remix v1, Gatsby `createPage`, Shopify, WordPress, Hugo/Jekyll/11ty front matter incl. TOML/aliases, Django/Laravel/Rails/Flask/Express/Razor) ∪ static params ∪ content collections ∪ sitemaps ∪ build output ∪ crawl ∪ gap-worker suggestions; every row has `discovered_by[]`; catch-all rewrites / client not-found views recorded as soft-404 risks | `source_code_analysis/route_discovery/framework_route_adapters/` (`route_adapter_registry.py`, `FrameworkRouteAdapterFactory`), `site_model/url_manifest.py`, `shared/config/framework_head_tag_recipes.py` |
+| D measure | canonical host resolved first (apex→www, http→https chain), then per URL in parallel: raw HTML + headers, rendered DOM desktop+mobile (pooled Chromium), Lighthouse (parallel, partial runs kept), link status (`ok/broken/blocked/error`), served probes on the final host (robots/sitemap incl. `spa-shell-fallback`, soft 404, trailing slash on a real route, HSTS, X-Robots-Tag) | `live_site_measurement/*`, `site_model/site_model_workflow.py` (graph), `site_model/site_model_stages/` (`MeasurePageStage`, `CrawlDiscoveryStage`) |
+| E attribute | served value → file:line:col: `data-seo-src` hint → lens agreement → exact literal → data/i18n → composed; links match href + anchor + DOM order; no `line:1` placeholders (unresolved → gap) | `site_model/source_lens/` (`SourceLens`), `site_model/value_attribution/` (`ServedValueAttributor` composing `AttributionCandidateFinder`, `AttributionDecider`, `LinkAttributor`) |
+| F gap workers | typed small-model tasks with JSON-schema structured output, closed-set candidate ids, edit kind derived in code; transport retries separate from validation retries; small → haiku → mid only after 2 validation failures; caches keyed by repo + snapshot + code version | `llm_gap_resolution/` (`LlmGapResolver`), `shared/config/prompts/gap_workers/` |
+| G assemble + verify | grounding validator (`verify: grounded/heuristic/failed` on every EDIT), scope pass (`scope: shell/layout/template/data/literal`, `shared_by`, `template_n`, per-route `head_scope`), coverage ledger reflecting failures, JSON Schema + referential-integrity validation | `site_model/site_model_builder.py` (entry), `site_model/site_model_stages/assemble_stage.py`, `site_model/site_model_assembly/`, `exploration_report_writers/` |
 
 ### Output: `seo_reports/exploration/` (sharded, the execution-stage contract)
 
@@ -103,13 +164,13 @@ head-field accuracy, heading/link/image precision+recall and edit-attribution ac
 PYTHONPATH=src .venv/bin/python scripts/score_fixtures.py --misses
 ```
 
-## On-page SEO stage (`seo_agents.onpage`)
+## On-page SEO stage (`seo_agents.seo_optimization`)
 
 Reads only the exploration JSON and writes proposals to `seo_reports/onpage/`. Client source is
 never read or edited; a human reviews and applies the approved ones.
 
 ```sh
-python -m seo_agents.onpage path/to/seo_reports [--site-url https://www.example.com] [--publish]
+python -m seo_agents.seo_optimization path/to/seo_reports [--site-url https://www.example.com] [--publish]
 ```
 
 Each page gets 4 model calls (intent + keyword map on small, one page plan on mid with a cached
@@ -130,7 +191,7 @@ repetition cap, no synonym swaps of the client's own terms, FAQ ∩ H2 = ∅, no
 Settings: `SEO_ONPAGE_TIER`, `SEO_ONPAGE_ATTEMPTS`, `SEO_ONPAGE_ADVICE`,
 `SEO_ONPAGE_REASONING_EFFORT`, `SEO_ONPAGE_CONCURRENCY`, `SEO_ONPAGE_MAX_PAGES`.
 
-### Competitor research and new articles (`onpage/content_studio/`)
+### Competitor research and new articles (`seo_optimization/new_article_generation/`)
 
 The only on-page step that reads the web (never the client source):
 
@@ -141,13 +202,13 @@ The only on-page step that reads the web (never the client source):
    coverage, dates, JSON-LD. Find the shared patterns (depth, formats, common sub-topics, title and URL habits,
    freshness). `page_plan` gets them as `competitors` (structure only, never competitor text); `content_quality`
    flags depth and missing formats vs the median ranking page.
-2. **articles** (after `site`): `ArticleStudio` plans `SEO_ONPAGE_ARTICLES` (default 3) new blog articles from user
+2. **articles** (after `site`): `ArticleGenerationPipeline` plans `SEO_ONPAGE_ARTICLES` (default 3) new blog articles from user
    demand (researched questions, content gaps, People Also Ask, competitor sub-topics, business seed topics), then for
    each: live SERP for its primary keyword -> competitor fetch + patterns + title inspiration + dated fact passages ->
    `article-writer` (mid) -> deterministic validator with repair loop -> fact check -> Markdown + JSON-LD.
 
-Enforced on every article (`content_studio/article_rules.py`, `content_studio/article_writer.py`; numeric limits in
-`validation/content_policy.py` `ARTICLE_LIMITS`):
+Enforced on every article (`new_article_generation/article_rules.py`, `new_article_generation/article_writer.py`; numeric limits in
+`content_validation/content_policy.py` `ARTICLE_LIMITS`):
 
 | Area | Rule |
 | --- | --- |
@@ -166,7 +227,7 @@ Outputs: `onpage/competitors/index.json`, `onpage/articles/index.json`, `article
 `SEO_CONTENT_COMPETITORS` (pages per topic, default 5), `SEO_CONTENT_FETCH` (0 = no network),
 `SEO_CONTENT_CACHE_DIR`, `SEO_CONTENT_CACHE_TTL_DAYS`, `SEO_ARTICLE_MAX_TOKENS`.
 
-Apply step (explicit, after review): `python -m seo_agents.onpage.content_studio.article_publisher seo_reports/onpage/articles
+Apply step (explicit, after review): `python -m seo_agents.seo_optimization.new_article_generation.article_publisher seo_reports/onpage/articles
 <app>` copies every `done` + fact-check `pass` article into a static-Markdown blog (`public/blog/<slug>.md`,
 `<slug>.ld.json`, `blog.json` entry with `description`, `tags`, `linkFrom`) and draws an SVG illustration for any image
 the app does not have yet. The app renders tag pages and "related articles" links from `blog.json`.
@@ -196,15 +257,15 @@ START -> load -> business_profile -> competitor_discovery -> research_loop -> ma
 
 | Node | What happens |
 | --- | --- |
-| load | `PageSelector` (reuses `ExplorationReportsLoader` + `PageContextBuilder`) -> one `PageBrief` per real page, own domain, market + targets, available providers |
+| load | `PageBriefSelector` (reuses `ExplorationReportsLoader` + `PageContextBuilder`) -> one `PageBrief` per real page, own domain, market + targets, available providers |
 | business_profile | generator profiles the business once (brand, offering, audience, competitors); `--competitor` domains merged in |
 | competitor_discovery | seed queries (title, H1, exploration terms, seed topics) -> competitor URLs from the SERP -> **reverse research**: keywords each competitor URL ranks for; Search Console queries the page already gets; the most relevant are enriched up front |
 | generate | needs = targets − accepted per slot; the generator gets the needs, competitor keywords + metrics, accepted keywords (this page and every other page, against cannibalization) and the rejected ones with their codes and reasons |
 | expand | provider related keywords on last iteration's accepts (or the seeds) and questions (autocomplete / People-Also-Ask) while questions are needed; they join a per-page pool with the competitor/GSC keywords, and the most relevant fill the batch |
 | enrich | volume, difficulty, CPC/bids, intent, SERP snapshot, GSC, content alignment; Google Trends compared in groups of 5 (direction, seasonality, regions) |
 | judge | hard gates -> Jev judgments -> decision table -> composite score -> quota fill; a judge failure is `review` + `judge_error`, never a silent "no" |
-| map | `KeywordMapper`: same keyword / token overlap / shared SERP URLs across pages -> `judge.same_intent`; the page with the best `composite_score × content_alignment` keeps it, the other gets `REJECT cannibalization` naming the winner; one primary per page; topic clusters (pillar = broadest primary head in a shared-token group) |
-| write | `KeywordOutputWriter` |
+| map | `KeywordToPageAssigner`: same keyword / token overlap / shared SERP URLs across pages -> `judge.same_intent`; the page with the best `composite_score × content_alignment` keeps it, the other gets `REJECT cannibalization` naming the winner; one primary per page; topic clusters (pillar = broadest primary head in a shared-token group) |
+| write | `KeywordReportWriter` |
 
 Targets per page (`contracts.ResearchTargets`): 1 primary, 4 secondary, 3 questions (AEO), 2 conversational (GEO),
 0 short-tail for now (long tail first), max 4 iterations, 25 candidates per iteration.
@@ -237,7 +298,7 @@ stage still runs, flags a **DEGRADED** banner in the log and `summary.md`, and e
 - `summary.json` / `summary.md` — counts per decision, rejection code and filter stage, complete vs partial pages,
   providers, Jev mode, generator failures, cost estimates when the components report them.
 
-**How on-page uses it**: `keyword_map.json` is the keyword contract for `seo_agents.onpage`: for page `page_id` it
+**How on-page uses it**: `keyword_map.json` is the keyword contract for `seo_agents.seo_optimization`: for page `page_id` it
 should use `primary` for the title / H1 / description, work `secondary` into headings and copy, answer `questions` as
 FAQ / direct answers (AEO), cover `conversational` prompts in the direct answer (GEO), match `intent` /
 `journey_stage`, link cluster pages to `cluster.pillar_url` (and the pillar to `related_urls`), and treat
@@ -260,8 +321,8 @@ read/write multipliers.
 
 ## Repository context (`repo_context.json`)
 
-The deterministic skill runners (`repo_analysis.explore_codebase()`, profiles in
-[`config/signal_profiles/profiles/`](src/seo_agents/config/signal_profiles/profiles)) still write
+The deterministic skill runners (`codebase_exploration_workflow.run_seo_signal_collectors()`, profiles in
+[`shared/config/signal_profiles/profiles/`](src/seo_agents/shared/config/signal_profiles/profiles)) still write
 `seo_reports/repo_context.json`: per-concern signals (sitemap/robots, canonicals/redirects,
 rendering, client diagnostics, state, Core Web Vitals causes, security headers,
 structured data, mobile, i18n, shareability, brand/entity, local business, AI-search
@@ -274,7 +335,7 @@ Deprecated: the site model covers this data more cheaply. A legacy-agent failure
 blocks publishing the site model or repo_context.
 
 Each category has its own LangChain agent and packaged
-[`SKILL.md`](src/seo_agents/config/prompts/legacy_extractors): URLs, content, page
+[`SKILL.md`](src/seo_agents/shared/config/prompts/legacy_extractors): URLs, content, page
 structure, internal links, metadata, media and E-E-A-T. The URL agent runs first;
 its verified route/template catalog is shared with the other agents so all reports
 cover the same pages. Each remaining agent has a fresh conversation, its own domain
@@ -349,7 +410,7 @@ Set `OPENROUTER_API_KEY` and a tool-calling `OPENROUTER_MODEL` in `.env`. Agent
 mode is the default (`SEO_EXPLORATION_MODE=agent`) and fails explicitly if the model
 is disabled or extraction cannot be verified. To use the previous deterministic
 React/Next.js extractor offline, set `SEO_EXPLORATION_MODE=static` (or pass
-`mode="static"` to `run_legacy_extraction`). `SEO_NO_LLM=1` alone does not select static
+`mode="static"` to `run_llm_category_extraction`). `SEO_NO_LLM=1` alone does not select static
 mode. No model key is required for static mode or JSON-only analysis.
 
 Model responses use a combined reasoning/output cap of 32,768 tokens by default
@@ -368,7 +429,7 @@ source snapshot. This setting is configurable (1–100) and invalidates resume r
 
 ## Corpus evidence and read-only exploration
 
-`run_legacy_extraction` also returns `state["evidence"]`, a separate version 1.0 bundle.
+`run_llm_category_extraction` also returns `state["evidence"]`, a separate version 1.0 bundle.
 It contains the seven reports, complete **captured** textual source corpus, asset
 inventory, file roles/capture states, cached AST import/data-source candidates,
 local JSON values with JSON pointers, Markdown references, literal HTML evidence,
@@ -407,14 +468,14 @@ Explore without cloning, committing or publishing; JSON goes to stdout and logs
 to stderr. Choose an artifact location outside this agent checkout:
 
 ```sh
-python -m seo_agents.repo_analysis.evidence.inspect_evidence_cli /path/to/site --mode agent > /tmp/exploration.json
+python -m seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli /path/to/site --mode agent > /tmp/exploration.json
 # Offline legacy extraction plus the same corpus/evidence views:
-python -m seo_agents.repo_analysis.evidence.inspect_evidence_cli /path/to/site --mode static > /tmp/exploration.json
+python -m seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli /path/to/site --mode static > /tmp/exploration.json
 # Query the saved evidence without source, models or network access:
-python -m seo_agents.repo_analysis.evidence.inspect_evidence_cli /tmp/exploration.json --query /pages
-python -m seo_agents.repo_analysis.evidence.inspect_evidence_cli /tmp/exploration.json --query /reports/content/pages/0
+python -m seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli /tmp/exploration.json --query /pages
+python -m seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli /tmp/exploration.json --query /reports/content/pages/0
 # Recover source/page relationships for src/layout.tsx (JSON-pointer escaping):
-python -m seo_agents.repo_analysis.evidence.inspect_evidence_cli /tmp/exploration.json --query /source_relationships/src~1layout.tsx
+python -m seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli /tmp/exploration.json --query /source_relationships/src~1layout.tsx
 ```
 
 `query_evidence(bundle, pointer, offset=...)` supports JSON-pointer queries. List
@@ -433,7 +494,7 @@ Optional page fields also include `locale` and `content_sources`.
 An explicit runtime URL enables serial initial-response observations:
 
 ```sh
-python -m seo_agents.repo_analysis.evidence.inspect_evidence_cli /path/to/site --mode static \
+python -m seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli /path/to/site --mode static \
   --site-url https://example.com --max-runtime-pages 100 --runtime-timeout 12 \
   > /tmp/exploration.json
 ```
@@ -475,7 +536,7 @@ cannot be reused conservatively. Shared-source changes invalidate the whole sour
 result instead of attempting dependency-aware incremental invalidation.
 
 ```sh
-python -m seo_agents.repo_analysis.evidence.inspect_evidence_cli /path/to/site --mode static \
+python -m seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli /path/to/site --mode static \
   --resume /tmp/exploration.json > /tmp/exploration-resumed.json
 ```
 

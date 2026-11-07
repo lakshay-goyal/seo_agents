@@ -10,14 +10,20 @@ import shutil
 import tempfile
 import unittest
 
-from seo_agents.onpage.changes import change_operations as ops
-from seo_agents.onpage.validation import content_validators as v
-from seo_agents.onpage.checks.checklist import CHECKS
-from seo_agents.onpage.onpage_analysis import run_onpage
-from seo_agents.onpage.writer.content_writer import ContentWriter, load_skill, skill_catalog
-from seo_agents.onpage.content_studio.competitor_fetcher import CompetitorFetcher, SerpSource
-from seo_agents.onpage.content_studio.competitor_research import CompetitorResearch
-from seo_agents.onpage.content_studio.content_studio import ArticleStudio
+from seo_agents.seo_optimization.change_proposals import change_operations
+from seo_agents.seo_optimization.content_validation import answer_shape_checks
+from seo_agents.seo_optimization.content_validation import keyword_density
+from seo_agents.seo_optimization.content_validation import link_and_anchor_checks
+from seo_agents.seo_optimization.content_validation import number_grounding
+from seo_agents.seo_optimization.content_validation import text_tokenization
+from seo_agents.seo_optimization.seo_check_framework.seo_check_factory import SeoCheckFactory
+from seo_agents.seo_optimization.seo_optimization_workflow import run_seo_optimization
+from seo_agents.seo_optimization.llm_content_writer.content_writer import (ContentWriter, load_onpage_skill_prompt,
+                                                                           skill_catalog)
+from seo_agents.seo_optimization.new_article_generation.competitor_fetcher import CompetitorFetcher
+from seo_agents.seo_optimization.new_article_generation.serp_source import SerpSource
+from seo_agents.seo_optimization.new_article_generation.competitor_research import CompetitorResearch
+from seo_agents.seo_optimization.new_article_generation.article_generation_pipeline import ArticleGenerationPipeline
 
 OFFLINE_RESEARCH = CompetitorResearch(fetcher=CompetitorFetcher(enabled=False, cache=False), serp=SerpSource(enabled=False))
 
@@ -111,8 +117,8 @@ def run_fixture(only=(HOME, ABOUT)):
     root = Path(tmp) / 'seo_reports'
     shutil.copytree(FIXTURE, root)
     with redirect_stdout(io.StringIO()):
-        state = run_onpage(root, run_date='2026-11-02', writer=writer, only_pages=list(only), research=OFFLINE_RESEARCH,
-                           studio=ArticleStudio(OFFLINE_RESEARCH, count=0))  # content studio: tests/test_onpage_content.py
+        state = run_seo_optimization(root, run_date='2026-11-02', writer=writer, only_pages=list(only), research=OFFLINE_RESEARCH,
+                           studio=ArticleGenerationPipeline(OFFLINE_RESEARCH, count=0))  # content studio: tests/test_onpage_content.py
     out = root / 'onpage'
     pages = {pid: json.loads((out / 'pages' / (pid + '.json')).read_text()) for pid in only}
     return {'calls': calls, 'state': state, 'out': out, 'pages': pages, 'tmp': tmp,
@@ -126,70 +132,81 @@ def all_changes(page):
 
 
 class OnpageUnitTest(unittest.TestCase):
+    def test_check_factory_keeps_the_run_order_and_categories(self):
+        checks = SeoCheckFactory().create_all_in_run_order()
+        self.assertEqual([check.name for check in checks], [
+            'intent', 'keyword_plan', 'page_plan', 'media_links', 'advice', 'media_technical', 'accessibility',
+            'technical', 'structured_data', 'social_meta', 'fact_check', 'head_hygiene', 'heading_structure',
+            'content_quality', 'link_hygiene', 'indexability', 'hreflang_i18n', 'security', 'performance',
+            'crawlability', 'qa'])
+        self.assertEqual({check.seo_category for check in checks}, {'on_page', 'technical', 'quality_assurance'})
+        self.assertEqual(SeoCheckFactory().create('technical').skill, 'technical-onpage')
+
     def test_skills_match_checks_and_principles_are_subset(self):
         names = {s['name'] for s in skill_catalog()}
-        for check in CHECKS:
+        checks = SeoCheckFactory().create_all_in_run_order()
+        for check in checks:
             self.assertIn(check.skill, names)
-            system, meta = load_skill(check.skill)
+            system, meta = load_onpage_skill_prompt(check.skill)
             self.assertEqual(meta.get('kind'), 'llm' if check.uses_model else 'deterministic')
             self.assertNotIn('{{', system)
-        plan, meta = load_skill('page-plan')
+        plan, meta = load_onpage_skill_prompt('page-plan')
         self.assertIn('P6 Fact-check', plan)
         self.assertNotIn('## P5', plan)  # per-skill principle subset, not the whole file
-        self.assertIn('40-60 words', plan)  # limits rendered from policy.LIMITS (validator uses the same constant)
+        self.assertIn('40-60 words', plan)  # limits rendered from content_policy.PAGE_CONTENT_LIMITS (validator uses the same constant)
         self.assertEqual(meta['tier'], 'mid')
-        self.assertEqual(load_skill('media-links')[1]['tier'], 'small')
-        self.assertEqual(sum(1 for c in CHECKS if c.uses_model), 4)  # 4 model calls per page (was 10)
+        self.assertEqual(load_onpage_skill_prompt('media-links')[1]['tier'], 'small')
+        self.assertEqual(sum(1 for c in checks if c.uses_model), 4)  # 4 model calls per page (was 10)
 
     def test_validators(self):
         with self.assertRaises(ValueError):
-            v.grounded('We served 500 clients', 'Ada builds apps')
+            number_grounding.require_numbers_grounded('We served 500 clients', 'Ada builds apps')
         with self.assertRaises(ValueError):
-            v.grounded('Ada has two years of experience', 'Ada builds apps')  # spelled-out numbers are grounded too
-        v.grounded('Ada has two years of experience', 'Ada: 2 years building apps')
-        v.grounded('Since 2021 [VERIFY: 40 clients]', 'since 2021')
+            number_grounding.require_numbers_grounded('Ada has two years of experience', 'Ada builds apps')  # spelled-out numbers are grounded too
+        number_grounding.require_numbers_grounded('Ada has two years of experience', 'Ada: 2 years building apps')
+        number_grounding.require_numbers_grounded('Since 2021 [VERIFY: 40 clients]', 'since 2021')
         with self.assertRaises(ValueError):
-            v.entity_cap([('a', 'Ada Lane builds. Ada Lane ships.')], 'Ada Lane')
-        v.entity_cap([('a', 'Ada Lane builds apps. She ships.'), ('b', 'Ada Lane writes.')], 'Ada Lane')
+            keyword_density.entity_cap([('a', 'Ada Lane builds. Ada Lane ships.')], 'Ada Lane')
+        keyword_density.entity_cap([('a', 'Ada Lane builds apps. She ships.'), ('b', 'Ada Lane writes.')], 'Ada Lane')
         with self.assertRaises(ValueError):
-            v.keeps_client_terms('Builds browser products', 'builds web products')
-        v.keeps_client_terms('Builds web products', 'builds web products')
-        self.assertTrue(v.similar('What is the work experience?', 'Work Experience'))
-        self.assertFalse(v.similar('How can I contact Ada?', 'Work Experience'))
+            keyword_density.keeps_client_terms('Builds browser products', 'builds web products')
+        keyword_density.keeps_client_terms('Builds web products', 'builds web products')
+        self.assertTrue(text_tokenization.token_jaccard_similar('What is the work experience?', 'Work Experience'))
+        self.assertFalse(text_tokenization.token_jaccard_similar('How can I contact Ada?', 'Work Experience'))
         with self.assertRaises(ValueError):
-            v.check_anchor('click here')
+            link_and_anchor_checks.check_anchor('click here')
         with self.assertRaises(ValueError):
-            v.heading_hierarchy([1, 3])
+            answer_shape_checks.heading_hierarchy([1, 3])
 
     def test_gate_per_route_stack_is_not_blocked(self):
         ctx = {'page_id': 'p1', 'url': '/about', 'head_scope': 'per-route', 'recipe': {}, 'framework': 'static-html', 'template': 'about.html'}
-        target = ops.target_of({'kind': 'literal', 'file': 'about.html', 'line': 5, 'col': 2, 'confidence': 0.97}, confidence=0.97)
-        change = ops.make_change(ctx, 't', 'head.title', 'a', 'b', target=target, op='set_text')
-        gated, prerender, per_route = ops.gate([change], ctx)
+        target = change_operations.target_of({'kind': 'literal', 'file': 'about.html', 'line': 5, 'col': 2, 'confidence': 0.97}, confidence=0.97)
+        change = change_operations.make_change(ctx, 't', 'head.title', 'a', 'b', target=target, op='set_text')
+        gated, prerender, per_route = change_operations.gate([change], ctx)
         self.assertEqual(gated[0]['status'], 'proposed')
         self.assertFalse(prerender or per_route)
-        shared = ops.target_of({'kind': 'literal', 'file': 'app/layout.tsx', 'line': 9, 'shared_by': ['/', '/a'], 'verify': 'grounded'})
-        change = ops.make_change({**ctx, 'head_scope': 'layout'}, 't', 'head.title', 'a', 'b', target=shared, op='set_text')
-        gated, _, per_route = ops.gate([change], {**ctx, 'head_scope': 'layout'})
+        shared = change_operations.target_of({'kind': 'literal', 'file': 'app/layout.tsx', 'line': 9, 'shared_by': ['/', '/a'], 'verify': 'grounded'})
+        change = change_operations.make_change({**ctx, 'head_scope': 'layout'}, 't', 'head.title', 'a', 'b', target=shared, op='set_text')
+        gated, _, per_route = change_operations.gate([change], {**ctx, 'head_scope': 'layout'})
         self.assertEqual(gated[0]['status'], 'blocked')
         self.assertEqual(gated[0]['depends_on'], ['chg_per_route_head'])
         self.assertTrue(per_route)
 
     def test_reference_validator_rejects_per_instance_template_edit_and_head_inserts(self):
         ctx = {'page_id': 'p1', 'url': '/', 'head_scope': 'per-route', 'recipe': {}}
-        template = ops.target_of({'kind': 'literal', 'file': 'src/App.jsx', 'line': 190, 'scope': 'template', 'verify': 'grounded'})
-        change = ops.make_change(ctx, 't', 'links.anchor', 'Live', 'Unlovable live demo', target=template, op='set_text')
-        body = ops.make_change(ctx, 't', 'content.faq', None, [], op='insert_node',
-                               target=ops.target_of({'kind': 'literal', 'file': 'index.html', 'line': 15, 'verify': 'grounded'},
+        template = change_operations.target_of({'kind': 'literal', 'file': 'src/App.jsx', 'line': 190, 'scope': 'template', 'verify': 'grounded'})
+        change = change_operations.make_change(ctx, 't', 'links.anchor', 'Live', 'Unlovable live demo', target=template, op='set_text')
+        body = change_operations.make_change(ctx, 't', 'content.faq', None, [], op='insert_node',
+                               target=change_operations.target_of({'kind': 'literal', 'file': 'index.html', 'line': 15, 'verify': 'grounded'},
                                                     placement='before </head>'))
-        main, more = ops.consolidate([change, body], ctx)
+        main, more = change_operations.consolidate([change, body], ctx)
         self.assertTrue(all(c['status'] == 'needs_input' for c in main + more))
 
     def test_placeholder_targets_are_not_concrete(self):
-        self.assertFalse(ops.target_of({'kind': 'add', 'file': 'index.html', 'line': 1})['verified'])
-        self.assertFalse(ops.target_of({'kind': 'computed', 'file': 'App.jsx', 'line': 12, 'confidence': 0.9})['verified'])
-        self.assertTrue(ops.target_of({'kind': 'literal', 'file': 'x.html', 'line': 3, 'verify': 'grounded'})['verified'])
-        self.assertFalse(ops.target_of({'kind': 'literal', 'file': 'x.html', 'line': 3, 'verify': 'heuristic'})['verified'])
+        self.assertFalse(change_operations.target_of({'kind': 'add', 'file': 'index.html', 'line': 1})['verified'])
+        self.assertFalse(change_operations.target_of({'kind': 'computed', 'file': 'App.jsx', 'line': 12, 'confidence': 0.9})['verified'])
+        self.assertTrue(change_operations.target_of({'kind': 'literal', 'file': 'x.html', 'line': 3, 'verify': 'grounded'})['verified'])
+        self.assertFalse(change_operations.target_of({'kind': 'literal', 'file': 'x.html', 'line': 3, 'verify': 'heuristic'})['verified'])
 
 
 class OnpageGoldenTest(unittest.TestCase):
@@ -269,10 +286,10 @@ class OnpageGoldenTest(unittest.TestCase):
         faq = next(c for c in changes if c['field'] == 'content.faq')['value']
         headings = [h['text'] for h in json.loads((FIXTURE / 'site_model' / 'pages' / (HOME + '.json')).read_text())['headings']]
         for q in faq:
-            self.assertFalse(any(v.similar(q['question'], h) for h in headings + ['Work experience at Testsigma']))
+            self.assertFalse(any(text_tokenization.token_jaccard_similar(q['question'], h) for h in headings + ['Work experience at Testsigma']))
         plan = page['checks']['page_plan']['data']
         units = [plan['direct_answer']] + [q['answer'] for q in plan['faq']]
-        self.assertTrue(all(v.phrase_count(u, BRAND) <= 1 for u in units))
+        self.assertTrue(all(keyword_density.phrase_count(u, BRAND) <= 1 for u in units))
         ld = next(c for c in changes if c['field'] == 'head.json_ld')['value']
         nodes = {n['@type']: n for n in ld['@graph']}
         self.assertIn('ProfilePage', nodes)

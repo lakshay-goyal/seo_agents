@@ -4,8 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.legacy_extraction_workflow import extraction_identity
-from seo_agents.infrastructure.llm.chat_model_factory import get_chat_model
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extraction_workflow import extraction_identity
+from seo_agents.external_service_clients.openrouter_llm.chat_model_factory import get_chat_model
 from seo_agents.main import forward_env
 
 

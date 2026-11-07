@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from seo_agents.sandbox.git.repository_clone import clone_command, clone_repo, repo_folder
-from seo_agents.sandbox.report_bundle import site_model_files
-from seo_agents.sandbox.git.pull_request import create_pr, safe_relative
-from seo_agents.sandbox.runners.local_runner import LocalResult
-from seo_agents.verification.github_verifier import is_valid_github_url
+from seo_agents.docker_sandbox.git_repository_cloner import clone_command, clone_repo, repo_folder
+from seo_agents.report_publishing.report_bundle_writer import site_model_files
+from seo_agents.report_publishing.github_pull_request_publisher import create_pr, safe_relative
+from seo_agents.docker_sandbox.command_runners.command_result import CommandResult
+from seo_agents.shared.precondition_verifiers.github_verifier import is_valid_github_url
 
 
 class GithubUrlValidationTests(unittest.TestCase):
@@ -55,15 +55,15 @@ class ShellQuotingTests(unittest.TestCase):
 
         def run(command, env=None):
             if command == 'gh api user -q .login':
-                return LocalResult('example-owner', '', 0)
+                return CommandResult('example-owner', '', 0)
             if command.endswith('-q .default_branch'):
-                return LocalResult('main', '', 0)
+                return CommandResult('main', '', 0)
             if command.startswith('gh pr create '):
-                return LocalResult('https://github.com/example-owner/example-site/pull/2', '', 0)
-            return LocalResult('', '', 0)
+                return CommandResult('https://github.com/example-owner/example-site/pull/2', '', 0)
+            return CommandResult('', '', 0)
         runner.run.side_effect = run
         files = {'seo_reports/site_model/pages/p_1 $(id).json': '{}', 'seo_reports/site_model/index.json': '{}'}
-        with patch('seo_agents.sandbox.git.pull_request.login_env', return_value={}):
+        with patch('seo_agents.report_publishing.github_pull_request_publisher.login_env', return_value={}):
             url = create_pr(runner, 'https://github.com/example-owner/example-site', reports={}, extra_files=files)
         self.assertTrue(url.endswith('/pull/2'))
         add = next(args[0] for args, _ in runner.run.call_args_list if ' git add ' in args[0])

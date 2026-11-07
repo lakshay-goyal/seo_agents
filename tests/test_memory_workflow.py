@@ -7,12 +7,12 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.legacy_extraction_workflow import run_legacy_extraction
-from seo_agents.repo_analysis.tools.repository.repository_constants import REPORT_FILES
-from seo_agents.sandbox.git.repository_clone import repo_folder
-from seo_agents.sandbox.git.pull_request import create_pr
-from seo_agents.sandbox.runners.docker_sandbox import DockerSandbox
-from seo_agents.sandbox.runners.local_runner import LocalResult
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extraction_workflow import run_llm_category_extraction
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.legacy_report_file_names import REPORT_FILES
+from seo_agents.docker_sandbox.git_repository_cloner import repo_folder
+from seo_agents.report_publishing.github_pull_request_publisher import create_pr
+from seo_agents.docker_sandbox.command_runners.command_result import CommandResult
+from seo_agents.docker_sandbox.command_runners.docker_container_command_runner import DockerContainerCommandRunner
 
 
 def reports_in_memory():
@@ -30,7 +30,7 @@ class MemoryWorkflowTests(unittest.TestCase):
             with patch.object(Path, 'write_text', side_effect=AssertionError('analysis wrote text')), patch.object(
                     Path, 'write_bytes', side_effect=AssertionError('analysis wrote bytes')), patch(
                     'builtins.open', side_effect=AssertionError('unexpected file open')):
-                state = run_legacy_extraction(str(repo), mode='static')
+                state = run_llm_category_extraction(str(repo), mode='static')
             self.assertEqual(set(state['artifacts']), set(REPORT_FILES))
             self.assertEqual(state['artifacts']['content']['pages'][0]['blocks'][0]['text'], 'Example page')
             self.assertEqual(sorted(str(p.relative_to(repo)) for p in repo.rglob('*')), before)
@@ -50,9 +50,9 @@ class MemoryWorkflowTests(unittest.TestCase):
                 output = 'M seo_reports/onpage/content.json'
             else:
                 output = ''
-            return LocalResult(output, '', 0)
+            return CommandResult(output, '', 0)
         runner.run.side_effect = run
-        with patch('seo_agents.sandbox.git.pull_request.login_env', return_value={}):
+        with patch('seo_agents.report_publishing.github_pull_request_publisher.login_env', return_value={}):
             result = create_pr(runner, 'https://github.com/example-owner/example-site', reports)
         self.assertTrue(result.endswith('/pull/1'))
         writes = {args[0]: args[1] for args, kwargs in runner.write.call_args_list}
@@ -70,7 +70,7 @@ class MemoryWorkflowTests(unittest.TestCase):
         for reports in (None, {}):
             with self.subTest(reports=reports):
                 runner = Mock()
-                with patch('seo_agents.sandbox.git.pull_request.login_env') as login:
+                with patch('seo_agents.report_publishing.github_pull_request_publisher.login_env') as login:
                     with self.assertRaises((ValueError, RuntimeError)):
                         create_pr(runner, 'https://github.com/example-owner/example-site', reports)
                 login.assert_not_called()
@@ -81,7 +81,7 @@ class MemoryWorkflowTests(unittest.TestCase):
         reports = reports_in_memory()
         reports['media']['extraction']['invalid_number'] = float('nan')
         runner = Mock()
-        with patch('seo_agents.sandbox.git.pull_request.login_env') as login:
+        with patch('seo_agents.report_publishing.github_pull_request_publisher.login_env') as login:
             with self.assertRaises(ValueError):
                 create_pr(runner, 'https://github.com/example-owner/example-site', reports)
         login.assert_not_called()
@@ -89,8 +89,8 @@ class MemoryWorkflowTests(unittest.TestCase):
         runner.write.assert_not_called()
 
     def test_docker_transfer_streams_bytes_without_a_host_tempfile(self):
-        sandbox = DockerSandbox('example-sandbox')
-        with patch('seo_agents.sandbox.runners.docker_sandbox.subprocess.run') as run, patch(
+        sandbox = DockerContainerCommandRunner('example-sandbox')
+        with patch('seo_agents.docker_sandbox.command_runners.docker_container_command_runner.subprocess.run') as run, patch(
                 'tempfile.NamedTemporaryFile', side_effect=AssertionError('host tempfile created')):
             sandbox.write('/tmp/example-site/seo_reports/onpage/content.json', '{"text":"Example"}')
         args, kwargs = run.call_args

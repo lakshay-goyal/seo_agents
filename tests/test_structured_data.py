@@ -4,10 +4,12 @@ Synthetic page contexts; no network, no model."""
 import json
 import unittest
 
-from seo_agents.onpage.changes import page_preview_renderer as render
-from seo_agents.onpage.checks.technical.structured_data_check import check_structured_data
-from seo_agents.onpage.structured_data import schema_facts as facts
-from seo_agents.onpage.structured_data import schema_rules as rules
+from seo_agents.seo_optimization.change_proposals import expected_page_preview_renderer
+from seo_agents.seo_optimization.technical_seo_checks.structured_data_check import check_structured_data
+from seo_agents.seo_optimization.json_ld_structured_data.visible_page_facts import (
+    identity_and_contact_facts, image_and_video_facts, offer_and_rating_facts, page_text_facts, publication_date_facts)
+from seo_agents.seo_optimization.json_ld_structured_data import json_ld_vocabulary
+from seo_agents.seo_optimization.json_ld_structured_data import json_ld_validation_rules
 
 ORIGIN = 'https://acme.dev'
 
@@ -91,7 +93,7 @@ class ProductPageTests(unittest.TestCase):
         self.assertEqual(self.nodes['ItemPage']['mainEntity'], {'@id': app['@id']})
 
     def test_graph_is_valid_and_complete(self):
-        self.assertEqual(rules.errors_of(rules.validate(self.ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(self.ld)), [])
         self.assertEqual(self.res['data']['validation']['errors'], [])
         self.assertEqual(self.res['data']['schema_kind'], 'product')
         for kind in ('ItemPage', 'WebSite', 'Organization', 'ImageObject', 'BreadcrumbList', 'FAQPage', 'WebApplication'):
@@ -138,7 +140,7 @@ class ContentPageTests(unittest.TestCase):
                                                                           'an API token from the dashboard settings.'))],
                        site_urls=[('/', 'Acme'), ('/docs', 'Docs — Acme'), ('/docs/quickstart', 'Quickstart')])
         res, ld, nodes = run(ctx, prior_for())
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
         self.assertEqual(nodes['TechArticle']['headline'], 'Quickstart')
         steps = nodes['HowTo']['step']
         self.assertEqual([s['position'] for s in steps], [1, 2, 3])
@@ -164,7 +166,7 @@ class ContentPageTests(unittest.TestCase):
         self.assertEqual(post['keywords'], 'flaky tests, fix flaky tests')
         self.assertEqual(post['wordCount'], 600)
         self.assertFalse(any('datePublished' in i['needed'] for i in res['client_inputs']))
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
 
     def test_collection_page_item_list(self):
         ctx = make_ctx('/blog', title='Blog — Acme', h1='Blog', sections=[section('Latest', block('p', 'Notes from the team.'))],
@@ -198,7 +200,7 @@ class ValidatorTests(unittest.TestCase):
         return {'@context': 'https://schema.org', '@graph': list(nodes)}
 
     def messages(self, data, **kw):
-        return [r['message'] for r in rules.errors_of(rules.validate(data, **kw))]
+        return [r['message'] for r in json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(data, **kw))]
 
     def test_ids_refs_and_urls(self):
         data = self.graph({'@type': 'WebPage', '@id': ORIGIN + '/x#webpage', 'url': '/x', 'name': 'X',
@@ -224,7 +226,7 @@ class ValidatorTests(unittest.TestCase):
                 'description': 'See <b>this</b>'}
         faq = {'@type': 'FAQPage', '@id': ORIGIN + '/p#faq', 'mainEntity': [
             {'@type': 'Question', 'name': 'Is it fast?', 'acceptedAnswer': {'@type': 'Answer', 'text': 'Yes [S1].'}}]}
-        found = ' | '.join(self.messages(self.graph(post, faq), visible=rules.norm('nothing relevant')))
+        found = ' | '.join(self.messages(self.graph(post, faq), visible=json_ld_vocabulary.lowercase_unicode_words_without_tags('nothing relevant')))
         for text in ('over 110', 'ISO 8601', 'HTML markup', 'citation marker', 'not visible'):
             self.assertIn(text, found)
 
@@ -233,16 +235,16 @@ class ValidatorTests(unittest.TestCase):
                 'mainEntity': {'@id': ORIGIN + '/#howto'}}
         howto = {'@type': 'HowTo', '@id': ORIGIN + '/#howto', 'name': 'Do it',
                  'step': [{'@type': 'HowToStep', 'position': 1, 'text': 'Only one'}]}
-        data, issues, dropped = rules.prune(self.graph(page, howto), keep={ORIGIN + '/#webpage'})
+        data, issues, dropped = json_ld_validation_rules.prune_invalid_nodes(self.graph(page, howto), keep={ORIGIN + '/#webpage'})
         self.assertEqual([n['@type'] for n in data['@graph']], ['WebPage'])
         self.assertNotIn('mainEntity', data['@graph'][0])
         self.assertEqual(dropped[0]['@type'], 'HowTo')
-        self.assertEqual(rules.errors_of(issues), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(issues), [])
 
 
 class HelperTests(unittest.TestCase):
     def test_script_tag_cannot_be_closed_by_text(self):
-        html = render.json_ld({'@context': 'https://schema.org', 'text': 'a </script><script>alert(1)</script> <!-- b'})
+        html = expected_page_preview_renderer.json_ld_script_tag({'@context': 'https://schema.org', 'text': 'a </script><script>alert(1)</script> <!-- b'})
         self.assertEqual(html.count('</script>'), 1)
         body = html.split('\n', 1)[1].rsplit('\n</script>', 1)[0]
         self.assertEqual(json.loads(body)['text'], 'a </script><script>alert(1)</script> <!-- b')
@@ -250,11 +252,11 @@ class HelperTests(unittest.TestCase):
     def test_money_parsing(self):
         ctx = make_ctx('/pricing', title='Pricing', sections=[section('Pro', block('p', '€29.00 / month per user')),
                                                               section('Max', block('p', 'Billed 1,200 INR a year'))])
-        rows = {(r['name'], r['price'], r['currency'], r['unit'], r['per']) for r in facts.offers(ctx)}
+        rows = {(r['name'], r['price'], r['currency'], r['unit'], r['per']) for r in offer_and_rating_facts.offers(ctx)}
         self.assertEqual(rows, {('Pro', '29', 'EUR', 'MON', 'user'), ('Max', '1200', 'INR', 'ANN', None)})
 
     def test_same_as_keeps_profiles_only(self):
-        self.assertEqual(facts.same_as(['https://github.com/me', 'https://github.com/me/repo', 'https://www.linkedin.com/in/me/',
+        self.assertEqual(identity_and_contact_facts.same_as(['https://github.com/me', 'https://github.com/me/repo', 'https://www.linkedin.com/in/me/',
                                         'https://twitter.com/intent/tweet', 'https://example.org/team']),
                          ['https://github.com/me', 'https://www.linkedin.com/in/me', 'https://example.org/team'])
 
@@ -267,7 +269,7 @@ class ReviewRegressionTests(unittest.TestCase):
         res, ld, nodes = run(ctx, prior_for(page_type='product'))
         self.assertEqual(res['data']['validation']['errors'], [])
         self.assertTrue(res['data']['validation']['pruned'])  # out-of-range rating -> product node not shipped
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
 
     def test_no_origin_means_no_change(self):
         ctx = make_ctx('/x', title='X')
@@ -284,7 +286,7 @@ class ReviewRegressionTests(unittest.TestCase):
 
     def test_byline_needs_a_real_name(self):
         def by(text):
-            return facts.author({'eeat_observed': [{'signal': 'authorship', 'status': 'observed', 'evidence': [{'text': text}]}]})
+            return identity_and_contact_facts.author({'eeat_observed': [{'signal': 'authorship', 'status': 'observed', 'evidence': [{'text': text}]}]})
         self.assertIsNone(by('By the end of this guide, you will learn testing'))
         self.assertEqual(by('By Priya Sharma'), 'Priya Sharma')
         self.assertEqual(by('Written by Jo Lee | 5 min read'), 'Jo Lee')
@@ -293,22 +295,22 @@ class ReviewRegressionTests(unittest.TestCase):
         sec = [section('Pricing', block('p', 'Pro is $29/mo. Start with our free plan.'))]
         au = make_ctx('/pricing', title='Pricing', sections=sec)
         au['lang'] = 'en-AU'
-        rows = facts.offers(au)
+        rows = offer_and_rating_facts.offers(au)
         self.assertEqual([(r['price'], r['currency']) for r in rows], [('29', 'AUD')])  # one offer per plan section
         mixed = make_ctx('/pricing', title='Pricing', sections=[section('Pricing', block('p', 'Free plan or $9/mo.'))])
-        self.assertEqual([r['price'] for r in facts.offers(mixed)], ['9'])
+        self.assertEqual([r['price'] for r in offer_and_rating_facts.offers(mixed)], ['9'])
         de = make_ctx('/pricing', title='Pricing', sections=[section('Pro', block('p', '¥500 per month'))])
         de['lang'] = 'de'
-        self.assertEqual(facts.offers(de), [])  # ambiguous symbol, unknown locale: not guessed
+        self.assertEqual(offer_and_rating_facts.offers(de), [])  # ambiguous symbol, unknown locale: not guessed
 
     def test_unlabeled_date_is_not_published(self):
         ctx = {'eeat_observed': [{'signal': 'dates', 'status': 'observed', 'evidence': [{'text': 'Offer ends Dec 31, 2026'}]}]}
-        self.assertEqual(facts.dates(ctx), {'published': None, 'modified': None})
+        self.assertEqual(publication_date_facts.dates(ctx), {'published': None, 'modified': None})
 
     def test_relative_src_resolves_against_page_and_is_encoded(self):
         ctx = {'origin': ORIGIN, 'url': '/blog/post-1', 'absolute_url': ORIGIN + '/blog/post-1'}
-        self.assertEqual(facts.absolute(ctx, 'cover.jpg'), ORIGIN + '/blog/cover.jpg')
-        self.assertEqual(facts.absolute(ctx, '/uploads/My Photo.jpg'), ORIGIN + '/uploads/My%20Photo.jpg')
+        self.assertEqual(page_text_facts.absolute_percent_encoded_url_or_none(ctx, 'cover.jpg'), ORIGIN + '/blog/cover.jpg')
+        self.assertEqual(page_text_facts.absolute_percent_encoded_url_or_none(ctx, '/uploads/My Photo.jpg'), ORIGIN + '/uploads/My%20Photo.jpg')
 
     def test_citation_in_plan_description_is_stripped(self):
         plan = {'title': 'Fix flaky tests', 'description': 'Why tests flake and how to fix them [S1].', 'h1': 'Fix flaky tests'}
@@ -338,7 +340,7 @@ class ExistingMarkupTests(unittest.TestCase):
         validation = res['data']['validation']
         self.assertEqual(validation['existing_carried_over'], ['Event'])
         self.assertEqual(validation['existing_types_not_regenerated'], ['Course'])
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
         self.assertTrue(res['changes'])
 
 
@@ -347,7 +349,7 @@ class LiveFindingsTests(unittest.TestCase):
 
     def test_lowercase_type_is_named(self):
         data = {'@context': 'https://schema.org', '@graph': [{'@type': 'product', '@id': ORIGIN + '/#p', 'name': 'X'}]}
-        self.assertIn("use 'Product'", ' '.join(r['message'] for r in rules.validate(data)))
+        self.assertIn("use 'Product'", ' '.join(r['message'] for r in json_ld_validation_rules.json_ld_issues(data)))
 
     def test_howto_extras_are_merged(self):
         existing = {'@context': 'https://schema.org', '@type': 'HowTo', 'name': 'Enable it',
@@ -361,7 +363,7 @@ class LiveFindingsTests(unittest.TestCase):
         self.assertEqual(res['data']['validation']['existing_types_not_regenerated'], [])
 
     def test_text_directly_in_div_is_content(self):
-        from seo_agents.repo_analysis.measurement.html_summary import summarize_html
+        from seo_agents.codebase_exploration.live_site_measurement.html_summarizer import summarize_html
         html = ('<main><details><summary><h3>Can I cancel?</h3></summary>'
                 '<div class="faq-answer">You can cancel <b>any time</b> you want.</div></details>'
                 '<div>Hi</div><p>Para <span>text</span></p></main>')
@@ -375,16 +377,16 @@ class LiveFindingsTests(unittest.TestCase):
             {'src': '/img/background-wave-pattern.webp', 'alt': 'bg-pattern', 'natural': [1200, 700]},
             {'src': '/img/spacer.png', 'alt': '', 'natural': [1200, 700]},
             {'src': '/img/product-shot.webp', 'alt': 'Test editor', 'natural': [1200, 700]}]}
-        self.assertEqual([i['url'] for i in facts.page_images(ctx)], [ORIGIN + '/img/product-shot.webp'])
+        self.assertEqual([i['url'] for i in image_and_video_facts.page_images(ctx)], [ORIGIN + '/img/product-shot.webp'])
 
     def test_repeated_or_unlabelled_unsized_images_are_skipped(self):
         icon = {'src': '/img/book.png', 'alt': 'book'}
         ctx = {'origin': ORIGIN, 'url': '/', 'absolute_url': ORIGIN + '/',
                'images': [icon, icon, icon, {'src': '/img/x.png', 'alt': 'x'}, {'src': '/img/flow.png', 'alt': 'Checkout flow diagram'}]}
-        self.assertEqual([i['url'] for i in facts.page_images(ctx)], [ORIGIN + '/img/flow.png'])
+        self.assertEqual([i['url'] for i in image_and_video_facts.page_images(ctx)], [ORIGIN + '/img/flow.png'])
 
     def test_site_wide_inputs_are_asked_once(self):
-        from seo_agents.onpage.output.onpage_output_writer import merge_site_inputs
+        from seo_agents.seo_optimization.optimization_report_output.onpage_report_writer import merge_site_inputs
         a = make_ctx('/a', title='A — Acme', site_type='personal')
         b = make_ctx('/b', title='B — Acme', site_type='personal')
         rows = []
@@ -412,7 +414,7 @@ class ShowcaseTests(unittest.TestCase):
         self.assertEqual(items[0]['image'], ORIGIN + '/img/OrbitWeb.png')
         self.assertNotIn('image', items[1])  # an image is never reused for a different item
         self.assertEqual(items[0]['creator'], {'@id': ORIGIN + '/#person'})
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
 
 
 class RealPricingPageTests(unittest.TestCase):
@@ -426,15 +428,15 @@ class RealPricingPageTests(unittest.TestCase):
             section('Freelancer, $29/mo', block('p', 'Get organized.')),
             section('Plans and features', block('td', '$99'), block('td', 'Unlimited')),
             section('I have pricing questions…', block('p', 'Yes, $50/month buys 1 TB more storage.'))])
-        rows = [(r['name'], r['price'], r['currency'], r['unit'], r['per']) for r in facts.offers(ctx)]
+        rows = [(r['name'], r['price'], r['currency'], r['unit'], r['per']) for r in offer_and_rating_facts.offers(ctx)]
         self.assertEqual(rows, [('Free', '0', None, None, None), ('Basic', '10', 'USD', 'MON', 'user'),
                                 ('Business', '20', 'USD', 'MON', 'seat'), ('Freelancer', '29', 'USD', 'MON', None)])
         _res, ld, nodes = run(ctx, prior_for(page_type='product'))
         self.assertIn('SoftwareApplication', nodes)  # per-seat monthly pricing = software sold as a service
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
 
     def test_rupee_symbol_is_not_found_inside_words(self):
-        self.assertEqual(list(facts.MONEY.finditer('Unlimited members 2 teams')), [])
+        self.assertEqual(list(offer_and_rating_facts.MONEY.finditer('Unlimited members 2 teams')), [])
 
 
 class BatchFindingsTests(unittest.TestCase):
@@ -444,7 +446,7 @@ class BatchFindingsTests(unittest.TestCase):
         data = {'@context': 'https://schema.org', '@graph': [{
             '@type': 'Article', '@id': ORIGIN + '/p#a', 'headline': 'H',
             'isPartOf': {'@type': 'WebPage', '@id': ORIGIN + '/p'}}]}
-        self.assertEqual(rules.errors_of(rules.validate(data)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(data)), [])
 
     def test_site_article_merges_into_our_blog_posting(self):
         existing = {'@context': 'https://schema.org', '@type': 'Article', 'headline': 'Old', 'datePublished': '2025-01-02',
@@ -456,12 +458,12 @@ class BatchFindingsTests(unittest.TestCase):
         self.assertNotIn('Article', nodes)  # merged, not duplicated
         self.assertEqual(nodes['BlogPosting']['headline'], 'X explained')  # our visible H1 wins
         self.assertEqual(nodes['BlogPosting']['datePublished'], '2025-01-02')  # the site's own date is kept
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
 
 
 class AccordionFaqTests(unittest.TestCase):
     def test_details_summary_faq_is_marked_up(self):
-        from seo_agents.repo_analysis.measurement.html_summary import summarize_html
+        from seo_agents.codebase_exploration.live_site_measurement.html_summarizer import summarize_html
         html = ('<main><h2>FAQs</h2><details><summary><h3>How do we automate cross browser testing?</h3></summary>'
                 '<div class="faq-answer"><p>Run one test across Chrome, Firefox, Safari and Edge on Windows, Mac and Linux '
                 'from the cloud grid.</p></div></details></main>')
@@ -469,7 +471,7 @@ class AccordionFaqTests(unittest.TestCase):
         ctx = make_ctx('/x', title='X', sections=[section('FAQs', *[block(b['tag'], b['text']) for b in blocks if b['tag'] != 'h2'])])
         _res, ld, nodes = run(ctx, prior_for())
         self.assertEqual(nodes['FAQPage']['mainEntity'][0]['name'], 'How do we automate cross browser testing?')
-        self.assertEqual(rules.errors_of(rules.validate(ld)), [])
+        self.assertEqual(json_ld_validation_rules.errors_of(json_ld_validation_rules.json_ld_issues(ld)), [])
 
     def test_site_webpage_merges_into_our_page_node(self):
         existing = {'@context': 'https://schema.org', '@type': 'WebPage', 'name': 'Old', 'dateModified': '2026-01-05'}

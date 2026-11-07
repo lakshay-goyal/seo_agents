@@ -6,162 +6,163 @@ proposal a human reviews and applies.
 
 What one run produces (all under `<client repo>/seo_reports/`):
 
-| Folder / file | Written by | Contents |
+| Folder / file | Written by (package) | Contents |
 | --- | --- | --- |
-| `repo_context.json`, `site_model/`, `exploration/` | `repo_analysis` | Edit-ready model of the site: pages, head tags, links, media, measurements, and where each value lives in the source |
-| `keywords/` | `keyword_research` | `keyword_research.csv`, `keyword_map.json` (keyword plan per page), audit files |
-| `onpage/` | `onpage` | Per-page change proposals, site-level changes, competitor research, new article drafts |
+| `repo_context.json`, `site_model/`, `exploration/` | `codebase_exploration` (step 3) | Edit-ready model of the site: pages, head tags, links, media, measurements, and where each value lives in the source |
+| `keywords/` | `keyword_research` (step 4) | `keyword_research.csv`, `keyword_map.json` (keyword plan per page), audit files |
+| `onpage/` | `seo_optimization` (step 5) | Per-page change proposals (on-page + technical), site-wide changes, competitor research, new article drafts |
+
+The output folder keeps its historical name `onpage/` because it is a data contract read by the PR and by humans.
 
 Related docs: [execution-flow.md](execution-flow.md), [dependency-rules.md](dependency-rules.md),
 [ADRs](../decisions/), output contract [`docs/site-model.md`](../site-model.md).
 
 ## Package layout
 
+Top-level folders follow the pipeline. The full annotated tree is in the [README](../../README.md#architecture-at-a-glance);
+every package `__init__.py` lists its own files in reading order.
+
 ```
 src/seo_agents/
-  __init__.py        load_dotenv() at import time
-  main.py            `seo-agents` CLI (runs on the host)
-  orchestrator.py    the 6-step pipeline (runs inside the container)
-  sandbox/           Docker sandbox, git clone, PR publisher, container entrypoint, report bundle
-  repo_analysis/     step 3: exploration -> seo_reports/ (see its own README.md)
-  keyword_research/  step 4: keyword research -> seo_reports/keywords/
-  onpage/            step 5: on-page + technical checks, content studio -> seo_reports/onpage/
-  site_reports/      shared read side of seo_reports/ (loader, page context, head recipes)
-  infrastructure/    adapters for external services: llm/, seo_providers/, typesafe/
-  config/            hand-tuned settings: models.py, tool_mapping.py, prompts/, signal_profiles/, env_settings.py,
-                     framework_head_recipes.py (framework head-recipe table shared by repo_analysis and site_reports)
-  runtime/           step_logger.py (run log), state_reducers.py (LangGraph reducers)
-  verification/      precondition checks pulled out of the code that does the work: github_verifier.py (repository
-                     URL, commit SHA, branch, login, push branch), environment_verifier.py (required variables,
-                     provider credentials, positive-int settings, --env-file entries), input_verifier.py (container
-                     entrypoint arguments, bundle, seo_reports folder, repository-relative paths)
-  errors/            exceptions.py (ConfigurationError, InvalidInputError, PreconditionError, CommandFailedError),
-                     error_codes.py (CLI exit codes), error_handler.py (describe_error, log_failure, attempt,
-                     require_success, exit_on_error, reject_input)
+  main.py                      host CLI `seo-agents` (verify input, start the Docker sandbox, run the 2 phases)
+  docker_sandbox/              steps 0-2: container lifecycle, command runners, clone, dependency install, phase entrypoint
+  seo_pipeline/                the 6 in-container steps: orchestrator, state, stage workflow factory
+  codebase_exploration/        step 3: SEO signal collectors, source analysis (incl. source_text_scanning/ cursor + scanner classes), live measurement, site model, report writers
+  exploration_report_reader/   read side of seo_reports/ for steps 4-5 (loader, per-page context, head recipes, hosting)
+  keyword_research/            step 4: data collection, candidate generation, evaluation, page assignment, report output
+  seo_optimization/            step 5: check framework, on-page / technical / QA checks, change proposals, new articles
+  report_publishing/           step 6 + publish phase: bundle, commit budget, PR body, GitHub PR
+  external_service_clients/    adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/
+  shared/config/               model per agent, tool registry, prompts/, signal_profiles/, env loading, head-tag recipes
+  shared/errors/               exceptions.py, exit_codes.py, error_reporting.py (describe_error, log_failure, attempt, ...)
+  shared/precondition_verifiers/  github_verifier.py, environment_verifier.py, input_verifier.py
+  shared/workflow_support/     step_logger.py (run log), langgraph_state_reducers.py, ordered_rule_chain.py (first_matching_rule),
+                               utc_timestamp.py, json_file_cache.py (JsonFileCache), url_host_names.py (host_without_www)
 ```
+
+### Factories (how objects are chosen)
+
+| Factory | Key | Builds | File |
+| --- | --- | --- | --- |
+| `CommandRunnerFactory` | `'docker'` / `'local'` | where shell commands run | `docker_sandbox/command_runners/command_runner_factory.py` |
+| `SeoStageWorkflowFactory` | one method per step | cloner, installer, the three stage workflows, bundle writer | `seo_pipeline/seo_stage_workflow_factory.py` |
+| `SeoSignalCollectorFactory` | collector `name` | 17 collectors in run order, grouped by SEO area | `codebase_exploration/seo_signal_collectors/seo_signal_collector_factory.py` |
+| `SeoCheckFactory` | check `name` / category | 21 checks in run order (on-page, technical, QA) | `seo_optimization/seo_check_framework/seo_check_factory.py` |
+| `KeywordResearchComponentFactory` | component | toolkit, generator, judge | `keyword_research/keyword_research_component_factory.py` |
+| `KeywordDataProviderFactory` | provider | DataForSEO, Google Ads, GSC, autocomplete, Trends clients | `keyword_research/keyword_data_collection/keyword_data_provider_factory.py` |
+| `KeywordEnrichmentStrategyFactory` | provider client | DataForSEO / Google Ads / Search Console enrichment strategies in run order | `keyword_research/keyword_data_collection/keyword_enrichment_strategy_factory.py` |
+| `KeywordResearchNodeFactory` | node `name` | 6 outer-graph + 5 page-loop LangGraph nodes in graph order | `keyword_research/keyword_research_nodes/keyword_research_node_factory.py` |
+| `SeoOptimizationNodeFactory` | graph order | load, competitors, one `SeoCheckNode` per check, site, articles, write | `seo_optimization/seo_optimization_workflow.py` |
+| `ChatModelFactory` | model tier | OpenRouter chat models | `external_service_clients/openrouter_llm/chat_model_factory.py` |
 
 ### Verification, errors and implementation
 
 Functions that do the work call a verifier first and then only execute; they do not format errors themselves.
-Full module-by-module audit (what moved, what stays and why): [soc-verification-errors.md](../refactoring/soc-verification-errors.md).
+Historical audit: [soc-verification-errors.md](../refactoring/soc-verification-errors.md) (pre-rename paths).
 
-    def main(argv=None):                                   # main.py
-        args = parse_args(argv)
-        github_url = repository_url(args)
-        if not GitHubVerifier().is_valid(github_url):
-            return reject_input("not a valid GitHub URL: " + github_url)     # exit code 2
-        EnvironmentVerifier().github_token()                                 # ConfigurationError
-        pr_url = run_in_sandbox(github_url, args)                            # sandbox always closed
-
-- A verifier returns quietly (or returns the verified value) or raises an `errors/` exception. Each exception
-  subclasses the built-in one raised before (`ValueError` or `RuntimeError`), so messages and handlers are unchanged.
+- A verifier (`shared/precondition_verifiers/`) returns quietly (or returns the verified value) or raises a
+  `shared/errors/` exception. Each exception subclasses the built-in one raised before (`ValueError` or
+  `RuntimeError`), so messages and handlers are unchanged.
 - CLI boundaries turn errors into exit codes: `exit_on_error(...)` gives `SystemExit(message)` (exit 1),
   `reject_input(...)` logs and returns `EXIT_INVALID_INPUT` (2).
 - Optional work records failures and continues: `attempt(...)` (provider calls), `log_failure(...)` (orchestrator
   steps 4-5). Messages always have the shape `'<label>: <ExceptionType>: <message>'` (`describe_error`).
-- Verifier methods take an `error=` type where the caller's established type must not change (for example the
-  legacy extractor keeps `ValueError` / `RuntimeError`, because recorded errors show the type name).
-- Still inline on purpose: provider protocol errors (`http_cache` HTTP/JSON failures, the `dataforseo` spend cap, the
-  `questions` disabled toggle) and plain int parses with no check (`SEO_PR_COMMIT_BUDGET`, skill writer attempts).
-- Domain rules stay in their feature: report contracts (`repo_analysis`), LLM answer validators (`onpage/validation`,
-  gap workers), keyword gates (`keyword_research/judge`). Adapter-specific errors (`ProviderError`, `JevError`,
-  `ModelCallError`) stay next to their adapter.
+- Domain rules stay in their feature: report contracts (`codebase_exploration`), LLM answer validators
+  (`seo_optimization/content_validation`, `llm_gap_resolution`), keyword gates (`keyword_research/keyword_evaluation`).
+  Adapter-specific errors (`ProviderError`, `JevError`, `ModelCallError`) stay next to their adapter.
 
 ## Layers
 
-Arrows point from the importer to what it imports. Stages only import upstream stages: `onpage` uses
-`keyword_research` contracts and evidence (content studio SERP lookups), `sandbox` uses `repo_analysis` report
-constants; `keyword_research` never imports `onpage`. The orchestrator and `sandbox` start the stages. See [dependency-rules.md](dependency-rules.md) for what is enforced.
+Arrows point from the importer to what it imports. Stages only import upstream stages; data flows between them only
+through files in `seo_reports/`. See [dependency-rules.md](dependency-rules.md); `tests/test_import_boundaries.py`
+enforces it.
 
 ```mermaid
 flowchart TD
-    main["main.py (host CLI)"] --> sandbox
-    sandbox -- "container_entrypoint analyze" --> orch["orchestrator.py"]
-    orch --> repo["repo_analysis"]
-    orch --> kw["keyword_research"]
-    orch --> onpage["onpage"]
-    orch --> sandbox
-    kw --> sr["site_reports"]
-    onpage --> sr
-    repo --> infra["infrastructure (llm, seo_providers, typesafe)"]
-    kw --> infra
-    onpage --> infra
-    infra --> config["config"]
-    infra --> runtime["runtime"]
-    repo --> config
-    kw --> config
-    onpage --> config
-    sr --> config
-    repo --> runtime
-    kw --> runtime
-    onpage --> runtime
+    main["main.py (host CLI)"] --> sandbox["docker_sandbox"]
+    sandbox -- "container_phase_entrypoint analyze" --> pipeline["seo_pipeline"]
+    sandbox -- "publish" --> publishing["report_publishing"]
+    pipeline --> explore["codebase_exploration (step 3)"]
+    pipeline --> kw["keyword_research (step 4)"]
+    pipeline --> opt["seo_optimization (step 5)"]
+    pipeline --> publishing
+    kw --> reader["exploration_report_reader"]
+    opt --> reader
+    opt --> kw
+    explore --> clients["external_service_clients"]
+    kw --> clients
+    opt --> clients
+    clients --> shared["shared (config, errors, precondition_verifiers, workflow_support)"]
+    explore --> shared
+    kw --> shared
+    opt --> shared
+    reader --> shared
 ```
 
-`verification` and `errors` sit below everything else (like `config` and `runtime`): every package may import
-them, they import only `runtime` (and `verification` imports `errors`). Left out of the diagram to keep it readable.
-
-Data flows between the features only through files in `seo_reports/`: `repo_analysis` writes them,
-`site_reports` reads them for `keyword_research` and `onpage`, and `onpage` also reads
-`seo_reports/keywords/keyword_map.json`.
+`seo_optimization` imports `keyword_research` only in new-article research (SERP lookups, the `Market` contract). `docker_sandbox`
+imports `codebase_exploration` only for the step-2 dependency installer; `report_publishing` imports the report contracts
+(`REPORT_FILES`, `validate_report`) for PR validation.
 
 ## Where each SEO capability lives
 
-Paths are relative to `src/seo_agents/`. Exploration agents collect evidence; on-page checks turn it into proposals.
+Paths are relative to `src/seo_agents/`. Exploration collectors gather evidence; step-5 checks turn it into proposals.
 
-### On-page (content) checks: `onpage/checks/on_page/`
+### On-page (content) checks: `seo_optimization/on_page_seo_checks/`
 
 | Capability | File | Model? |
 | --- | --- | --- |
 | Search intent, primary query, journey stage | `search_intent_check.py` | yes (small) |
-| Keyword placement, stuffing, alignment gaps | `keyword_plan_check.py` | no |
+| Keyword placement, stuffing, alignment gaps | `keyword_placement_check.py` | no |
 | Page plan: new title, meta description, H1, outline, FAQ | `page_plan_check.py` | yes (mid) |
 | Current title / meta description hygiene | `head_hygiene_check.py` | no |
 | Heading outline (one H1, no skipped levels) | `heading_structure_check.py` | no |
 | Content quality (thin, near-duplicate, readability, placeholder copy) | `content_quality_check.py` | no |
-| Image alt text, generic anchors, contextual internal links | `media_links_check.py` | yes (small) |
-| Accessible link names, JS-only and broken links | `accessibility_check.py` | no |
+| Image alt text, generic anchors, contextual internal links | `image_alt_and_internal_links_check.py` | yes (small) |
+| Accessible link names, JS-only and broken links | `link_accessibility_check.py` | no |
 | E-E-A-T, AEO/GEO advice | `eeat_advice_check.py` | yes (small, optional) |
 | Open Graph / X card tags | `social_meta_check.py` | no |
-| Claim verification and freshness | `fact_check_freshness_check.py` | no |
 
-### Technical checks: `onpage/checks/technical/`
+### Technical checks: `seo_optimization/technical_seo_checks/`
 
 | Capability | File |
 | --- | --- |
-| Canonical, robots meta, lang, viewport, host redirect, soft 404, slug | `technical_check.py` |
+| Canonical, robots meta, lang, viewport, host redirect, soft 404, slug | `page_technical_basics_check.py` |
 | Indexability edge cases (X-Robots-Tag, canonical conflicts, robots.txt, redirect chains) | `indexability_check.py` |
 | Crawlability: robots.txt rules, sitemap coverage, crawl errors, 404, pagination | `crawlability_check.py` |
 | hreflang and `<html lang>` validity | `hreflang_i18n_check.py` |
 | HTTPS, HSTS, security headers, mixed content | `security_check.py` |
 | Core Web Vitals, Lighthouse opportunities, compression, caching | `performance_check.py` |
-| Structured data (JSON-LD `@id` graph) | `structured_data_check.py` + `onpage/structured_data/` |
+| Structured data (JSON-LD `@id` graph) | `structured_data_check.py` + `seo_optimization/json_ld_structured_data/` |
 | Link hygiene (nofollow, noopener, redirected/insecure hrefs, orphans, depth) | `link_hygiene_check.py` |
 | Image technical (width/height, lazy-loading, weight, format) | `media_technical_check.py` |
 
-All technical checks are deterministic. The framework lives in `onpage/checks/`: `base_check.py`
-(`OnpageCheck`), `check_helpers.py`, `checklist.py` (`CHECKS` order; each check's `depends_on` gates it per page), and
-`qa_consolidation_check.py` (always last: scope gate, dedup, the before/after checklist).
+All technical checks are deterministic. The framework lives in `seo_optimization/seo_check_framework/`: `base_seo_check.py`
+(`BaseSeoCheck`), `check_result_shape.py` + `prior_check_result_readers.py` + `page_type_classification.py` + `page_context_readers.py` + `check_change_targets.py`, `seo_check_factory.py` (`SeoCheckFactory`, run order; each check's `depends_on` gates it per page). Quality assurance
+(`seo_optimization/quality_assurance_checks/`): `fact_check_freshness_check.py` (claim verification and freshness of
+the proposals) and `qa_consolidation_check.py` (always last: scope gate, dedup, the before/after checklist).
 
 ### Other capabilities
 
 | Capability | Location |
 | --- | --- |
-| Repository exploration (17 deterministic agents) | `repo_analysis/agents/{codebase,crawling_indexing,rendering_performance,security,entity_signals}/`, order in `repo_analysis/repo_analysis.py` (`DETERMINISTIC_AGENTS`) |
-| Site model (URL manifest, rendering, attribution, gap workers) | `repo_analysis/site_model/`, `repo_analysis/agents/gap_workers/` |
-| Runtime measurement (serve, render, Lighthouse/PageSpeed, link checks) | `repo_analysis/measurement/` |
-| Legacy LLM category extractors (deprecated, opt-in) | `repo_analysis/agents/legacy_llm_extractors/` |
-| Keyword generation (LLM ideas, business profile) | `keyword_research/generation/` |
-| Keyword evidence (provider calls, computed metrics) | `keyword_research/evidence/` (`ProviderResearchToolkit`, `metrics_compute.py`) |
-| Keyword judging (gates, Jev questions, scoring) | `keyword_research/judge/` |
-| Keyword mapping (cannibalization, clusters) and output | `keyword_research/mapping/`, `keyword_research/output/` |
-| Competitor content research (fetch, extract, patterns) | `onpage/content_studio/competitor_*.py`, `html_extractor.py` |
-| New article planning, writing, fact check, publishing | `onpage/content_studio/article_*.py`, `content_studio.py` (`ArticleStudio`) |
-| Site-level changes (cross-page duplicates, platform changes, robots.txt / sitemap.xml / llms.txt) | `onpage/changes/site_level_builder.py` |
-| Output files, on-page PR push | `onpage/output/` |
-| Change operations, limits and validators (incl. article limits), model calls | `onpage/changes/`, `onpage/validation/`, `onpage/writer/` |
+| Repository exploration (17 deterministic collectors) | `codebase_exploration/seo_signal_collectors/{site_inventory,on_page_seo,technical_seo,off_page_seo}_signals/`, order in `seo_signal_collector_factory.py` (`SeoSignalCollectorFactory`) |
+| Site model (URL manifest, rendering, attribution, gap workers) | `codebase_exploration/site_model/`, `codebase_exploration/llm_gap_resolution/` |
+| Runtime measurement (serve, render, Lighthouse/PageSpeed, link checks) | `codebase_exploration/live_site_measurement/` |
+| Legacy LLM category extractors (deprecated, opt-in) | `codebase_exploration/deprecated_llm_category_extractors/` |
+| Keyword generation (LLM ideas, business profile) | `keyword_research/keyword_candidate_generation/` |
+| Keyword evidence (provider calls, computed metrics) | `keyword_research/keyword_data_collection/` (`KeywordDataAggregator`, `derived_keyword_metrics.py`) |
+| Keyword judging (gates, Jev questions, scoring) | `keyword_research/keyword_evaluation/` |
+| Keyword mapping (cannibalization, clusters) and output | `keyword_research/keyword_page_assignment/`, `keyword_research/keyword_report_output/` |
+| Competitor content research (fetch, extract, patterns) | `seo_optimization/new_article_generation/competitor_*.py`, `serp_source.py`, `duckduckgo_web_search.py`, `html_content_extractor.py` |
+| New article planning, writing, fact check, publishing | `seo_optimization/new_article_generation/article_*.py`, `article_generation_pipeline.py` (`ArticleGenerationPipeline`) |
+| Site-level changes (cross-page duplicates, platform changes, robots.txt / sitemap.xml / llms.txt) | `seo_optimization/change_proposals/site_wide_change_builder.py` |
+| Output files, on-page PR push | `seo_optimization/optimization_report_output/` |
+| Change operations, limits and validators (incl. article limits), model calls | `seo_optimization/change_proposals/`, `seo_optimization/content_validation/`, `seo_optimization/llm_content_writer/` |
 
 ### Not covered
 
-There is no off-page / backlink capability (no link-building, backlink audit or domain authority data).
+There is no off-page proposal step: off-page signals (brand/entity, local business, shareable assets) are only
+collected in `codebase_exploration/seo_signal_collectors/off_page_seo_signals/`. No backlink audit, link building or
+domain authority data.
 Competitor content research is the only competitor feature: it reads the pages that rank for a page's keywords
 to compare structure and depth. `KEYWORD_SITE_AUTHORITY` is a manual setting, not measured data.

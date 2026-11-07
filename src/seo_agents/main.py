@@ -1,22 +1,25 @@
-"""`seo-agents <github_url>`: clone the repository in a Docker sandbox, run the repo analysis and open a reports PR.
+"""`seo-agents <github_url>`: clone the repository in a Docker sandbox, run the SEO pipeline and open a reports PR.
 
-    main() -> GitHubVerifier + EnvironmentVerifier -> create_sandbox() (DockerSandbox) -> SandboxPipeline.run()
-              -> inside the container: container_entrypoint.analyze (orchestrator.run_pipeline) then .publish (reports PR)
+    main() -> GitHubVerifier + EnvironmentVerifier
+           -> CommandRunnerFactory().create('docker')  (DockerContainerCommandRunner: a fresh container)
+           -> HostSideSandboxRunner().run()
+              -> inside the container: container_phase_entrypoint `analyze` (seo_pipeline_orchestrator.run_pipeline)
+                 then `publish` (GitHubPullRequestPublisher opens the reports PR)
 
-Exit codes (errors/error_codes.py): 0 = PR opened, 2 = invalid GitHub URL. A missing GITHUB_TOKEN raises
+Exit codes (shared/errors/exit_codes.py): 0 = PR opened, 2 = invalid GitHub URL. A missing GITHUB_TOKEN raises
 ConfigurationError; a sandbox failure raises CommandFailedError (both RuntimeError).
 """
 
 import argparse
 import os
 
-from seo_agents.errors.error_codes import EXIT_OK
-from seo_agents.errors.error_handler import reject_input
-from seo_agents.sandbox.host_pipeline import SandboxPipeline
-from seo_agents.sandbox.runners.docker_sandbox import create_sandbox
-from seo_agents.runtime.step_logger import done, log, start
-from seo_agents.verification.environment_verifier import EnvironmentVerifier
-from seo_agents.verification.github_verifier import GitHubVerifier
+from seo_agents.shared.errors.exit_codes import EXIT_OK
+from seo_agents.shared.errors.error_reporting import reject_input
+from seo_agents.docker_sandbox.host_side_sandbox_runner import HostSideSandboxRunner
+from seo_agents.docker_sandbox.command_runners.command_runner_factory import CommandRunnerFactory
+from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.shared.precondition_verifiers.github_verifier import GitHubVerifier
 
 DEFAULT_REPO = "https://github.com/lakshay-goyal/my-portfolio"
 FORWARDED_ENV = (
@@ -85,13 +88,11 @@ def stage_overrides(args):
 def run_in_sandbox(github_url, args):
     """Boot a fresh sandbox, run analyze + publish inside it, always remove it; returns the PR URL."""
     overrides = stage_overrides(args)
-    sandbox = create_sandbox()
+    sandbox = CommandRunnerFactory().create("docker")
     try:
-        return SandboxPipeline().run(sandbox, github_url, env=forward_env(overrides), site_url=args.site_url)
+        return HostSideSandboxRunner().run(sandbox, github_url, env=forward_env(overrides), site_url=args.site_url)
     finally:
-        close = getattr(sandbox, "close", None)
-        if close:
-            close()
+        sandbox.close()
 
 
 def main(argv=None):

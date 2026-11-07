@@ -1,4 +1,4 @@
-"""CLI: python -m seo_agents.keyword_research <seo_reports dir> [--country US --location-code 2840 --language en]
+"""CLI for step 4 (keyword research): python -m seo_agents.keyword_research <seo_reports dir> [--country US --location-code 2840 --language en]
         [--competitor domain ...] [--pages ID|URL ...] [--max-iterations N] [--out DIR] [--site-url URL]
 
 Writes <seo_reports>/keywords/ (keyword_research.csv, keyword_map.json, pages/, summary.json, summary.md).
@@ -8,9 +8,9 @@ are optional: without them the run is degraded and data-dependent keywords end u
 
 import argparse
 
-from seo_agents.config.env_settings import drop_blank_env, load_env_files
-from seo_agents.errors.error_handler import exit_on_error
-from seo_agents.runtime.step_logger import log
+from seo_agents.shared.config.environment_settings import drop_blank_env, load_env_files
+from seo_agents.shared.errors.error_reporting import exit_on_error
+from seo_agents.shared.workflow_support.step_logger import log
 
 
 def parse_args(argv=None):
@@ -31,8 +31,8 @@ def main(argv=None):
     args = parse_args(argv)
     load_env_files()
     drop_blank_env(names=('SEO_ONPAGE_TIER',), prefixes=('OPENROUTER_', 'SEO_KEYWORD_'))
-    from seo_agents.keyword_research.keyword_research import (KeywordResearchConfigError, KeywordResearchWorkflow,
-                                                              market_from)
+    from seo_agents.keyword_research.keyword_research_settings import KeywordResearchConfigError, market_from
+    from seo_agents.keyword_research.keyword_research_workflow import KeywordResearchWorkflow
     with exit_on_error(KeywordResearchConfigError):
         state = KeywordResearchWorkflow().run(
             args.reports_dir, out_dir=args.out, site_url=args.site_url, only_pages=args.pages, competitors=args.competitor,

@@ -2,8 +2,8 @@
 
 import unittest
 
-from seo_agents.repo_analysis.site_model.source_lens import source_lens
-from seo_agents.repo_analysis.tools.parsing.element_index import build_element_index
+from seo_agents.codebase_exploration.site_model.source_lens.source_lens import extract_source_lens
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_index_builder import build_element_index
 
 try:
     from test_element_index_ir import PAGE_RAIL
@@ -14,7 +14,7 @@ except ImportError:  # run as tests.<module>
 def lens(files, primary, pages):
     snapshot = {'files': files, 'assets': {}}
     index = build_element_index(snapshot)
-    out, _ = source_lens(snapshot, index, {'primary': primary}, pages)
+    out, _ = extract_source_lens(snapshot, index, {'primary': primary}, pages)
     return out
 
 
@@ -134,12 +134,13 @@ class ResolutionTests(unittest.TestCase):
         out = lens(files, 'react-spa', [{'id': 'a', 'url': '/', 'template': 'src/A.jsx'}])
         block = [b for b in out['a']['content']['blocks'] if b['tag'] == 'button']
         self.assertEqual(len(block), 0)  # unresolved (two candidates), not two fake blocks
-        from seo_agents.repo_analysis.site_model.source_lens import Context, PageResolver
+        from seo_agents.codebase_exploration.site_model.source_lens.page_expression_resolver import PageExpressionResolver
+        from seo_agents.codebase_exploration.site_model.source_lens.source_lens_context import SourceLensContext
         snapshot = {'files': files, 'assets': {}}
         index = build_element_index(snapshot)
-        ctx = Context(snapshot, index, {'primary': 'react-spa'})
+        ctx = SourceLensContext(snapshot, index, {'primary': 'react-spa'})
         button = next(e for e in index['elements'] if e['tag'] == 'button')
-        result = PageResolver(ctx, {'template': 'src/A.jsx'}, ['src/A.jsx'], {'src/A.jsx'}, {}).text_field(button)
+        result = PageExpressionResolver(ctx, {'template': 'src/A.jsx'}, ['src/A.jsx'], {'src/A.jsx'}, {}).text_field(button)
         self.assertTrue(result['conditional'])
         self.assertEqual([c['value'] for c in result['candidates']], ['Close menu', 'Open menu'])
 

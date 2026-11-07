@@ -1,6 +1,6 @@
 """SKILL.md vs profile drift (docs/seo-agents-analysis.html §8).
 
-Every backticked token in `repo_analysis/skills/<name>/SKILL.md` must appear in `profiles/<name>.json`
+Every backticked token in `shared/config/signal_profiles/skills/<name>/SKILL.md` must appear in `profiles/<name>.json`
 (signal ids, regexes, examples) or be listed in COVERED_BY_PYTHON for that skill. Allowlisted output keys
 (snake_case identifiers) must also appear in the skill's Python modules, so a documented field cannot
 silently disappear from the code.
@@ -11,32 +11,40 @@ from pathlib import Path
 import re
 import unittest
 
-ROOT = Path(__file__).parents[1] / 'src' / 'seo_agents' / 'config' / 'signal_profiles'
-PY_ROOT = Path(__file__).parents[1] / 'src' / 'seo_agents' / 'repo_analysis'
+ROOT = Path(__file__).parents[1] / 'src' / 'seo_agents' / 'shared' / 'config' / 'signal_profiles'
+PY_ROOT = Path(__file__).parents[1] / 'src' / 'seo_agents' / 'codebase_exploration'
 TOKEN = re.compile(r'`([^`\n]+)`')
-IGNORED_PREFIXES = ('profiles/', 'tests/', 'agents/')
+IGNORED_PREFIXES = ('profiles/', 'tests/', 'agents/', 'seo_signal_collectors/')
 IGNORED = {'COVERED_BY_PYTHON'}
 
 PYTHON = {
-    'ai-search-readiness': ['agents/entity_signals/ai_search_readiness_agent.py', 'agents/crawling_indexing/sitemap_robots_agent.py',
-                            'tools/content/robots_sitemap.py'],
-    'brand-entity-signals': ['agents/entity_signals/brand_entity_signals_agent.py'],
-    'canonicals-redirects': ['agents/crawling_indexing/canonicals_redirects_agent.py', 'tools/repository/hosting_rules.py'],
-    'client-diagnostics': ['agents/rendering_performance/rendering_strategy_agent.py'],
-    'code-exploration': ['agents/codebase/code_exploration_agent.py', 'tools/repository/project_profile.py'],
-    'content': ['tools/content/page_inventory.py'],
-    'hreflang-i18n': ['agents/crawling_indexing/hreflang_i18n_agent.py'],
-    'https-security-headers': ['agents/security/https_security_headers_agent.py'],
-    'keywords': ['tools/content/keyword_extraction.py', 'tools/repository/source_index.py'],
-    'local-business-presence': ['agents/entity_signals/local_business_presence_agent.py'],
-    'metadata': ['tools/content/page_inventory.py'],
-    'mobile-parity': ['agents/rendering_performance/mobile_parity_agent.py'],
-    'performance-assets': ['agents/rendering_performance/performance_assets_agent.py'],
-    'rendering-strategy': ['agents/rendering_performance/rendering_strategy_agent.py'],
-    'routes': ['tools/routing/route_discovery.py', 'tools/routing/framework_route_adapters.py'],
+    'ai-search-readiness': ['seo_signal_collectors/technical_seo_signals/ai_search_readiness_collector.py', 'seo_signal_collectors/technical_seo_signals/sitemap_robots_collector.py',
+                            'source_code_analysis/page_content/robots_sitemap_parsing.py'],
+    'brand-entity-signals': ['seo_signal_collectors/off_page_seo_signals/brand_entity_signals_collector.py'],
+    'canonicals-redirects': ['seo_signal_collectors/technical_seo_signals/canonicals_redirects_collector.py', 'source_code_analysis/repository_snapshot/hosting_config_parsing.py'],
+    'client-diagnostics': ['seo_signal_collectors/technical_seo_signals/rendering_strategy_collector.py'],
+    'code-exploration': ['seo_signal_collectors/site_inventory_signals/project_profile_collector.py', 'source_code_analysis/repository_snapshot/project_profile.py'],
+    'content': ['source_code_analysis/page_content/page_inventory.py'],
+    'hreflang-i18n': ['seo_signal_collectors/technical_seo_signals/hreflang_i18n_collector.py'],
+    'https-security-headers': ['seo_signal_collectors/technical_seo_signals/https_security_headers_collector.py'],
+    'keywords': ['source_code_analysis/page_content/keyword_extraction.py', 'source_code_analysis/repository_snapshot/source_index.py'],
+    'local-business-presence': ['seo_signal_collectors/off_page_seo_signals/local_business_presence_collector.py'],
+    'metadata': ['source_code_analysis/page_content/page_inventory.py'],
+    'mobile-parity': ['seo_signal_collectors/technical_seo_signals/mobile_parity_collector.py'],
+    'performance-assets': ['seo_signal_collectors/technical_seo_signals/performance_assets_collector.py'],
+    'rendering-strategy': ['seo_signal_collectors/technical_seo_signals/rendering_strategy_collector.py'],
+    'routes': ['source_code_analysis/route_discovery/signal_profile_route_discovery.py'] + [
+        'source_code_analysis/route_discovery/route_declaration_parsers/' + name for name in (
+            'route_path_joining.py', 'jsx_route_parser.py', 'route_object_tree_parser.py', 'django_include_graph_parser.py',
+            'rails_route_dsl_parser.py', 'next_config_parser.py')] + [
+        'source_code_analysis/route_discovery/framework_route_adapters/' + name for name in (
+            'framework_route_adapter_factory.py', 'route_rows_and_file_routing.py', 'source_bracket_matching.py', 'page_front_matter.py',
+            'file_system_router_adapters.py', 'static_site_generator_adapters.py', 'cms_theme_adapters.py',
+            'server_framework_adapters.py', 'route_constant_resolution.py', 'declared_spa_router_adapters.py',
+            'router_less_spa_route_seeds.py', 'dynamic_route_instances.py')],
     'shareability-link-assets': [],
-    'sitemap-robots': ['agents/crawling_indexing/sitemap_robots_agent.py', 'tools/content/robots_sitemap.py'],
-    'structured-data': ['agents/entity_signals/structured_data_agent.py'],
+    'sitemap-robots': ['seo_signal_collectors/technical_seo_signals/sitemap_robots_collector.py', 'source_code_analysis/page_content/robots_sitemap_parsing.py'],
+    'structured-data': ['seo_signal_collectors/on_page_seo_signals/structured_data_collector.py'],
 }
 
 COVERED_BY_PYTHON = {

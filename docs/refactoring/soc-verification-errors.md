@@ -1,5 +1,7 @@
 # Separation of concerns: verification, errors, implementation
 
+> Historical document: written before the pipeline-aligned layout of [ADR 0004](../decisions/0004-pipeline-aligned-layout.md). Old paths map to new ones in [learning-layout-rename-map.md](learning-layout-rename-map.md).
+
 Date: 2026-11-06. Status: **COMPLETE**. Goal: implementation functions verify first, then execute. Precondition
 checks live in `verification/`, and shared exception types, exit codes and repeated error handling in `errors/`.
 Behaviour is unchanged (see "Evidence").

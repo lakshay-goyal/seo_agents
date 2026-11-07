@@ -1,8 +1,8 @@
-"""Keep verification and error handling in their layers (verification/, errors/).
+"""Keep verification and error handling in their layers (shared/precondition_verifiers/, shared/errors/).
 
-    1. An `if <environment read>: raise ...` check belongs in verification/ (EnvironmentVerifier).
-    2. '<ExceptionType>: <message>' text is built by errors.describe_error / labelled_error, nowhere else.
-    3. A broad `except Exception: pass` around a resource's close() is errors.close_quietly.
+    1. An `if <environment read>: raise ...` check belongs in shared/precondition_verifiers/ (EnvironmentVerifier).
+    2. '<ExceptionType>: <message>' text is built by shared.errors describe_error / labelled_error, nowhere else.
+    3. A broad `except Exception: pass` around a resource's close() is shared.errors close_quietly.
 """
 
 import ast
@@ -10,8 +10,8 @@ from pathlib import Path
 
 PKG = Path(__file__).parents[1] / 'src' / 'seo_agents'
 MODULES = sorted(p for p in PKG.rglob('*.py') if '__pycache__' not in p.parts)
-# Runs as `python -I -B` in an isolated subprocess and must stay standard-library only, so it cannot use errors/.
-STDLIB_ONLY = {'repo_analysis/agents/legacy_llm_extractors/sandboxed_script/script_worker.py'}
+# Runs as `python -I -B` in an isolated subprocess and must stay standard-library only, so it cannot use shared/errors/.
+STDLIB_ONLY = {'codebase_exploration/deprecated_llm_category_extractors/sandboxed_script/script_worker.py'}
 
 
 def relative(path):
@@ -69,15 +69,15 @@ def swallowed_close(node):
 
 
 def test_environment_checks_live_in_the_verification_layer():
-    assert offenders(env_check_that_raises, 'verification/') == []
+    assert offenders(env_check_that_raises, 'shared/precondition_verifiers/') == []
 
 
 def test_error_text_is_built_by_the_error_layer():
-    assert offenders(formats_type_and_message, 'errors/') == []
+    assert offenders(formats_type_and_message, 'shared/errors/') == []
 
 
 def test_best_effort_close_uses_close_quietly():
-    assert offenders(swallowed_close, 'errors/') == []
+    assert offenders(swallowed_close, 'shared/errors/') == []
 
 
 def test_stdlib_only_modules_import_nothing_from_the_package():

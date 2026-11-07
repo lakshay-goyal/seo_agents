@@ -11,10 +11,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from seo_agents.keyword_research.contracts import (SCHEMA_VERSION, BusinessProfile, Decision, Intent, JudgeVerdict,
-                                                   KeywordCandidate, KeywordEvidence, KeywordKind, Metric, Provenance,
-                                                   RejectionCode, ResearchTargets, Source, Tail)
-from seo_agents.keyword_research.keyword_research import KeywordResearchConfigError, KeywordResearchWorkflow, needs_for
+from seo_agents.keyword_research.keyword_domain_models import (KEYWORD_RESEARCH_SCHEMA_VERSION, BusinessProfile,
+                                                               Decision, Intent, JudgeVerdict, KeywordCandidate,
+                                                               KeywordEvidence, KeywordKind, Metric, Provenance,
+                                                               RejectionCode, ResearchTargets, Source, Tail)
+from seo_agents.keyword_research.keyword_research_settings import KeywordResearchConfigError
+from seo_agents.keyword_research.keyword_research_state import needs_for
+from seo_agents.keyword_research.keyword_research_workflow import KeywordResearchWorkflow
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'onpage' / 'vite-spa' / 'seo_reports'
 HOME, ABOUT = 'p_42099b4af0', 'p_69bbc6be2c'
@@ -232,7 +235,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn(loser['mapped_page_url'], loser['rejection_reasons'])
 
         data = json.loads((self.out / 'keyword_map.json').read_text())
-        self.assertEqual(data['schema'], SCHEMA_VERSION)
+        self.assertEqual(data['schema'], KEYWORD_RESEARCH_SCHEMA_VERSION)
         self.assertEqual(set(data), {'schema', 'market', 'business', 'generated_at', 'filters', 'pages'})
         self.assertEqual(set(data['pages']), {HOME, ABOUT})
         plan = data['pages'][HOME]
@@ -246,6 +249,14 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(summary['candidates'], len(rows))
         self.assertTrue((self.out / 'pages' / (HOME + '.json')).exists())
         self.assertTrue((self.out / 'summary.md').read_text().startswith('# Keyword research summary'))
+
+    def test_optional_capabilities_of_plain_components(self):
+        workflow = KeywordResearchWorkflow(FakeToolkit(), ScriptedGenerator(), RuleJudge())
+        # ScriptedGenerator is a plain KeywordGenerator: no research context, no last_meta, no costs
+        self.assertEqual(workflow.generator_extras(competitor_evidence={}, site_pages=[]), {})
+        self.assertEqual(workflow.jev_mode(), 'heuristic-no-jev')   # RuleJudge.mode (ReportsJevMode)
+        self.assertEqual(workflow.judge_filters(), {})
+        self.assertEqual(workflow.costs(), {})
 
     def test_degraded_mode_without_providers(self):
         generator = ScriptedGenerator({1: [cand('software engineer portfolio', KeywordKind.PRIMARY)]})

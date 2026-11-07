@@ -3,10 +3,11 @@ no `line: 1` placeholders, data-src hints."""
 
 import unittest
 
-from seo_agents.repo_analysis.site_model.value_attribution import Attributor, parse_src_hint
-from seo_agents.repo_analysis.site_model.site_model_builder import empty_page
-from seo_agents.repo_analysis.site_model.source_lens import Context
-from seo_agents.repo_analysis.tools.parsing.element_index import build_element_index
+from seo_agents.codebase_exploration.site_model.value_attribution.attribution_edit_records import parse_src_hint
+from seo_agents.codebase_exploration.site_model.value_attribution.served_value_attributor import ServedValueAttributor
+from seo_agents.codebase_exploration.site_model.site_model_assembly.page_assembly import empty_page
+from seo_agents.codebase_exploration.site_model.source_lens.source_lens_context import SourceLensContext
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_index_builder import build_element_index
 
 FILES = {
     'index.html': '<!doctype html>\n<html lang="en">\n<head><title>Lakshay Goyal — Software Engineer</title></head>\n<body><div id="root"></div></body>\n</html>',
@@ -32,8 +33,8 @@ def snapshot():
 class AttributionLinkTests(unittest.TestCase):
     def setUp(self):
         snap = snapshot()
-        self.ctx = Context(snap, build_element_index(snap), {'primary': 'react-spa', 'family': 'react'})
-        self.attributor = Attributor(self.ctx)
+        self.ctx = SourceLensContext(snap, build_element_index(snap), {'primary': 'react-spa', 'family': 'react'})
+        self.attributor = ServedValueAttributor(self.ctx)
         self.page = {'id': 'p_home', 'url': '/', 'template': 'src/App.jsx'}
         self.source = empty_page()
         self.source['composition'] = ['src/App.jsx', 'src/components/PageRail.jsx', 'src/components/ContactRail.jsx', 'index.html']

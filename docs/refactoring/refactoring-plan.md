@@ -1,5 +1,7 @@
 # Refactoring plan
 
+> Historical document: written before the pipeline-aligned layout of [ADR 0004](../decisions/0004-pipeline-aligned-layout.md). Old paths map to new ones in [learning-layout-rename-map.md](learning-layout-rename-map.md).
+
 Source of tasks: [repository-audit.md](repository-audit.md) (approved items only). Rules: [architecture-spec.md](architecture-spec.md).
 Evidence of completion: [acceptance-checklist.md](acceptance-checklist.md).
 

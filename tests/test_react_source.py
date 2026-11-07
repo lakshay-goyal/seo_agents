@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.static_mode.static_inventory import inventory
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.offline_react_extractor.static_inventory import inventory
 
 
 class ReactSourceTests(unittest.TestCase):

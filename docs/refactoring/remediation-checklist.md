@@ -1,5 +1,7 @@
 # Remediation checklist (review 2)
 
+> Historical document: written before the pipeline-aligned layout of [ADR 0004](../decisions/0004-pipeline-aligned-layout.md). Old paths map to new ones in [learning-layout-rename-map.md](learning-layout-rename-map.md).
+
 Independent repository-wide review of the refactor recorded in [acceptance-checklist.md](acceptance-checklist.md),
 against [architecture-spec.md](architecture-spec.md), [repository-audit.md](repository-audit.md) and
 [refactoring-plan.md](refactoring-plan.md). Date: 2026-11-06. Status: **COMPLETE** (all feasible items done; open
