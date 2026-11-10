@@ -47,6 +47,7 @@ from seo_agents.codebase_exploration.exploration_report_writers.repo_context_wri
 from seo_agents.codebase_exploration.site_model.site_model_builder import SiteModelBuilder
 from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import RepositorySnapshotTool
 from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.source_index import SourceIndex
+from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_dicts
 from seo_agents.shared.workflow_support.step_logger import done, log, progress, start
 
@@ -129,14 +130,19 @@ class CodebaseExplorationWorkflow:
     # ------------------------------------------------------------ graph
     def build_graph(self):
         graph = StateGraph(CodebaseExplorationState)
-        steps = [('capture_snapshot', self.capture_snapshot)]
-        steps += [(collector.name, SeoSignalCollectorNode(collector)) for collector in self.seo_signal_collectors]
-        steps += [('write_repo_context', self.write_repo_context), ('build_site_model', self.build_site_model),
-                  ('run_deprecated_llm_category_extractors', self.run_deprecated_llm_category_extractors),
-                  ('finish', self.finish)]
+        # (graph node name, the node's key in AGENT_TOOLS of shared/config/agent_tool_registry.py, the node)
+        steps = [('capture_snapshot', 'codebase_exploration.repository_snapshot', self.capture_snapshot)]
+        steps += [(collector.name, collector.name, SeoSignalCollectorNode(collector))
+                  for collector in self.seo_signal_collectors]
+        steps += [('write_repo_context', 'codebase_exploration.repo_context', self.write_repo_context),
+                  ('build_site_model', 'codebase_exploration.site_model', self.build_site_model),
+                  ('run_deprecated_llm_category_extractors', 'codebase_exploration.deprecated_llm_category_extractors',
+                   self.run_deprecated_llm_category_extractors),
+                  ('finish', 'codebase_exploration.repo_context', self.finish)]   # rewrites repo_context.json
         previous = START
-        for name, node in steps:
-            graph.add_node(name, node)
+        for name, agent_key, node in steps:
+            # Every node runs inside a 'workflow_node' span of the agent run log.
+            graph.add_node(name, logged_workflow_node('codebase_exploration', name, node, agent_key=agent_key))
             graph.add_edge(previous, name)
             previous = name
         graph.add_edge(previous, END)

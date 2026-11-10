@@ -69,6 +69,7 @@ from seo_agents.keyword_research.keyword_research_settings import (MISSING_MODEL
                                                                    market_from, targets_from)
 from seo_agents.keyword_research.keyword_research_state import KeywordResearchState, PageLoopState, should_continue
 from seo_agents.keyword_research.page_brief_selector import PageBriefSelector
+from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.step_logger import done, start
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
 
@@ -177,7 +178,8 @@ class KeywordResearchWorkflow:
     def build_page_loop(self):
         graph = StateGraph(PageLoopState)
         for node in self.node_factory.create_page_loop_nodes_in_graph_order():
-            graph.add_node(node.name, node)
+            # Every node runs inside a 'workflow_node' span of the agent run log ('keyword_research.page_loop.generate').
+            graph.add_node(node.name, logged_workflow_node('keyword_research.page_loop', node.name, node))
         graph.add_edge(START, 'generate')
         graph.add_edge('generate', 'expand')
         graph.add_edge('expand', 'enrich')
@@ -190,7 +192,8 @@ class KeywordResearchWorkflow:
         graph = StateGraph(KeywordResearchState)
         previous = START
         for node in self.node_factory.create_site_nodes_in_graph_order():
-            graph.add_node(node.name, node)
+            # Every node runs inside a 'workflow_node' span of the agent run log ('keyword_research.load').
+            graph.add_node(node.name, logged_workflow_node('keyword_research', node.name, node))
             graph.add_edge(previous, node.name)
             previous = node.name
         graph.add_edge(previous, END)

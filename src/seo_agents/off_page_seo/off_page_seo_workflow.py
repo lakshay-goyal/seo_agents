@@ -50,6 +50,7 @@ from seo_agents.off_page_seo.performance_measurement.off_page_performance_report
 from seo_agents.off_page_seo.publisher_inspection.publisher_page_inspector import PublisherPageInspector
 from seo_agents.off_page_seo.site_intelligence.competitor_intelligence_collector import CompetitorIntelligenceCollector
 from seo_agents.off_page_seo.site_intelligence.target_site_profile_builder import TargetSiteProfileBuilder
+from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.step_logger import done, start
 from seo_agents.shared.workflow_support.utc_timestamp import utc_now_iso_with_z_suffix
 
@@ -135,7 +136,8 @@ class OffPageSeoWorkflow:
         graph = StateGraph(OffPageSeoState)
         previous = START
         for node in self.node_factory.create_all_in_graph_order():
-            graph.add_node(node.name, node)
+            # Every node runs inside a 'workflow_node' span of the agent run log ('offpage.load', 'offpage.discover').
+            graph.add_node(node.name, logged_workflow_node('offpage', node.name, node))
             graph.add_edge(previous, node.name)
             previous = node.name
         graph.add_edge(previous, END)

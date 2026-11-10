@@ -6,16 +6,23 @@ ships this package into it, and starts the driver (container_phase_entrypoint.py
 1. `analyze` (clone + exploration): no GITHUB_TOKEN. Repository code that runs during an
    optional build runs as the unprivileged `seo-build` user with an allowlisted environment.
 2. `publish` (commit + PR): only GITHUB_TOKEN; no repository code runs in this phase.
+
+Both phases log into ONE agent run folder inside the container: they receive the same SEO_RUN_ID and
+SEO_RUN_LOG_DIR (main.py chooses them), and `publish` gets nothing else about observability (no Langfuse keys, no
+model key). When the phases are over, also after a failure, the folder is copied to the host
+(container_run_folder_collector.py).
 """
 
 import re
 import shlex
 
+from seo_agents.docker_sandbox.container_run_folder_collector import CONTAINER_RUN_LOG_DIR, ContainerRunFolderCollector
 from seo_agents.docker_sandbox.container_runtime_provisioner import (BROWSERS_PATH, BUILD_USER, ensure_container_runtime,
                                                                      ensure_render_runtime, host_src_dir,
                                                                      render_runtime_requested)
 from seo_agents.shared.errors.error_reporting import require_success
 from seo_agents.shared.errors.exceptions import CommandFailedError
+from seo_agents.shared.observability.observability_settings import switched_on
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 
 CONTAINER_SRC = "/opt/seo_agents/src"
@@ -43,14 +50,18 @@ def sync_sources(sandbox):
 
 SECRET_FOR_PUBLISH = ("GITHUB_TOKEN", "GH_TOKEN")
 PUBLISH_KEYS = ("SEO_PR_COMMIT_FULL", "SEO_PR_COMMIT_BUDGET", "SEO_PR_BRANCH")
+# What `publish` needs to append its events to the run log `analyze` started. Deliberately nothing more: no
+# LANGFUSE_* and no model key, so the phase that holds the GitHub token holds no other credential.
+RUN_LOG_KEYS_FOR_PUBLISH = ("SEO_RUN_ID", "SEO_RUN_LOG_DIR", "SEO_OBSERVABILITY", "SEO_RUN_LOG_CONSOLE")
 
 
 def phase_environments(env):
-    """(analyze_env, publish_env): the token reaches only the publish phase."""
+    """(analyze_env, publish_env): the token reaches only the publish phase, and the publish phase gets only the
+    token, the PR settings and the run-log settings."""
     analyze = {k: v for k, v in env.items() if k not in SECRET_FOR_PUBLISH}
     analyze.setdefault("PLAYWRIGHT_BROWSERS_PATH", BROWSERS_PATH)
     analyze.setdefault("SEO_BUILD_USER", BUILD_USER)
-    publish = {k: env[k] for k in SECRET_FOR_PUBLISH + PUBLISH_KEYS if env.get(k)}
+    publish = {k: env[k] for k in SECRET_FOR_PUBLISH + PUBLISH_KEYS + RUN_LOG_KEYS_FOR_PUBLISH if env.get(k)}
     return analyze, publish
 
 
@@ -73,14 +84,25 @@ def run_phase(sandbox, command, env, failed, missing, name):
     return value
 
 
-def run_pipeline_in_sandbox(sandbox, github_url, env=None, site_url=None):
-    """Provision, sync sources, run `analyze` then `publish` in the container; returns the reports PR URL."""
+def run_pipeline_in_sandbox(sandbox, github_url, env=None, site_url=None, run_folder_collector=None):
+    """Provision, sync sources, run `analyze` then `publish` in the container, copy the agent run folder to the
+    host (also when a phase failed); returns the reports PR URL."""
     begun = start("full pipeline in sandbox")
     env = dict(env or {})
     ensure_container_runtime(sandbox)
     if render_runtime_requested(env):
         ensure_render_runtime(sandbox)
     sync_sources(sandbox)
+    try:
+        pr_url = run_analyze_then_publish(sandbox, github_url, env, site_url)
+    finally:
+        collect_agent_run_folder(sandbox, env, run_folder_collector)
+    done("full pipeline in sandbox", begun)
+    return pr_url
+
+
+def run_analyze_then_publish(sandbox, github_url, env, site_url=None):
+    """The two container phases, each with its own environment; returns the reports PR URL."""
     driver = CONTAINER_SRC + "/seo_agents/docker_sandbox/container_phase_entrypoint.py"
     analyze_env, publish_env = phase_environments(env)
     log("running analysis inside the sandbox for " + github_url + " (no GitHub token in this phase)")
@@ -88,14 +110,28 @@ def run_pipeline_in_sandbox(sandbox, github_url, env=None, site_url=None):
     bundle = run_phase(sandbox, command, analyze_env, "Container analysis", "Analysis finished", "SEO_BUNDLE")
     log("publishing the PR (token-only phase)")
     command = ["python3", "-u", driver, "publish", github_url, bundle]
-    pr_url = run_phase(sandbox, command, publish_env, "Container publish", "Pipeline finished", "SEO_PR_URL")
-    done("full pipeline in sandbox", begun)
-    return pr_url
+    return run_phase(sandbox, command, publish_env, "Container publish", "Pipeline finished", "SEO_PR_URL")
+
+
+def collect_agent_run_folder(sandbox, env, collector=None):
+    """Copy the run folder the phases wrote to the host; returns the host folder or None. Never raises.
+    Nothing to do when the run has no id (SEO_RUN_ID) or logging is switched off (SEO_OBSERVABILITY=0)."""
+    run_id = env.get("SEO_RUN_ID")
+    if not run_id or not switched_on(env.get("SEO_OBSERVABILITY")):
+        return None
+    collector = collector or ContainerRunFolderCollector(
+        container_runs_dir=env.get("SEO_RUN_LOG_DIR") or CONTAINER_RUN_LOG_DIR)
+    return collector.collect(sandbox, run_id)
 
 
 class HostSideSandboxRunner:
-    """Host side: prepare the container (runtime, sources) and run analyze (no token) then publish (token only)."""
+    """Host side: prepare the container (runtime, sources), run analyze (no token) then publish (token only), and
+    bring the agent run folder back to the host."""
+
+    def __init__(self, run_folder_collector=None):
+        self.run_folder_collector = run_folder_collector    # None: ContainerRunFolderCollector with its defaults
 
     def run(self, sandbox, github_url, env=None, site_url=None):
         """The reports PR URL."""
-        return run_pipeline_in_sandbox(sandbox, github_url, env=env, site_url=site_url)
+        return run_pipeline_in_sandbox(sandbox, github_url, env=env, site_url=site_url,
+                                       run_folder_collector=self.run_folder_collector)

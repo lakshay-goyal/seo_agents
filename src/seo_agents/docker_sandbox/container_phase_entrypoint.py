@@ -7,6 +7,11 @@ repository code:
     python3 container_phase_entrypoint.py publish <github_url> <bundle>    # commit + PR;  prints SEO_PR_URL=<url>
 
 `python3 container_phase_entrypoint.py <github_url> [site_url]` still runs both phases in one process (local use).
+
+Every phase runs inside one observed run (agent_observability/agent_run_observability.py), so its steps, tool calls
+and model calls are written to the agent run log. The host gives both phases the same SEO_RUN_ID and
+SEO_RUN_LOG_DIR, so `publish` appends to the run log `analyze` started. A phase that fails is recorded as failed
+in that log and then fails exactly as before (same exit code, same output).
 """
 
 from dataclasses import dataclass
@@ -23,6 +28,8 @@ from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.shared.precondition_verifiers.input_verifier import InputVerifier
 
 PHASES = {"analyze", "publish"}  # phases named on the command line; no phase name means "all"
+RUN_NAME = "seo-pipeline"        # name of the run in the agent run log (and of its Langfuse trace)
+ON_VALUES = {"1", "true", "yes"}
 
 
 @dataclass
@@ -92,12 +99,38 @@ PHASE_HANDLERS = {
 }
 
 
+# ---------------------------------------------------------------- the agent run log around a phase
+def environment_flag_is_on(name):
+    return os.environ.get(name, "").strip().lower() in ON_VALUES
+
+
+def run_attributes(request):
+    """Facts about this run recorded on its 'run' span (the attribute names of shared/observability/agent_run_event.py)."""
+    attributes = {"github_url": request.github_url}
+    if request.phase != "publish":   # publish only opens the PR; what was measured is decided in analyze
+        attributes["site_url"] = request.argument or os.environ.get("SEO_SITE_URL") or None
+        attributes["build"] = environment_flag_is_on("SEO_BUILD")
+        attributes["render"] = environment_flag_is_on("SEO_RENDER")
+    return attributes
+
+
+def run_phase_inside_observed_run(request, observability=None):
+    """Run the phase's handler with the agent run log switched on around it. An exception raised by the phase is
+    recorded on the run and then raised again unchanged."""
+    if observability is None:
+        from seo_agents.agent_observability.agent_run_observability import AgentRunObservability
+        observability = AgentRunObservability()
+    with observability.observed_run(RUN_NAME, phase=request.phase, attributes=run_attributes(request)):
+        PHASE_HANDLERS[request.phase](request)
+
+
 def main(argv=None):
     request = ContainerRequest.from_argv(sys.argv[1:] if argv is None else argv)
     with exit_on_error(InvalidInputError):
         InputVerifier().verify_container_request(request)
+    # START / DONE stay outside the observed run: the 'run' span itself is the phase in the run log
     begun = start("in-container " + request.phase)
-    PHASE_HANDLERS[request.phase](request)
+    run_phase_inside_observed_run(request)
     done("in-container " + request.phase, begun)
 
 

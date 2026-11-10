@@ -10,6 +10,7 @@ Paths are relative to `src/seo_agents/`. `tests/test_import_boundaries.py` enfor
 | shared | `shared/workflow_support` | standard library / third party | anything else in `seo_agents` |
 | shared | `shared/errors` | `shared/workflow_support` | stages, clients, `shared/config`, `shared/precondition_verifiers` |
 | shared | `shared/precondition_verifiers` | `shared/errors`, `shared/workflow_support` | stages, clients, `shared/config` |
+| shared | `shared/observability` | `shared/errors`, `shared/workflow_support` | stages, clients, `shared/config`, `shared/precondition_verifiers` |
 | shared | `shared/config` | other `shared/` layers | stages, clients |
 | adapters | `external_service_clients` | `shared/` | any stage package |
 | read side | `exploration_report_reader` | `shared/` | any stage package, clients |
@@ -17,6 +18,8 @@ Paths are relative to `src/seo_agents/`. `tests/test_import_boundaries.py` enfor
 | step 4 | `keyword_research` | reader, clients, `shared/` | `seo_optimization`, `codebase_exploration`, sandbox, publishing, pipeline |
 | step 5 | `seo_optimization` | reader, `keyword_research`, clients, `shared/` | `codebase_exploration`, `off_page_seo`, sandbox, publishing, pipeline |
 | step 6 | `off_page_seo` | reader, clients, `shared/` (+ one documented exception below) | `codebase_exploration`, `keyword_research`, `seo_optimization`, sandbox, publishing, pipeline |
+| run logging | `agent_observability` | clients (Langfuse sink, lazily), `shared/` | every stage, reader, sandbox, publishing, pipeline, `main.py`, `agent_evaluation` |
+| step 8 | `agent_evaluation` | reader, clients, `shared/` | every stage, sandbox, publishing, pipeline, `main.py` (and no stage, sandbox or publishing module imports it) |
 | sandbox | `docker_sandbox` | pipeline (entrypoint), `report_publishing`, `codebase_exploration` (step-2 installer), `shared/` | `keyword_research`, `seo_optimization`, reader |
 | publishing | `report_publishing` | `docker_sandbox` (runners), `codebase_exploration` report contracts, `shared/` | `keyword_research`, `seo_optimization`, reader, pipeline |
 | composition root | `seo_pipeline` | every stage (through `SeoStageWorkflowFactory`, lazily) | - |
@@ -62,6 +65,8 @@ modules. An exception to a rule would be added as a `(module, imported)` pair to
 | HTTP transport for providers | `external_service_clients/keyword_data_apis/cached_http_transport.py` (`HttpTransport`, `keyword_provider_cache_from_env`) | all providers |
 | On-disk JSON cache | `shared/workflow_support/json_file_cache.py` (`JsonFileCache`) | `HttpTransport`, `CompetitorFetcher` |
 | TypeSafe Jev | `external_service_clients/typesafe_jev/jev_decision_model_client.py` | `keyword_research/keyword_evaluation/jev_keyword_judge.py` |
+| Langfuse (self-hosted, optional) | `external_service_clients/langfuse_tracing/` (`LangfuseSettings`, `LangfuseClientFactory`, `LangfuseTraceSink`, `LangfuseTraceSinkFactory`, `LangfuseScorePublisher`) | `AgentRunObservability` (trace of the run), `AgentEvaluationWorkflow` (scores) |
+| OpenRouter as LLM judge | `agent_evaluation/llm_judge/llm_judge.py` (`LlmJudge`, through `ChatModelFactory` + `ValidatedSkillWriter`) | the LLM-judge evaluators, `AgentPerformanceAdvisor` |
 | Docker | `docker_sandbox/command_runners/docker_container_command_runner.py` | `main.py` via `CommandRunnerFactory` |
 | git clone / commit / push, GitHub PR | `docker_sandbox/git_repository_cloner.py`, `report_publishing/github_pull_request_publisher.py` | orchestrator step 1, publish phase |
 | git commit / push of `seo_reports/onpage/` (`--publish`) | `seo_optimization/optimization_report_output/onpage_reports_git_publisher.py` | `python -m seo_agents.seo_optimization --publish` only |
@@ -97,7 +102,11 @@ when an argument is omitted. Tests pass fakes, so the suite runs offline.
 | `SeoOptimizationWorkflow` | `(writer=None, checks=None, research=None, studio=None, *, reports_loader=None, page_context_builder=None, site_change_builder=None, report_writer=None, node_factory_class=None)` | `ContentWriter()`, `SeoCheckFactory().create_all_in_run_order()`, `CompetitorResearch()`, `ArticleGenerationPipeline(research)`, `ExplorationReportsLoader()`, `PageContextBuilder()`, `SiteWideChangeBuilder()`, `OnpageReportWriter()`, `SeoOptimizationNodeFactory` |
 | `ContentWriter` | `(model_factory=None, tier=None, attempts=None)` | OpenRouter chat model per tier |
 | `CompetitorResearch` | `(fetcher=None, serp=None, ...)` | `CompetitorFetcher()`, `SerpSource()` |
-| `ChatModelFactory` | `(verifier=None, usage_tracker_factory=None)` | `EnvironmentVerifier()`, `UsageTracker` (one per created model) |
+| `ChatModelFactory` | `(verifier=None, usage_tracker_factory=None, model_call_event_recorder_factory=None)` | `EnvironmentVerifier()`, `UsageTracker` and `ModelCallEventRecorder` (one of each per created model) |
+| `AgentRunLogger` | `(run_id=None, sinks=(), *, enabled=True, redactor=None, summarizer=None, run_dir=None)` | a new run id, `SecretRedactor()`, `PayloadSummarizer()` |
+| `AgentRunObservability` | `(settings=None, trace_sink_factory=None, tool_call_instrumentor=None)` | `ObservabilitySettings.from_environment()`, the Langfuse sink factory, `ToolCallInstrumentor()` |
+| `AgentEvaluationWorkflow` | `(*, settings=None, record_loader=None, evaluator_factory=None, runner=None, advisor=None, report_writer=None, score_publisher=None, run_summary_builder=None)` | `EvaluationSettings.from_environment()`, `AgentRunRecordLoader()`, `EvaluatorFactory(settings)`, `EvaluationRunner()`, `AgentPerformanceAdvisor`, `EvaluationReportWriter()`, `LangfuseScorePublisher()`, `RunSummaryBuilder()` |
+| `BaseEvaluator` / `BaseLlmJudgeEvaluator` | `(settings=None)` / `(judge=None, settings=None)` | `EvaluationSettings.from_environment()`, `LlmJudge(settings)` |
 | `DataForSEOClient` / `GoogleAdsKeywordPlannerClient` / `GoogleSearchConsoleClient` | `(..., verifier=None)` | `EnvironmentVerifier()` (stateless: reads os.environ at call time) |
 | `JevDecisionModelClient` | `(*, api_key, ..., sdk_client=None, payload_log=None)` | TypeSafe SDK client, `PayloadLog(evidence_dir)` |
 | `OffPageSeoWorkflow` | `(*, component_factory=None, strategies=None, now=..., profile_builder=None, report_writer=None, node_factory_class=None, page_client=, web_search=, backlinks=, hunter=, search_console=, analytics=, llm_outreach_writer=, settings=)` | `OffPageComponentFactory()` builds each omitted component lazily; `OpportunityDiscoveryStrategyFactory`, `OffPageNodeFactory` |
@@ -126,3 +135,10 @@ any object with those methods can be injected. `docker_sandbox/command_runners/c
 
 The same shape adds an exploration collector: subclass `BaseSeoSignalCollector` in the right
 `seo_signal_collectors/<area>_signals/` folder and register it in `SeoSignalCollectorFactory`.
+
+Adding an evaluator (one `BaseEvaluator` subclass + one line in its package tuple + a test built with
+`SyntheticRunBuilder`) is described in [observability-and-evals.md](../observability-and-evals.md#add-an-evaluator).
+
+A new workflow node is logged by adding it with `logged_workflow_node(workflow, node_name, node, agent_key=...)` at
+`add_node`; a new tool is logged as soon as it is in `TOOL_CLASSES`. `workflow_node_completion` and
+`tool_registry_conformance` fail on a run where either was forgotten.

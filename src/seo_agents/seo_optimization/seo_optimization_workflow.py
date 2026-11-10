@@ -53,6 +53,7 @@ from typing import Annotated, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_page_results
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
@@ -326,7 +327,8 @@ class SeoOptimizationWorkflow:
         graph = StateGraph(SeoOptimizationState)
         previous = START
         for node in self.node_factory.create_all_in_graph_order():
-            graph.add_node(node.name, node)
+            # Every node runs inside a 'workflow_node' span of the agent run log ('onpage.load', 'onpage.page_plan').
+            graph.add_node(node.name, logged_workflow_node('onpage', node.name, node))
             graph.add_edge(previous, node.name)
             previous = node.name
         graph.add_edge(previous, END)

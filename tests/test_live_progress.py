@@ -108,7 +108,9 @@ class LiveProgressTests(unittest.TestCase):
                     if 'waiting (' in message:
                         waiting.set()
 
-                with patch('seo_agents.shared.workflow_support.step_logger.log', side_effect=collect):
+                # START / DONE / FAILED lines are printed with write_line(), the waiting lines with log()
+                with patch('seo_agents.shared.workflow_support.step_logger.log', side_effect=collect), \
+                        patch('seo_agents.shared.workflow_support.step_logger.write_line', side_effect=collect):
                     try:
                         with progress('model call', interval=0.005):
                             self.assertTrue(waiting.wait(1))

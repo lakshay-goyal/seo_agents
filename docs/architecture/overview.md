@@ -14,8 +14,13 @@ What one run produces (all under `<client repo>/seo_reports/`):
 
 The output folder keeps its historical name `onpage/` because it is a data contract read by the PR and by humans.
 
+Every run also leaves a run folder on the host, `./seo_agent_runs/<run id>/` (never part of the PR): the structured
+run log `agent_run_log.jsonl` (every step, workflow node, tool call and model call) and `evaluation/` (the evaluation
+report of that run). See [observability-and-evals.md](../observability-and-evals.md).
+
 Related docs: [execution-flow.md](execution-flow.md), [dependency-rules.md](dependency-rules.md),
-[ADRs](../decisions/), output contract [`docs/site-model.md`](../site-model.md).
+[ADRs](../decisions/), output contract [`docs/site-model.md`](../site-model.md), run log and evaluations
+[`docs/observability-and-evals.md`](../observability-and-evals.md).
 
 ## Package layout
 
@@ -26,19 +31,25 @@ every package `__init__.py` lists its own files in reading order.
 src/seo_agents/
   main.py                      host CLI `seo-agents` (verify input, start the Docker sandbox, run the 2 phases)
   docker_sandbox/              steps 0-2: container lifecycle, command runners, clone, dependency install, phase entrypoint
-  seo_pipeline/                the 7 in-container steps: orchestrator, state, stage workflow factory
+  seo_pipeline/                the 8 in-container steps: orchestrator, state, stage workflow factory
   codebase_exploration/        step 3: SEO signal collectors, source analysis (incl. source_text_scanning/ cursor + scanner classes), live measurement, site model, report writers
   exploration_report_reader/   read side of seo_reports/ for steps 4-5 (loader, per-page context, head recipes, hosting)
   keyword_research/            step 4: data collection, candidate generation, evaluation, page assignment, report output
   seo_optimization/            step 5: check framework, on-page / technical / QA checks, change proposals, new articles
   off_page_seo/                step 6: link opportunities, credibility + spam risk, approval-gated outreach, ledger, live link checks, measurement
   report_publishing/           step 7 + publish phase: bundle, commit budget, PR body, GitHub PR
-  external_service_clients/    adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/
+  agent_evaluation/            step 8: read the run log + reports back, run the evaluators (deterministic and LLM judge),
+                               write the evaluation report, publish scores to Langfuse
+  agent_observability/         start / end the logging of one run: run folder, sinks, tool-call instrumentation
+  external_service_clients/    adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/,
+                               langfuse_tracing/ (trace sink + score publisher)
   shared/config/               model per agent, tool registry, prompts/, signal_profiles/, env loading, head-tag recipes
   shared/errors/               exceptions.py, exit_codes.py, error_reporting.py (describe_error, log_failure, attempt, ...)
   shared/precondition_verifiers/  github_verifier.py, environment_verifier.py, input_verifier.py
-  shared/workflow_support/     step_logger.py (run log), langgraph_state_reducers.py, ordered_rule_chain.py (first_matching_rule),
+  shared/workflow_support/     step_logger.py (terminal lines), langgraph_state_reducers.py, ordered_rule_chain.py (first_matching_rule),
                                utc_timestamp.py, json_file_cache.py (JsonFileCache), url_host_names.py (host_without_www)
+  shared/observability/        the structured run log: AgentRunEvent (the contract), AgentRunLogger, sinks, SecretRedactor,
+                               PayloadSummarizer, logged_workflow_node()
 ```
 
 ### Factories (how objects are chosen)
@@ -46,7 +57,7 @@ src/seo_agents/
 | Factory | Key | Builds | File |
 | --- | --- | --- | --- |
 | `CommandRunnerFactory` | `'docker'` / `'local'` | where shell commands run | `docker_sandbox/command_runners/command_runner_factory.py` |
-| `SeoStageWorkflowFactory` | one method per step | cloner, installer, the four stage workflows, bundle writer | `seo_pipeline/seo_stage_workflow_factory.py` |
+| `SeoStageWorkflowFactory` | one method per step | cloner, installer, the four stage workflows, bundle writer, evaluation workflow | `seo_pipeline/seo_stage_workflow_factory.py` |
 | `OffPageComponentFactory` | one method per component | page client, web search, backlinks, Hunter, GSC, GA4, outreach writer, settings | `off_page_seo/off_page_component_factory.py` |
 | `OpportunityDiscoveryStrategyFactory` | strategy `name` | 9 off-page discovery strategies in run order | `off_page_seo/opportunity_discovery/opportunity_discovery_strategy_factory.py` |
 | `OffPageNodeFactory` | graph order | the 11 off-page workflow nodes | `off_page_seo/off_page_nodes/off_page_node_factory.py` |
@@ -57,7 +68,9 @@ src/seo_agents/
 | `KeywordEnrichmentStrategyFactory` | provider client | DataForSEO / Google Ads / Search Console enrichment strategies in run order | `keyword_research/keyword_data_collection/keyword_enrichment_strategy_factory.py` |
 | `KeywordResearchNodeFactory` | node `name` | 6 outer-graph + 5 page-loop LangGraph nodes in graph order | `keyword_research/keyword_research_nodes/keyword_research_node_factory.py` |
 | `SeoOptimizationNodeFactory` | graph order | load, competitors, one `SeoCheckNode` per check, site, articles, write | `seo_optimization/seo_optimization_workflow.py` |
-| `ChatModelFactory` | model tier | OpenRouter chat models | `external_service_clients/openrouter_llm/chat_model_factory.py` |
+| `ChatModelFactory` | model tier | OpenRouter chat models (each with a usage tracker and a `ModelCallEventRecorder`) | `external_service_clients/openrouter_llm/chat_model_factory.py` |
+| `EvaluatorFactory` | evaluator `name` | every evaluator in run order: log evaluators, report evaluators, LLM-judge evaluators (`SEO_EVAL_ONLY` filters) | `agent_evaluation/evaluation_framework/evaluator_factory.py` |
+| `LangfuseTraceSinkFactory` / `LangfuseClientFactory` | Langfuse settings | the Langfuse sink of one run, or `None` when Langfuse is not configured or not reachable | `external_service_clients/langfuse_tracing/` |
 
 ### Verification, errors and implementation
 
@@ -90,13 +103,19 @@ flowchart TD
     pipeline --> kw["keyword_research (step 4)"]
     pipeline --> opt["seo_optimization (step 5)"]
     pipeline --> publishing
+    pipeline -- "step 8" --> evaluation["agent_evaluation"]
+    sandbox --> observability["agent_observability"]
+    observability --> clients
+    evaluation --> reader
+    evaluation --> clients
+    evaluation --> shared
     kw --> reader["exploration_report_reader"]
     opt --> reader
     opt --> kw
     explore --> clients["external_service_clients"]
     kw --> clients
     opt --> clients
-    clients --> shared["shared (config, errors, precondition_verifiers, workflow_support)"]
+    clients --> shared["shared (config, errors, precondition_verifiers, workflow_support, observability)"]
     explore --> shared
     kw --> shared
     opt --> shared
@@ -163,6 +182,9 @@ the proposals) and `qa_consolidation_check.py` (always last: scope gate, dedup, 
 | Output files, on-page PR push | `seo_optimization/optimization_report_output/` |
 | Change operations, limits and validators (incl. article limits), model calls | `seo_optimization/change_proposals/`, `seo_optimization/content_validation/`, `seo_optimization/llm_content_writer/` |
 
+| Run log: events, logger, sinks, redaction | `shared/observability/`, switched on per run by `agent_observability/` |
+| Langfuse trace and scores (self-hosted, optional) | `external_service_clients/langfuse_tracing/` |
+| Evaluations of a run (step 8): 15 log evaluators, 13 report evaluators, 8 LLM-judge evaluators, improvement advisor | `agent_evaluation/` ([README](../../src/seo_agents/agent_evaluation/README.md), [guide](../observability-and-evals.md)) |
 | Off-page SEO (step 6): discovery, credibility + spam risk, outreach drafts, ledger, live link verification, measurement | `off_page_seo/` ([README](../../src/seo_agents/off_page_seo/README.md)), clients in `external_service_clients/off_page_data_apis/` |
 
 ### Not covered

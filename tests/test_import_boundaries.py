@@ -4,8 +4,11 @@ Layers, bottom to top (a package may import only from the layers below it):
     shared/workflow_support             step logger, LangGraph reducers, ordered rule chain, JSON file cache, URL host names, UTC timestamps; imports nothing else
     shared/errors                       exception types, exit codes, error reporting; imports workflow_support only
     shared/precondition_verifiers       GitHub / environment / input checks; imports errors (+ workflow_support)
+    shared/observability                the agent run log (events, AgentRunLogger, sinks); imports workflow_support + errors only
     shared/config                       models, prompts, signal profiles, tool registry; no stage package
-    external_service_clients            OpenRouter LLM, keyword data APIs, TypeSafe Jev; shared/ only
+    external_service_clients            OpenRouter LLM, keyword data APIs, TypeSafe Jev, Langfuse tracing; shared/ only
+    agent_observability                 starts / ends the logging of one run, instruments tool calls; shared/ + clients,
+                                        never a stage (it reaches the tool classes only through the registry, by name)
     exploration_report_reader           read side of seo_reports/ for steps 4-5; no stage package, no clients
     codebase_exploration    (step 3)    no other stage; source_code_analysis is its bottom layer; collectors and
                                         live_site_measurement never reach up into site_model or report writers
@@ -17,6 +20,8 @@ Layers, bottom to top (a package may import only from the layers below it):
                                         (llm_content_writer, content_validation, change_proposals,
                                         json_ld_structured_data) never import the check framework or outputs
     docker_sandbox, report_publishing   sandbox + publishing; never import keyword_research, seo_optimization or off_page_seo
+    agent_evaluation        (step 8)    evaluators + LLM judge; reads the run log and seo_reports/ only: never imports a
+                                        stage, the sandbox, publishing or the pipeline (and no stage imports it)
     seo_pipeline, main                  composition roots; main (host side) only starts the docker sandbox
 """
 
@@ -31,7 +36,7 @@ PKG = SRC / 'seo_agents'
 FEATURES = ('seo_agents.codebase_exploration', 'seo_agents.keyword_research', 'seo_agents.seo_optimization',
             'seo_agents.off_page_seo',
             'seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
-            'seo_agents.seo_pipeline', 'seo_agents.main')
+            'seo_agents.seo_pipeline', 'seo_agents.main', 'seo_agents.agent_observability', 'seo_agents.agent_evaluation')
 
 
 def module_name(path):
@@ -91,29 +96,41 @@ def test_every_module_imports(module):
 CE = 'seo_agents.codebase_exploration'
 SO = 'seo_agents.seo_optimization'
 OP = 'seo_agents.off_page_seo'
+EVAL = 'seo_agents.agent_evaluation'
+OBSERVABILITY = 'seo_agents.agent_observability'
+STAGES = (CE, 'seo_agents.keyword_research', SO, OP)
 
 RULES = [
     # ---- top-level layers
     ('seo_agents.main', ('seo_agents.codebase_exploration', 'seo_agents.keyword_research', 'seo_agents.seo_optimization',
-                         'seo_agents.exploration_report_reader', 'seo_agents.seo_pipeline', 'seo_agents.report_publishing')),
+                         'seo_agents.exploration_report_reader', 'seo_agents.seo_pipeline', 'seo_agents.report_publishing',
+                         EVAL)),
     (CE, ('seo_agents.keyword_research', SO, OP, 'seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox',
-          'seo_agents.report_publishing', 'seo_agents.seo_pipeline')),
+          'seo_agents.report_publishing', 'seo_agents.seo_pipeline', EVAL)),
     ('seo_agents.keyword_research', (SO, CE, OP, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
-                                     'seo_agents.seo_pipeline')),
-    (SO, (CE, OP, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing', 'seo_agents.seo_pipeline')),
+                                     'seo_agents.seo_pipeline', EVAL)),
+    (SO, (CE, OP, 'seo_agents.docker_sandbox', 'seo_agents.report_publishing', 'seo_agents.seo_pipeline', EVAL)),
     (OP, (CE, SO, 'seo_agents.keyword_research', 'seo_agents.docker_sandbox', 'seo_agents.report_publishing',
-          'seo_agents.seo_pipeline')),
-    ('seo_agents.docker_sandbox', ('seo_agents.keyword_research', SO, OP, 'seo_agents.exploration_report_reader')),
+          'seo_agents.seo_pipeline', EVAL)),
+    ('seo_agents.docker_sandbox', ('seo_agents.keyword_research', SO, OP, 'seo_agents.exploration_report_reader', EVAL)),
     ('seo_agents.report_publishing', ('seo_agents.keyword_research', SO, OP, 'seo_agents.exploration_report_reader',
-                                      'seo_agents.seo_pipeline')),
+                                      'seo_agents.seo_pipeline', EVAL)),
+    # ---- observability and evaluation: both sit beside the stages and never reach into them
+    (OBSERVABILITY, STAGES + ('seo_agents.exploration_report_reader', 'seo_agents.docker_sandbox',
+                              'seo_agents.report_publishing', 'seo_agents.seo_pipeline', 'seo_agents.main', EVAL)),
+    (EVAL, STAGES + ('seo_agents.docker_sandbox', 'seo_agents.report_publishing', 'seo_agents.seo_pipeline',
+                     'seo_agents.main')),
+    ('seo_agents.shared.observability', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config',
+                                                    'seo_agents.shared.precondition_verifiers')),
     ('seo_agents.exploration_report_reader', tuple(f for f in FEATURES if f != 'seo_agents.exploration_report_reader')
      + ('seo_agents.external_service_clients',)),
     ('seo_agents.external_service_clients', FEATURES),
     ('seo_agents.shared.config', FEATURES + ('seo_agents.external_service_clients',)),
     ('seo_agents.shared.workflow_support', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config',
-                                                       'seo_agents.shared.errors', 'seo_agents.shared.precondition_verifiers')),
+                                                       'seo_agents.shared.errors', 'seo_agents.shared.precondition_verifiers',
+                                                       'seo_agents.shared.observability')),
     ('seo_agents.shared.errors', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config',
-                                             'seo_agents.shared.precondition_verifiers')),
+                                             'seo_agents.shared.precondition_verifiers', 'seo_agents.shared.observability')),
     ('seo_agents.shared.precondition_verifiers', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config')),
     # ---- seo_optimization: checks never use the article generator; building blocks sit below checks and outputs
     (f'{SO}.on_page_seo_checks', (f'{SO}.new_article_generation',)),

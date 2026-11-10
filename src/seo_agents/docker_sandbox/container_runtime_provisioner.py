@@ -16,7 +16,7 @@ from pathlib import Path
 from seo_agents.shared.errors.error_reporting import require_success
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 
-RUNTIME_MARKER = "/opt/seo_agents/.runtime_ready_agents_v3"
+RUNTIME_MARKER = "/opt/seo_agents/.runtime_ready_agents_v4"   # bump when [project].dependencies change (v4: langfuse)
 RENDER_MARKER = "/opt/seo_agents/.runtime_ready_render_v1"
 
 

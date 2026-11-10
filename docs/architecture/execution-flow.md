@@ -13,7 +13,7 @@ sequenceDiagram
     participant C as Docker container
     U->>M: seo-agents <github_url> [--site-url] [--render] [--build] [--llm-agents]
     M->>M: GitHubVerifier (exit 2 if invalid), EnvironmentVerifier: require GITHUB_TOKEN
-    M->>M: forward_env(): copy allowed env vars (OPENROUTER_*, SEO_*, DATAFORSEO_*, ...)
+    M->>M: forward_env(): copy allowed env vars (OPENROUTER_*, SEO_*, DATAFORSEO_*, LANGFUSE_*, ...), pick SEO_RUN_ID
     M->>P: CommandRunnerFactory().create('docker') -> DockerContainerCommandRunner; HostSideSandboxRunner().run(...)
     P->>C: provision once (container_runtime_provisioner.py): pip install pyproject deps, create seo-build user
     P->>C: (--render/--build) node, Playwright Chromium, Lighthouse (best effort)
@@ -22,8 +22,14 @@ sequenceDiagram
     C-->>P: prints SEO_BUNDLE=<path>
     P->>C: python3 container_phase_entrypoint.py publish <url> <bundle>  (env = token + PR settings only)
     C-->>P: prints SEO_PR_URL=<url>
+    P->>C: tar /tmp/seo_agent_runs/<run id> (in a finally: also after a failed run)
+    C-->>P: run folder -> ./seo_agent_runs/<run id>/ on the host (ContainerRunFolderCollector)
     P-->>M: PR URL
 ```
+
+Both phases run inside `AgentRunObservability.observed_run(...)` with the run id the host chose, so they append to
+the same `agent_run_log.jsonl` (and, in `analyze`, mirror to the same Langfuse trace). `publish` gets the run-log
+settings but no Langfuse keys. A `localhost` Langfuse URL is rewritten to `host.docker.internal` for the container.
 
 The two `docker exec` phases are the security boundary: repository code (install/build) only runs in
 `analyze`, which never sees the GitHub token; `publish` has the token but runs no repository code.
@@ -43,11 +49,13 @@ flowchart LR
     kw --> op["5 optimize (on-page + technical)<br/>SeoOptimizationWorkflow"]
     op --> off["6 off-page<br/>OffPageSeoWorkflow"]
     off --> bundle["7 bundle<br/>ReportBundleWriter"]
-    bundle --> E((END))
+    bundle --> evaluate["8 evaluate<br/>AgentEvaluationWorkflow"]
+    evaluate --> E((END))
 ```
 
-Steps 1-3 and 7 must succeed. Steps 4, 5 and 6 catch exceptions, record them in `state.errors`, and the run continues
-so the exploration reports are still published. Off-page runs after on-page: it works on other people's websites
+Steps 1-3 and 7 must succeed. Steps 4, 5, 6 and 8 catch exceptions, record them in `state.errors`, and the run continues
+so the exploration reports are still published. Every step runs inside `logged_pipeline_step(...)`, which opens a
+`pipeline_step` span in the run log around it. Off-page runs after on-page: it works on other people's websites
 (prospects, publishers, live links), reads the keyword business profile, and keeps its own ledger. Keyword research runs before on-page because the on-page
 `keyword_plan` check (`KeywordPlacementCheck`) reads `seo_reports/keywords/keyword_map.json`.
 
@@ -113,6 +121,21 @@ GSC, GA4, model writer, settings) are injected or built by `OffPageComponentFact
 
 `report_publishing/report_bundle_writer.py` (`ReportBundleWriter`) collects the report files into one bundle JSON and prints its path as `SEO_BUNDLE=`.
 
+### Step 8: evaluate
+
+`agent_evaluation/agent_evaluation_workflow.py` (`AgentEvaluationWorkflow`) evaluates the run that just happened:
+
+```
+load (AgentRunRecordLoader: run log + seo_reports/ + pipeline state -> AgentRunRecord)
+  -> evaluate (EvaluatorFactory + EvaluationRunner: log evaluators, report evaluators, LLM-judge evaluators)
+  -> advise (AgentPerformanceAdvisor) -> write (<run folder>/evaluation/evaluation_report.{json,md})
+  -> publish scores (LangfuseScorePublisher)
+```
+
+It runs after the bundle so the evaluation report is not part of the pull request. `SEO_EVALS=0` skips it,
+`SEO_EVAL_LLM_JUDGE=0` keeps only the deterministic evaluators, and with `SEO_OBSERVABILITY=0` there is no run log
+and the step says so. Details: [observability-and-evals.md](../observability-and-evals.md).
+
 ## 4. Container `publish` phase
 
 `container_phase_entrypoint.open_reports_pull_request()` reads the bundle, checks it belongs to the same repository, and calls
@@ -141,7 +164,16 @@ python -m seo_agents.seo_optimization /path/to/site/seo_reports [--site-url URL]
 python -m seo_agents.off_page_seo run /path/to/site/seo_reports [--site-url URL] [--competitor rival.com ...] [--strategies a,b]
 python -m seo_agents.off_page_seo monitor /path/to/site/seo_reports
 python -m seo_agents.off_page_seo approve <id> --by NAME ; python -m seo_agents.off_page_seo send <id> --confirm
+
+# step 8: evaluate a finished run again (any time later) -> <run folder>/evaluation/
+python -m seo_agents.agent_evaluation seo_agent_runs/<run id> [--reports-dir DIR] [--no-llm-judge] [--only NAME,NAME] \
+    [--fail-on-failed]
+python -m seo_agents.agent_evaluation --list
 ```
+
+The stage commands (steps 3-6) log their run the same way the pipeline does: they print the run folder
+(`<system temp dir>/seo_agent_runs/<run id>/` unless `SEO_RUN_LOG_DIR` is set) when they finish, and that folder can
+be given to `seo_agents.agent_evaluation`.
 
 Requirements: `keyword_research` and `seo_optimization` exit if `OPENROUTER_API_KEY` is unset. `off_page_seo` needs no
 key at all (keyless search + robots-aware page fetches; templates instead of model drafts). Provider keys

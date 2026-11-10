@@ -7,7 +7,8 @@ edit-ready JSON model of the site for an SEO execution agent. Every value carrie
 it came from and exactly where to change it. A reports PR is opened through the sandbox.
 
 Design: [`docs/seo-agents-analysis.html`](docs/seo-agents-analysis.html). Output contract:
-[`docs/site-model.md`](docs/site-model.md).
+[`docs/site-model.md`](docs/site-model.md). Run log, Langfuse traces and evaluations of a run:
+[`docs/observability-and-evals.md`](docs/observability-and-evals.md).
 
 ## Architecture at a glance
 
@@ -23,8 +24,8 @@ src/seo_agents/
 │   ├── container_phase_entrypoint.py       runs INSIDE the container: analyze | publish | all
 │   ├── git_repository_cloner.py            step 1: GitRepositoryCloner (fresh clone + commit SHA)
 │   └── repository_dependency_installer.py  step 2: npm / pnpm / yarn / bun install (only with --build)
-├── seo_pipeline/                   the 7 in-container steps, one method each (read this first)
-│   ├── seo_pipeline_orchestrator.py        SeoPipelineOrchestrator: clone -> install -> explore -> keywords -> optimize -> offpage -> bundle
+├── seo_pipeline/                   the 8 in-container steps, one method each (read this first)
+│   ├── seo_pipeline_orchestrator.py        SeoPipelineOrchestrator: clone -> install -> explore -> keywords -> optimize -> offpage -> bundle -> evaluate
 │   ├── seo_pipeline_state.py               SeoPipelineState: what each step reads and writes
 │   └── seo_stage_workflow_factory.py       SeoStageWorkflowFactory: builds every step's workflow (swap it in tests)
 ├── codebase_exploration/           step 3: CodebaseExplorationWorkflow -> seo_reports/{repo_context.json, site_model/, exploration/}
@@ -67,11 +68,22 @@ src/seo_agents/
 │   ├── backlink_monitoring/        live link verification: present, rel, noindex, canonical, changed, lost
 │   └── performance_measurement/    funnel, verified links, GA4 referrals, Search Console before/after (correlation only)
 ├── report_publishing/              step 7 + publish phase: report bundle, commit budget, PR body, GitHub PR
-├── external_service_clients/       adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/
+├── agent_evaluation/               step 8: evaluate the run -> <run folder>/evaluation/ (never part of the PR)
+│   ├── agent_run_record/           AgentRunRecord: the run as evaluators see it; loader; SyntheticRunBuilder for tests
+│   ├── evaluation_framework/       BaseEvaluator, EvaluatorFactory, EvaluationRunner
+│   ├── trajectory_evaluators/      deterministic evaluators over the run LOG (steps, nodes, tools, model calls, cost, safety)
+│   ├── report_output_evaluators/   deterministic evaluators over the REPORTS (integrity, constraints, consistency)
+│   ├── llm_judge/                  LlmJudge, rubrics, evidence packets, AgentPerformanceAdvisor (improvement plan)
+│   ├── llm_judge_evaluators/       evaluators that ask the judge (relevance, quality, faithfulness, trajectory)
+│   └── evaluation_report_output/   evaluation_report.json + .md
+├── agent_observability/            AgentRunObservability: start / end the logging of one run; ToolCallInstrumentor
+├── external_service_clients/       adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/,
+│                                   langfuse_tracing/ (self-hosted Langfuse: trace sink + score publisher)
 └── shared/                         bottom layer used by everything
     ├── config/                     model per agent, tool registry, prompts/, signal_profiles/, env loading
     ├── errors/                     exception types, exit codes, error reporting helpers
     ├── precondition_verifiers/     GitHub / environment / input checks (run before work starts)
+    ├── observability/              structured run log: AgentRunEvent, AgentRunLogger, sinks, SecretRedactor
     └── workflow_support/           step logger, LangGraph state reducers, ordered rule chain helper, UTC timestamps,
                                     on-disk JSON cache, www-less host names
 ```
@@ -89,7 +101,9 @@ finds and judges external link opportunities, prepares approval-gated outreach a
    [`seo_optimization/`](src/seo_agents/seo_optimization/README.md),
    [`off_page_seo/`](src/seo_agents/off_page_seo/README.md).
 4. Every package `__init__.py` lists its files in reading order.
-5. [`docs/refactoring/solid-module-review.md`](docs/refactoring/solid-module-review.md) — every module with its SOLID verdict.
+5. [`docs/observability-and-evals.md`](docs/observability-and-evals.md) — how a run is logged, traced in Langfuse and
+   evaluated (deterministic evaluators + LLM judge), and how to add an evaluator.
+6. [`docs/refactoring/solid-module-review.md`](docs/refactoring/solid-module-review.md) — every module with its SOLID verdict.
 
 ### Patterns used
 

@@ -1,4 +1,5 @@
-"""The orchestrator runs its seven steps in order, carries state between them and survives optional-step failures."""
+"""The orchestrator runs its eight steps in order, carries state between them, survives optional-step failures and
+records every step in the agent run log."""
 
 import json
 import unittest
@@ -10,6 +11,10 @@ from seo_agents.seo_pipeline import seo_pipeline_orchestrator as orchestrator
 from seo_agents.seo_pipeline.seo_pipeline_orchestrator import SeoPipelineOrchestrator
 from seo_agents.seo_pipeline.seo_pipeline_state import SeoPipelineState
 from seo_agents.report_publishing import report_bundle_writer as report_bundle
+from seo_agents.shared.observability.agent_run_event import (EVENT_FINISHED, PIPELINE_STEP_NAMES, STATUS_ERROR, STATUS_OK,
+                                                             PointKind, SpanKind)
+from seo_agents.shared.observability.agent_run_log_sinks import InMemoryLogSink
+from seo_agents.shared.observability.agent_run_logger import AgentRunLogger, reset_agent_run_logger, set_agent_run_logger
 
 
 def fake_steps(calls, *, keywords_error=None):
@@ -183,6 +188,96 @@ class StageWorkflowFactoryInjectionTests(unittest.TestCase):
                                  "offpage /tmp/repo/seo_reports", "bundle cccc"])
         self.assertEqual(state.errors, ["keywords: RuntimeError: no API key"])
         self.assertEqual(state.bundle_path, "/tmp/bundle.json")
+
+
+class RecordingEvaluationWorkflow:
+    """Stands in for AgentEvaluationWorkflow: remembers what step 8 handed over."""
+
+    def __init__(self, error=None):
+        self.error = error
+        self.received = None
+
+    def run(self, run_dir, *, reports_dir=None, pipeline_state=None):
+        self.received = {"run_dir": run_dir, "reports_dir": reports_dir, "pipeline_state": pipeline_state}
+        if self.error:
+            raise self.error
+        return {"out_dir": str(run_dir) + "/evaluation"}
+
+
+class EvaluationStepTests(unittest.TestCase):
+    """Step 8 evaluates the run only when a run log exists, and never fails the run."""
+
+    def setUp(self):
+        self.sink = InMemoryLogSink()
+        self.addCleanup(reset_agent_run_logger)
+
+    def start_run_log(self, run_dir="/tmp/seo_agent_runs/run-1"):
+        set_agent_run_logger(AgentRunLogger("run-1", [self.sink], run_dir=run_dir))
+
+    def factory_with(self, workflow, calls=None):
+        factory = FakeStageWorkflowFactory([] if calls is None else calls)
+        factory.create_agent_evaluation_workflow = lambda: workflow
+        return factory
+
+    def test_skipped_without_a_run_log(self):
+        state = SeoPipelineState(github_url="https://github.com/o/r", reports_dir="/tmp/repo/seo_reports")
+        workflow = RecordingEvaluationWorkflow()
+        changes = SeoPipelineOrchestrator(self.factory_with(workflow)).evaluate_agent_run(state)
+        self.assertEqual(changes, {})
+        self.assertIsNone(workflow.received)
+
+    def test_evaluates_the_run_log_and_the_reports(self):
+        self.start_run_log()
+        state = SeoPipelineState(github_url="https://github.com/o/r", reports_dir="/tmp/repo/seo_reports",
+                                 errors=["keywords: RuntimeError: no API key"])
+        workflow = RecordingEvaluationWorkflow()
+        changes = SeoPipelineOrchestrator(self.factory_with(workflow)).evaluate_agent_run(state)
+        self.assertEqual(changes, {"evaluation_dir": "/tmp/seo_agent_runs/run-1/evaluation"})
+        self.assertEqual(workflow.received["run_dir"], "/tmp/seo_agent_runs/run-1")
+        self.assertEqual(workflow.received["reports_dir"], "/tmp/repo/seo_reports")
+        self.assertEqual(workflow.received["pipeline_state"]["errors"], ["keywords: RuntimeError: no API key"])
+
+    def test_a_broken_evaluation_is_recorded_and_never_raised(self):
+        self.start_run_log()
+        state = SeoPipelineState(github_url="https://github.com/o/r", reports_dir="/tmp/repo/seo_reports")
+        workflow = RecordingEvaluationWorkflow(error=RuntimeError("judge exploded"))
+        changes = SeoPipelineOrchestrator(self.factory_with(workflow)).evaluate_agent_run(state)
+        self.assertEqual(changes, {"errors": ["evaluate: RuntimeError: judge exploded"]})
+
+    def test_every_step_is_a_pipeline_step_span_and_an_optional_failure_marks_its_span(self):
+        self.start_run_log()
+        calls = []
+        workflow = RecordingEvaluationWorkflow()
+        state = orchestrator.run_pipeline("https://github.com/o/r", build=False, render=False,
+                                          stage_workflow_factory=self.factory_with(workflow, calls))
+        self.assertEqual(state.evaluation_dir, "/tmp/seo_agent_runs/run-1/evaluation")
+        finished = {event.name: event for event in self.sink.events
+                    if event.kind == SpanKind.PIPELINE_STEP and event.event_type == EVENT_FINISHED}
+        self.assertEqual(list(finished), list(PIPELINE_STEP_NAMES))
+        self.assertEqual(finished["keywords"].status, STATUS_ERROR)          # the fake keyword workflow raises
+        self.assertEqual(finished["keywords"].error, "keywords: RuntimeError: no API key")
+        self.assertTrue(finished["keywords"].attributes["optional"])
+        self.assertEqual({name: event.status for name, event in finished.items() if name != "keywords"},
+                         {name: STATUS_OK for name in PIPELINE_STEP_NAMES if name != "keywords"})
+        step_errors = [event for event in self.sink.events if event.kind == PointKind.STEP_ERROR]
+        self.assertEqual([event.name for event in step_errors], ["keywords"])
+        # the evaluation saw the failure of step 4 in the pipeline state it was given
+        self.assertEqual(workflow.received["pipeline_state"]["errors"], ["keywords: RuntimeError: no API key"])
+
+    def test_a_required_step_that_raises_is_recorded_as_a_failed_span(self):
+        self.start_run_log()
+
+        class BrokenCloneFactory(FakeStageWorkflowFactory):
+            def create_repository_cloner(self):
+                raise RuntimeError("clone failed")
+
+        with self.assertRaises(RuntimeError):
+            orchestrator.run_pipeline("https://github.com/o/r", build=False, render=False,
+                                      stage_workflow_factory=BrokenCloneFactory([]))
+        finished = [event for event in self.sink.events
+                    if event.kind == SpanKind.PIPELINE_STEP and event.event_type == EVENT_FINISHED]
+        self.assertEqual([(event.name, event.status) for event in finished], [("clone", STATUS_ERROR)])
+        self.assertEqual(finished[0].error, "RuntimeError: clone failed")
 
 
 class InstallStepTests(unittest.TestCase):

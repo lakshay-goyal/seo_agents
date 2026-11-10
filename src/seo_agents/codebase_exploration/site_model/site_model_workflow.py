@@ -36,6 +36,7 @@ from langgraph.types import Send
 from seo_agents.codebase_exploration.site_model.site_model_stages.crawl_discovery_stage import MAX_WAVES
 from seo_agents.codebase_exploration.site_model.site_model_stages.site_model_stage_factory import SiteModelStageFactory
 from seo_agents.codebase_exploration.site_model.site_model_stages.site_model_state import SiteModelState
+from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.step_logger import log
 
 
@@ -84,7 +85,8 @@ def build_site_graph(checkpointer=None, stages=None):
         stages = SiteModelStageFactory().create_all_in_run_order()
     graph = StateGraph(SiteModelState)
     for stage in stages:
-        graph.add_node(stage.name, timed(stage.name, stage))
+        # timed() adds the stage's wall time to site.json; logged_workflow_node() records it as a 'workflow_node' span.
+        graph.add_node(stage.name, logged_workflow_node('site_model', stage.name, timed(stage.name, stage)))
     graph.add_edge(START, 'acquire')
     graph.add_edge('acquire', 'build_serve')
     graph.add_edge('build_serve', 'url_manifest')

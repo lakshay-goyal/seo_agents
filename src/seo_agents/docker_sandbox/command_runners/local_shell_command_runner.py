@@ -26,3 +26,7 @@ class LocalShellCommandRunner(CommandRunner):
         dest = Path(path)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(content)
+
+    def read(self, path, max_bytes=None):
+        with Path(path).open('rb') as stream:
+            return stream.read() if max_bytes is None else stream.read(max_bytes)

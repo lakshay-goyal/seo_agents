@@ -15,6 +15,9 @@
 
 The ledger defaults to SEO_OFFPAGE_LEDGER or seo_reports/offpage/ledger.json. `send` writes an .eml file to
 seo_reports/offpage/outbox/ unless --smtp is given AND SEO_OFFPAGE_SEND_ENABLED=1 with SMTP settings.
+
+`run` and `monitor` execute the workflow, so they run inside one observed run (agent_observability): a single-stage
+run also writes an agent run folder (and a Langfuse trace when Langfuse is configured). The human actions do not.
 """
 
 import argparse
@@ -29,6 +32,8 @@ from seo_agents.shared.workflow_support.step_logger import log
 
 MODEL_SETTINGS = ('OPENROUTER_SMALL_MODEL', 'OPENROUTER_MID_MODEL', 'OPENROUTER_MODEL', 'SEO_OFFPAGE_TIER')
 DEFAULT_LEDGER = 'seo_reports/offpage/ledger.json'
+RUN_NAME = 'off_page_seo cli'
+WORKFLOW_COMMANDS = ('run', 'monitor')   # the subcommands that execute the workflow (and are logged as a run)
 
 
 def parse_args(argv=None):
@@ -139,22 +144,31 @@ def run_human_action(args):
     log(f'{args.command} ({HUMAN} action): {args.id} is now {ledger.entry(args.id)["status"]}')
 
 
-def main(argv=None):
-    args = parse_args(argv)
-    load_env_files()
-    drop_blank_env(names=MODEL_SETTINGS)
+def run_workflow_command(args):
+    """`run` or `monitor`: execute the off-page workflow and log one summary line."""
     from seo_agents.off_page_seo.off_page_seo_workflow import OffPageSeoWorkflow
     if args.command == 'run':
         strategies = [s for s in (args.strategies or os.getenv('SEO_OFFPAGE_STRATEGIES') or '').split(',') if s.strip()]
         state = OffPageSeoWorkflow().run(args.reports_dir, out_dir=args.out, site_url=args.site_url,
                                          competitors=args.competitor, strategies=strategies, ledger_path=args.ledger)
         log('off-page output: ' + str((state.get('written') or {}).get('out_dir')))
-    elif args.command == 'monitor':
+    else:
         state = OffPageSeoWorkflow().run_monitoring(args.reports_dir, out_dir=args.out, site_url=args.site_url,
                                                     ledger_path=args.ledger)
         log('off-page monitoring: ' + str(len(state['monitoring_events'])) + ' placement checks')
-    else:
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    load_env_files()
+    drop_blank_env(names=MODEL_SETTINGS)
+    if args.command not in WORKFLOW_COMMANDS:
         run_human_action(args)
+        return
+    from seo_agents.agent_observability.agent_run_observability import AgentRunObservability
+    run_attributes = {'command': args.command, 'reports_dir': str(args.reports_dir), 'site_url': args.site_url}
+    with AgentRunObservability().observed_run(RUN_NAME, phase='cli', attributes=run_attributes):
+        run_workflow_command(args)
 
 
 if __name__ == '__main__':

@@ -10,6 +10,10 @@ Tiers (the runtime picks the model of a tier, an environment variable can overri
 
 `AGENT_MODELS` assigns a starting tier (and optional escalation ladder, temperature, self-consistency votes) to every
 agent that calls a model. Agents without an entry here never call a model (they are deterministic code).
+
+The one exception is the evaluation judge (agent_evaluation/llm_judge): it grades the agent, it is not part of it. Every
+judge rubric runs on ONE tier, EvaluationSettings.judge_tier (SEO_EVAL_JUDGE_TIER, default mid), at temperature 0, so it
+has no AGENT_MODELS entries (a second table would be a second place to change the judge model).
 """
 
 from __future__ import annotations
@@ -97,6 +101,8 @@ KEYWORD_WRITER_MAX_TOKENS = 12000                 # SEO_KEYWORD_MAX_TOKENS overr
 KEYWORD_MID_REASONING_EFFORT = 'low'              # SEO_KEYWORD_REASONING_EFFORT overrides; mid endpoints reject 'none'
 OFFPAGE_WRITER_MAX_TOKENS = 4000                  # SEO_OFFPAGE_MAX_TOKENS overrides (a draft is short)
 OFFPAGE_MID_REASONING_EFFORT = 'low'              # SEO_OFFPAGE_REASONING_EFFORT overrides; mid endpoints reject 'none'
+EVAL_JUDGE_MAX_TOKENS = 8000                      # reasoning + output of one judge verdict / improvement plan
+EVAL_JUDGE_MID_REASONING_EFFORT = 'low'           # mid endpoints reject 'none'; other tiers use the tier default
 
 
 def agent_model(agent):

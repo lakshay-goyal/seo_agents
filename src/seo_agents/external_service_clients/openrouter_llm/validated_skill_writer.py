@@ -5,6 +5,7 @@ Used by `seo_optimization/llm_content_writer/content_writer.py` (ContentWriter) 
 module only holds the plumbing both of them run:
 
     split_principle_sections(text, id_prefix)  '## P1 ...' sections of a _principles.md, keyed by id
+    record_rejected_attempt(...)               one 'validation_rejected' point in the agent run log per rejected answer
     ValidatedSkillWriter                       the attempt / escalation / repair loop
 
 A subclass sets `label_prefix` and `attempts_env`, and implements `load_skill(name)`, `skill_ladder(name)` and
@@ -22,6 +23,8 @@ from seo_agents.shared.config.prompts.system_prompts import validator_rejection_
 from seo_agents.shared.errors.error_reporting import describe_error
 from seo_agents.external_service_clients.openrouter_llm.model_reply_json_parsing import content_text, parse_json_object
 from seo_agents.external_service_clients.openrouter_llm.prompt_cache_and_json_schema import cached_system_message
+from seo_agents.shared.observability.agent_run_event import PointKind
+from seo_agents.shared.observability.agent_run_logger import get_agent_run_logger
 from seo_agents.shared.workflow_support.step_logger import log
 
 
@@ -34,6 +37,14 @@ def split_principle_sections(text, id_prefix):
         key = title.split()[0] if re.match(re.escape(id_prefix) + r'\d+\b', title) else 'output'
         sections[key] = '## ' + part.strip()
     return sections
+
+
+def record_rejected_attempt(writer, skill, attempt, tier, feedback):
+    """Add a 'validation_rejected' point named '<writer>:<skill>' to the agent run log, so the evaluators can count
+    the repair turns of every skill (a no-op when no run is being logged)."""
+    get_agent_run_logger().point(PointKind.VALIDATION_REJECTED, writer + ':' + skill, message=feedback,
+                                 attributes={'writer': writer, 'skill': skill, 'attempt': attempt, 'tier': tier,
+                                             'feedback': feedback})
 
 
 class ValidatedSkillWriter:
@@ -119,4 +130,5 @@ class ValidatedSkillWriter:
                 history.append((raw if isinstance(raw, str) and raw else json.dumps(raw) if isinstance(raw, dict) else '{}',
                                 feedback))
                 log(f'{self.label_prefix} {skill}: attempt {attempt} rejected: {feedback[:160]}')
+                record_rejected_attempt(self.label_prefix, skill, attempt, tier, feedback)
         raise self.failure(skill, errors)

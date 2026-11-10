@@ -16,6 +16,8 @@ from seo_agents.shared.config.llm_model_settings import gap_worker_max_tokens
 from seo_agents.shared.config.prompts.system_prompts import gap_worker_retry_feedback
 from seo_agents.shared.errors.error_reporting import describe_error, labelled_error
 from seo_agents.external_service_clients.openrouter_llm.model_reply_json_parsing import parse_json_object
+from seo_agents.shared.observability.agent_run_event import PointKind
+from seo_agents.shared.observability.agent_run_logger import get_agent_run_logger
 from seo_agents.shared.workflow_support.step_logger import log
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_answer_validation import ENUM_KEYS, GAP_ANSWER_SCHEMAS, validate_gap_answer
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_prompts import TASK_SKILL, load_gap_task_skill
@@ -53,11 +55,11 @@ def ask_model_for_answer(model, system, packet, feedback=None, schema=None, name
     messages = [cached_system_message(system, model), HumanMessage(content=content)]
     bound = with_json_schema(model, schema, name) if schema else model
     try:
-        response = call_with_backoff(lambda: bound.invoke(messages))
+        response = call_with_backoff(lambda: bound.invoke(messages), label=name)
     except Exception as error:  # noqa: BLE001 - only a response_format rejection is retried here
         if bound is model or not re.search(r'response_format|json_schema|structured', str(error), re.I):
             raise
-        response = call_with_backoff(lambda: model.invoke(messages))
+        response = call_with_backoff(lambda: model.invoke(messages), label=name)
     return parse_json_object(response.content)
 
 
@@ -112,6 +114,15 @@ def _provider_failure(error, errors, tier, attempt, auth_failure_latch):
     return {'status': 'failed', 'answer': None, 'tier': tier, 'attempts': attempt, 'errors': errors, 'failure': kind}
 
 
+def record_rejected_gap_answer(task, tier, attempt, feedback):
+    """Add a 'validation_rejected' point to the agent run log: the validator refused this answer (a no-op when no
+    run is being logged)."""
+    skill = TASK_SKILL[task['task']]
+    get_agent_run_logger().point(PointKind.VALIDATION_REJECTED, 'gap_worker:' + skill, message=feedback,
+                                 attributes={'writer': 'gap_worker', 'skill': skill, 'attempt': attempt, 'tier': tier,
+                                             'feedback': feedback})
+
+
 def solve_uncached(task, family=None, *, model_factory=None, auth_failure_latch=None):
     """Validation ladder (default small -> small+feedback -> mid). Provider failures stop the task (an auth / credit
     failure also trips auth_failure_latch, default PROCESS_PROVIDER_AUTH_FAILURE_LATCH)."""
@@ -137,6 +148,7 @@ def solve_uncached(task, family=None, *, model_factory=None, auth_failure_latch=
                 if failure is not None:
                     return failure
                 errors.append(describe_error(error, 160))
+                record_rejected_gap_answer(task, tiers[0], index + 1, errors[-1])
         if answers:
             merged, agreement = majority_vote_per_enum_field(answers)
             return attach_suggested_instances(task, {'status': 'resolved', 'answer': merged, 'tier': tiers[0], 'votes': len(answers),
@@ -154,6 +166,7 @@ def solve_uncached(task, family=None, *, model_factory=None, auth_failure_latch=
                 return failure
             feedback = describe_error(error, 200)
             errors.append(feedback)
+            record_rejected_gap_answer(task, tier, attempt, feedback)
     return {'status': 'unresolved', 'answer': None, 'tier': tiers[-1], 'attempts': len(tiers), 'errors': errors}
 
 

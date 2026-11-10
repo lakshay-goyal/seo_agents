@@ -1,7 +1,8 @@
 """Provider error classification and transport retries (auth errors abort, transport errors back off).
 
 classify_error() runs ERROR_CLASSIFICATION_RULES_IN_PRIORITY_ORDER (the first matching rule decides auth / transport /
-not a provider failure); call_with_backoff() retries transport errors and aborts on auth errors.
+not a provider failure); call_with_backoff() retries transport errors and aborts on auth errors. Every auth or
+transport failure it sees is also added to the agent run log as a 'provider_error' point.
 """
 
 from __future__ import annotations
@@ -11,7 +12,12 @@ from dataclasses import dataclass
 from functools import cached_property
 import time
 
+from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.shared.observability.agent_run_event import PointKind
+from seo_agents.shared.observability.agent_run_logger import get_agent_run_logger
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
+
+DEFAULT_PROVIDER_LABEL = 'openrouter'
 
 
 class ModelCallError(RuntimeError):
@@ -89,13 +95,22 @@ def classify_error(exc):
     return rule.kind if rule else None
 
 
-def call_with_backoff(fn, *, attempts=3, base_delay=1.0, sleep=time.sleep):
-    """Run fn(); transport errors retry with exponential backoff, auth errors raise AuthError at once."""
+def record_provider_error(label, kind, attempt, error):
+    """Add a 'provider_error' point to the agent run log (a no-op when no run is being logged)."""
+    get_agent_run_logger().point(PointKind.PROVIDER_ERROR, label, message=describe_error(error, 300),
+                                 attributes={'error_kind': kind, 'attempt': attempt})
+
+
+def call_with_backoff(fn, *, attempts=3, base_delay=1.0, sleep=time.sleep, label=DEFAULT_PROVIDER_LABEL):
+    """Run fn(); transport errors retry with exponential backoff, auth errors raise AuthError at once.
+    label: the provider or model label the failures are logged under in the agent run log."""
     for attempt in range(attempts):
         try:
             return fn()
         except Exception as error:  # noqa: BLE001 - classified below
             kind = classify_error(error)
+            if kind is not None:
+                record_provider_error(label, kind, attempt + 1, error)
             if kind == 'auth':
                 raise AuthError(str(error)[:300]) from error
             if kind != 'transport':

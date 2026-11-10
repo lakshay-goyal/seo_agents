@@ -4,6 +4,8 @@
   `no-new-privileges`, so concurrent runs never share state and nothing leaks between repos.
   `SEO_SANDBOX_REUSE=1` keeps one named container across runs (faster local iteration; the choice is made by
   command_runner_factory.py, which calls start_docker_container()).
+- The container can reach services on the host (a self-hosted Langfuse) under the name `host.docker.internal`
+  (container_host_access.py explains the `--add-host` flag).
 - Secrets never appear on a command line: `docker exec -e KEY=VALUE` is visible in the host
   process list, so environment values travel through a 0600 `--env-file` deleted right after.
 """
@@ -19,6 +21,7 @@ from seo_agents.shared.errors.exceptions import CommandFailedError
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.docker_sandbox.command_runners.command_result import CommandResult
 from seo_agents.docker_sandbox.command_runners.command_runner import CommandRunner
+from seo_agents.docker_sandbox.container_host_access import DOCKER_RUN_HOST_GATEWAY_FLAG
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
 
 IMAGE = "python:3.14-slim"
@@ -102,6 +105,13 @@ class DockerContainerCommandRunner(CommandRunner):
             check=True,
         )
 
+    def read(self, path, max_bytes=None):
+        # `head -c` stops after max_bytes: the file belongs to a container that ran untrusted code, so the host never
+        # reads more of it than the caller asked for.
+        command = ["cat", "--", path] if max_bytes is None else ["head", "-c", str(int(max_bytes)), "--", path]
+        proc = subprocess.run(["docker", "exec", self.container, *command], capture_output=True, check=True)
+        return proc.stdout
+
     def close(self):
         """Remove a per-run container (no-op for the reusable named one)."""
         if self.ephemeral:
@@ -130,7 +140,7 @@ def docker_run_command(name, *, reuse=False, env=None):
     command = ["docker", "run", "-d"]
     if not reuse:
         command.append("--rm")
-    return command + ["--name", name, *limit_flags(env), IMAGE, "sleep", "infinity"]
+    return command + ["--name", name, *limit_flags(env), DOCKER_RUN_HOST_GATEWAY_FLAG, IMAGE, "sleep", "infinity"]
 
 
 def start_docker_container(name, *, reuse=False):

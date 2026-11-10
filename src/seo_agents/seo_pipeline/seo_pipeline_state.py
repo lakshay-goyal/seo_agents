@@ -26,5 +26,7 @@ class SeoPipelineState:
     offpage_dir: str | None = None
     # step 7: bundle
     bundle_path: str | None = None
-    # failures of the optional steps (4, 5, 6)
+    # step 8: evaluate
+    evaluation_dir: str | None = None    # <run folder>/evaluation (the evaluation report of this run)
+    # failures of the optional steps (4, 5, 6, 8)
     errors: list = field(default_factory=list)

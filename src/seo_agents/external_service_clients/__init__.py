@@ -6,6 +6,7 @@ Folders, in reading order:
     keyword_data_apis/  DataForSEO / Google Ads / Search Console / Google autocomplete / Google Trends HTTP clients
     typesafe_jev/       JevDecisionModelClient (TypeSafe Jev decision model)
     off_page_data_apis/ public web pages (robots-aware), DataForSEO Backlinks, Hunter contacts, GA4 referrals
+    langfuse_tracing/   self-hosted Langfuse: the run log mirrored as one trace per run, evaluation scores published
 
 Docker, git and GitHub live in seo_agents/docker_sandbox and seo_agents/report_publishing.
 """

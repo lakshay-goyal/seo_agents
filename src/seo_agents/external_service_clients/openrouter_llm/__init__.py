@@ -4,9 +4,12 @@ Files, in reading order:
     model_tier_selection.py          tier -> model name, skill tier/ladder, reasoning effort (values in
                                      shared/config/llm_model_settings.py)
     chat_model_factory.py            ChatModelFactory / get_chat_model(): a ChatOpenAI client with usage tracking
+                                     and run-log recording
     prompt_cache_and_json_schema.py  cache_control system messages, JSON-schema structured output binding
     model_call_retry.py              auth vs transport error classification, retry with backoff
     token_usage_tracking.py          per-call tokens / cache / cost tally and JSONL trace (SEO_TRACE)
+    model_call_event_recorder.py     ModelCallEventRecorder: every model call as a 'model_call' span of the agent run
+                                     log (messages, completion, tokens, cost)
     model_reply_json_parsing.py      turn a model reply into one JSON object
     validated_skill_writer.py        ValidatedSkillWriter: prompt -> JSON -> validate -> repair loop shared by the
                                      on-page ContentWriter and the keyword KeywordSkillWriter

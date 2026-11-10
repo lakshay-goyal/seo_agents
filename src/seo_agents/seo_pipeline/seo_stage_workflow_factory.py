@@ -10,6 +10,7 @@ orchestrator a fake factory, and swapping a stage's implementation is a change i
     step 5 onpage     create_seo_optimization_workflow()
     step 6 offpage    create_off_page_seo_workflow()
     step 7 bundle     create_report_bundle_writer()
+    step 8 evaluate   create_agent_evaluation_workflow()
 
 Imports are inside the methods so loading the pipeline does not import every stage up front.
 """
@@ -51,3 +52,7 @@ class SeoStageWorkflowFactory:
     def create_report_bundle_writer(self):
         from seo_agents.report_publishing.report_bundle_writer import ReportBundleWriter
         return ReportBundleWriter()
+
+    def create_agent_evaluation_workflow(self):
+        from seo_agents.agent_evaluation.agent_evaluation_workflow import AgentEvaluationWorkflow
+        return AgentEvaluationWorkflow()
