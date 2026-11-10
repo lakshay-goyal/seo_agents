@@ -125,8 +125,8 @@ def exploration_reports():
             'pages': [{'route': page['url'], 'kind': 'page', 'file': page['template']} for page in PAGES], 'gaps': [],
             'coverage': {'absent': []},
             'summary': {'agents_run': sorted(COLLECTOR_NAMES), 'routes': len(PAGES), 'pages': len(PAGES), 'gaps': 0},
-            # written by CodebaseExplorationWorkflow.build_site_model: an absolute path, scrubbed by the bundle step
-            'site_model': {'directory': SANDBOX_REPORTS_DIR + '/site_model', 'pages': len(PAGES), 'framework': 'react-spa'}},
+            # written by CodebaseExplorationWorkflow.build_site_model: relative to the repository (path_for_report)
+            'site_model': {'directory': 'seo_reports/site_model', 'pages': len(PAGES), 'framework': 'react-spa'}},
         'exploration/manifest.json': {
             'schema': 'seo-exploration/2.0', 'generated_at': '2026-01-01T09:00:05+00:00', 'framework': framework,
             'canonical_host': SITE_ORIGIN,
@@ -303,10 +303,10 @@ def onpage_reports():
     files = {
         'onpage/index.json': {
             'schema': 'seo-onpage/2.0', 'generated_at': '2026-01-01T09:00:16+00:00',
-            # written by the on-page load node: absolute paths, scrubbed by the bundle step
-            'source': {'site_model_dir': SANDBOX_REPORTS_DIR + '/site_model', 'schema': 'seo-site-model/1.0',
+            # written by the on-page load node: locations relative to the repository (path_for_report)
+            'source': {'site_model_dir': 'seo_reports/site_model', 'schema': 'seo-site-model/1.0',
                        'origin': SITE_ORIGIN, 'keyword_plans_used': len(PAGES),
-                       'keyword_map': {'path': SANDBOX_REPORTS_DIR + '/keywords/keyword_map.json',
+                       'keyword_map': {'path': 'seo_reports/keywords/keyword_map.json',
                                        'schema': 'keyword-research/1'}},
             'model': {'small': 'test/small', 'mid': 'test/mid'},
             'checklist': [{'order': position, 'check': name} for position, name in enumerate(ONPAGE_CHECK_NAMES, start=1)],
@@ -412,8 +412,8 @@ def offpage_reports():
         'by_type': {'resource_page': 2, 'unlinked_brand_mention': 1, 'community_distribution': 1},
         'by_action': {'ready_for_outreach': 2, 'manual_review': 1, 'rejected': 1}, 'by_risk': {'low': 3, 'critical': 1},
         'deduplication': {'input': 4, 'output': 4, 'merged': 0}, 'drafts_prepared': len(drafts), 'draft_failures': [],
-        # written by the off-page ledger node: an absolute path, scrubbed by the bundle step
-        'ledger': {'path': SANDBOX_REPORTS_DIR + '/offpage/ledger.json', 'by_status': by_status, 'changes': {'created': 4}},
+        # written by the off-page report writer: relative to the repository (path_for_report)
+        'ledger': {'path': 'seo_reports/offpage/ledger.json', 'by_status': by_status, 'changes': {'created': 4}},
         'monitoring_events': 0, 'warnings': [], 'errors': [],
         'approval_required': 'Nothing was sent or submitted. Every outreach draft needs `approve` and `send --confirm`.'}
     csv_columns = ['id', 'type', 'action', 'priority', 'score', 'confidence', 'risk', 'prospect_domain', 'prospect_url',

@@ -202,6 +202,22 @@ class OnpageUnitTest(unittest.TestCase):
         main, more = change_operations.consolidate([change, body], ctx)
         self.assertTrue(all(c['status'] == 'needs_input' for c in main + more))
 
+    def test_conflicting_changes_name_each_other_by_the_ids_they_are_written_with(self):
+        ctx = {'page_id': 'p1', 'url': '/', 'head_scope': 'per-route', 'recipe': {}}
+        first = change_operations.make_change(ctx, 'a', 'head.title', 'Old', 'First title', op='set_text', impact='high')
+        second = change_operations.make_change(ctx, 'b', 'head.title', 'Old', 'Second title', op='set_attr', impact='medium')
+        third = change_operations.make_change(ctx, 'c', 'head.title', 'Old', 'Third title', op='set_attr', impact='low')
+        main, more = change_operations.consolidate([first, second, third], ctx)
+        kept = {change['id']: change for change in main + more}
+        self.assertEqual(len(kept), 3)                                            # every kept change has its own id
+        for change in kept.values():
+            self.assertTrue(change['conflicts_with'])
+            for other_id in change['conflicts_with']:
+                self.assertIn(other_id, kept)                                     # no id that does not exist
+                self.assertIn(change['id'], kept[other_id]['conflicts_with'])     # and the link goes both ways
+        self.assertEqual(sorted(kept), sorted([first['id'], second['id'], third['id']]))
+        self.assertTrue(second['id'].endswith('_b') and third['id'].endswith('_c'))
+
     def test_placeholder_targets_are_not_concrete(self):
         self.assertFalse(change_operations.target_of({'kind': 'add', 'file': 'index.html', 'line': 1})['verified'])
         self.assertFalse(change_operations.target_of({'kind': 'computed', 'file': 'App.jsx', 'line': 12, 'confidence': 0.9})['verified'])
@@ -230,6 +246,15 @@ class OnpageGoldenTest(unittest.TestCase):
         self.assertLessEqual(len(calls), 2 * 4 + 2 + 1)
         statuses = {k: c['status'] for k, c in self.res['pages'][HOME]['checks'].items()}
         self.assertTrue(all(s in ('done', 'skipped') for s in statuses.values()), statuses)
+
+    def test_index_names_its_sources_relative_to_the_repository(self):
+        source = self.res['index']['source']
+        self.assertEqual(source['site_model_dir'], 'seo_reports/site_model')
+        self.assertNotIn(self.res['tmp'], json.dumps(self.res['index']))          # no machine-local path in the report
+        for page in self.res['pages'].values():
+            ids = {change['id'] for change in all_changes(page)}
+            for change in all_changes(page):
+                self.assertTrue(set(i for i in change['conflicts_with'] if not i.startswith('page:')) <= ids)
 
     def test_no_duplicate_ids_or_dedup_keys(self):
         for page in self.res['pages'].values():

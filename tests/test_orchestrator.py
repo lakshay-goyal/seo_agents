@@ -1,6 +1,8 @@
 """The orchestrator runs its eight steps in order, carries state between them, survives optional-step failures and
 records every step in the agent run log."""
 
+from contextlib import redirect_stdout
+import io
 import json
 import unittest
 from pathlib import Path
@@ -311,6 +313,26 @@ class ReportBundleTests(unittest.TestCase):
                                          "seo_reports/offpage/index.json", "seo_reports/onpage/index.json",
                                          "seo_reports/repo_context.json",
                                          "seo_reports/site_model/index.json"])
+
+    def test_report_file_that_is_not_text_is_listed_as_excluded_and_reported(self):
+        with TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "my-site"
+            offpage = repo / "seo_reports" / "offpage"
+            offpage.mkdir(parents=True)
+            (offpage / "summary.json").write_text("{}")
+            (offpage / "ledger.json").write_bytes(b"\xff\xfe\x00 not utf-8")
+            files = report_bundle.report_files(repo, offpage_dir=offpage)
+            self.assertEqual(sorted(files), ["seo_reports/offpage/summary.json"])
+            self.assertEqual(files.unreadable, {"seo_reports/offpage/ledger.json": 13})
+            terminal = io.StringIO()
+            with redirect_stdout(terminal):
+                path = report_bundle.write_bundle("https://github.com/o/my-site", "c" * 40, repo, files,
+                                                  bundle_dir=Path(tmp) / "out")
+            bundle = json.loads(Path(path).read_text())
+        self.assertEqual(sorted(bundle["files"]), ["seo_reports/offpage/summary.json"])
+        self.assertEqual(bundle["excluded"], {"seo_reports/offpage/ledger.json": 13})
+        self.assertIn("WARNING: not committing 1 report files that are not valid UTF-8 text: "
+                      "seo_reports/offpage/ledger.json", terminal.getvalue())
 
     def test_write_bundle_scrubs_local_paths(self):
         with TemporaryDirectory() as tmp:

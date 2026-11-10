@@ -46,6 +46,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from pathlib import Path
 import os
 import traceback
 from typing import Annotated, TypedDict
@@ -55,6 +56,7 @@ from langgraph.graph import END, START, StateGraph
 from seo_agents.shared.errors.error_reporting import describe_error
 from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_page_results
+from seo_agents.shared.workflow_support.report_safe_paths import path_for_report
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
 from seo_agents.seo_optimization.seo_check_framework.seo_check_factory import SeoCheckFactory
@@ -111,10 +113,14 @@ class LoadReportsNode:
             ctx['site_items_owner'] = pid == owner
         log(f'onpage: {len(contexts)} pages selected (origin={origin})')
         done('onpage: load exploration JSON', begun)
-        meta = {'site_model_dir': str(reports.site_model_dir), 'schema': reports.index.get('schema'),
+        # `meta` is written into onpage/index.json (`source`): locations are relative to the repository checkout.
+        repository_dir = Path(reports.root).parent
+        meta = {'site_model_dir': path_for_report(reports.site_model_dir, repository_dir),
+                'schema': reports.index.get('schema'),
                 'snapshot_sha256': (reports.index.get('repo') or {}).get('snapshot_sha256'),
                 'framework': (reports.index.get('repo') or {}).get('framework'), 'origin': origin,
-                'keyword_map': {k: reports.keyword_map.get(k) for k in ('path', 'schema', 'generated_at', 'market')}
+                'keyword_map': {'path': path_for_report(reports.keyword_map.get('path'), repository_dir),
+                                **{k: reports.keyword_map.get(k) for k in ('schema', 'generated_at', 'market')}}
                 if reports.keyword_map else None,
                 'keyword_plans_used': sum(1 for c in contexts.values() if c.get('keyword_plan')),
                 'business': (reports.keyword_map or {}).get('business')}

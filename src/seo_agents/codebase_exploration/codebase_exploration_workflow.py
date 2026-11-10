@@ -49,6 +49,7 @@ from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.re
 from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.source_index import SourceIndex
 from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_dicts
+from seo_agents.shared.workflow_support.report_safe_paths import path_for_report
 from seo_agents.shared.workflow_support.step_logger import done, log, progress, start
 
 DEFAULT_OUTPUT = 'seo_reports/repo_context.json'
@@ -186,7 +187,9 @@ class CodebaseExplorationWorkflow:
         model = self.site_model_builder.build(self.root, site_url=self.site_url, render=self.render, build=self.build,
                                               snapshot=state['snapshot'], deterministic=state['results'],
                                               output_dir=model_dir if writes else None)
-        state['repo_context']['site_model'] = {'directory': str(model_dir), 'pages': len(model['pages']),
+        # Written into repo_context.json, so relative to the repository; the real path travels in site_model_dir.
+        state['repo_context']['site_model'] = {'directory': path_for_report(model_dir, self.root),
+                                               'pages': len(model['pages']),
                                                'framework': model['site']['framework']['primary'],
                                                'note': 'Page-centric model: index.json, site.json, pages/<id>.json.'}
         return {'site_model': model, 'site_model_dir': str(model_dir) if writes else None,

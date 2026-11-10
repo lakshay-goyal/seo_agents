@@ -10,4 +10,6 @@ Files, in reading order:
     utc_timestamp.py             utc_now_iso_with_z_suffix() ('...Z', provider provenance) and utc_now_iso_with_offset()
                                  ('...+00:00', keyword trend provenance and the keyword report's generated_at)
     json_file_cache.py           JsonFileCache: on-disk JSON cache with a lifetime (keyword providers, competitor pages)
+    report_safe_paths.py         path_for_report(): a file location as it is written inside a report (relative to the
+                                 repository, never a machine-local absolute path)
 """

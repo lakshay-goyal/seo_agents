@@ -4,6 +4,7 @@
                                  opportunities, the ledger funnel and the limitations (read this first)
     opportunities.json           every opportunity: evidence with provenance, factor scores, risk findings, missing
                                  data, matched client page, action category and reasons, contact route, draft
+                                 (never the fetched text of the publisher's page: see opportunity_for_report)
     opportunities.csv            the same, one row each, for spreadsheets
     outreach/<id>.json           each prepared draft (requires_approval: true) with the claims and their evidence ids
     competitors.json             competitors by kind (search / business / link profile) with evidence
@@ -22,6 +23,7 @@ import json
 from pathlib import Path
 
 from seo_agents.off_page_seo.off_page_domain_models import plain
+from seo_agents.shared.workflow_support.report_safe_paths import path_for_report
 
 OFFPAGE_REPORT_SCHEMA = 'seo-agents/offpage@1'
 TOP_OPPORTUNITIES = 15
@@ -33,6 +35,26 @@ def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str) + '\n')
     return str(path)
+
+
+def opportunity_for_report(opportunity):
+    """The opportunity as JSON, without `page_text`. That field holds up to 4000 characters of the publisher's own
+    page; the run needs it in memory (page matching, credibility scoring), but the report is committed to the client's
+    repository and must not carry other people's content. What the run observed on the page stays in `evidence` and
+    `page_signals`."""
+    row = plain(opportunity)
+    row.pop('page_text', None)
+    return row
+
+
+def ledger_path_for_report(state):
+    """Where the ledger is, relative to the repository (the folder that holds seo_reports/). A ledger kept elsewhere
+    (SEO_OFFPAGE_LEDGER, --ledger) is named by its file name only. Without a reports folder in the state the path
+    is left as given."""
+    ledger_path, reports_dir = state.get('ledger_path'), state.get('reports_dir')
+    if not ledger_path or not reports_dir:
+        return ledger_path
+    return path_for_report(ledger_path, Path(reports_dir).parent)
 
 
 def short_row(o):
@@ -62,7 +84,8 @@ class OffPageReportWriter:
                     'prospect': opportunity.prospect_url or opportunity.prospect_domain, 'contact': opportunity.contact,
                     'approve_with': f'python -m seo_agents.off_page_seo approve {opportunity.id} --by "<your name>"'}))
         files.append(write_json(out / 'opportunities.json', {'schema': OFFPAGE_REPORT_SCHEMA,
-                                                             'opportunities': [plain(o) for o in opportunities]}))
+                                                             'opportunities': [opportunity_for_report(o)
+                                                                               for o in opportunities]}))
         files.append(self.write_csv(out / 'opportunities.csv', opportunities))
         files.append(write_json(out / 'competitors.json', {'schema': OFFPAGE_REPORT_SCHEMA,
                                                            'competitors': plain(state.get('competitors') or [])}))
@@ -117,7 +140,7 @@ class OffPageReportWriter:
             'drafts_prepared': state.get('drafts_written', 0),
             'draft_failures': state.get('draft_failures') or [],
             'top_opportunities': [short_row(o) for o in ranked[:TOP_OPPORTUNITIES]],
-            'ledger': {'path': state.get('ledger_path'), 'by_status': state.get('ledger_counts') or {},
+            'ledger': {'path': ledger_path_for_report(state), 'by_status': state.get('ledger_counts') or {},
                        'changes': state.get('ledger_changes') or {}},
             'monitoring_events': len(state.get('monitoring_events') or []),
             'measurement_funnel': (state.get('measurement') or {}).get('funnel'),

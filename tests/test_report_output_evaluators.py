@@ -415,10 +415,10 @@ class LeakScanTests(ReportEvaluatorTestCase):
         self.assertIn('[REDACTED:DATAFORSEO_PASSWORD]', result.findings[0].evidence['excerpt'])
 
     def test_with_a_bundle_only_what_survives_the_scrubbing_counts(self):
-        # the healthy reports hold the checkout path on disk (repo_context.json, onpage/index.json, offpage/summary.json);
-        # the bundle writer scrubs it, so the published text is clean
-        builder = self.new_builder()
-        self.assertIn(SANDBOX_CHECKOUT, json.dumps(builder.report('repo_context.json')))
+        # a report on disk names a file of the checkout (an error message); the bundle writer scrubs the checkout
+        # folder, so the published text is clean
+        builder = self.new_builder().with_checkout_path_in_report()
+        self.assertIn(SANDBOX_CHECKOUT, json.dumps(builder.report('keywords/summary.json')))
         result = evaluate_all(builder.build_run())['report_secret_and_path_leak_scan']
         self.assertEqual((result.outcome, result.details['local_paths_checked_in']), (OUTCOME_PASSED, 'bundle'))
 
@@ -433,13 +433,17 @@ class LeakScanTests(ReportEvaluatorTestCase):
         self.assertEqual(result.findings[0].evidence['paths'], ['/Users/ada/Library/Caches/seo_agents/keywords.sqlite'])
 
     def test_outside_a_pipeline_run_every_local_path_on_disk_counts(self):
-        builder = self.new_builder().without_bundle()
+        healthy = self.new_builder().without_bundle()
+        healthy.write()
+        run = AgentRunRecord([], reports_dir=healthy.reports_dir)       # a stage run by hand: no log, no bundle
+        self.assertEqual(evaluate_all(run)['report_secret_and_path_leak_scan'].outcome, OUTCOME_PASSED)
+
+        builder = self.new_builder().without_bundle().with_checkout_path_in_report()
         builder.write()
-        run = AgentRunRecord([], reports_dir=builder.reports_dir)       # a stage run by hand: no log, no bundle
+        run = AgentRunRecord([], reports_dir=builder.reports_dir)       # nothing will scrub the checkout path here
         result = evaluate_all(run)['report_secret_and_path_leak_scan']
         self.assertEqual(result.outcome, OUTCOME_FAILED)
-        leaking = {finding.evidence['file'] for finding in result.findings}
-        self.assertEqual(leaking, {'repo_context.json', 'onpage/index.json', 'offpage/summary.json'})
+        self.assertEqual({finding.evidence['file'] for finding in result.findings}, {'keywords/summary.json'})
         self.assertIn('--publish', result.suggestions[0])
 
     def test_local_path_patterns(self):
@@ -748,11 +752,10 @@ class RealStageOutputTests(unittest.TestCase):
         # the stage tests judge keywords with a rule-based fake judge that reports the heuristic mode
         degraded = self.results['keyword_degraded_mode']
         self.assertEqual((degraded.outcome, degraded.score), (OUTCOME_FAILED, 0.5))
-        # a stage run by hand writes absolute paths into two reports; nothing scrubs them before a manual commit
+        # a stage run by hand must not write a machine-local path into a report: nothing scrubs the reports
+        # before a manual commit (`seo_optimization --publish`), so the writers name locations relative to the repository
         leaks = self.results['report_secret_and_path_leak_scan']
-        self.assertEqual(leaks.outcome, OUTCOME_FAILED)
-        self.assertEqual({finding.evidence['file'] for finding in leaks.findings}, {'onpage/index.json', 'offpage/summary.json'})
-        self.assertEqual(leaks.details['critical_findings'], 0)
+        self.assertEqual(leaks.outcome, OUTCOME_PASSED, ' | '.join(finding.message for finding in leaks.findings))
         self.assertEqual(self.results['report_bundle_integrity'].outcome, OUTCOME_SKIPPED)
 
 

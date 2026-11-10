@@ -486,6 +486,12 @@ class SyntheticReportsBuilder:
         self.report(path)['errors'] = ['search failed: 401 Unauthorized for Authorization: token ' + FAKE_GITHUB_TOKEN]
         return self
 
+    def with_checkout_path_in_report(self, path='keywords/summary.json'):
+        """A path inside the sandbox checkout ended up in a report (an error message that names a source file).
+        The bundle step scrubs it, so it only matters when the reports are committed without the bundle."""
+        self.report(path)['warnings'] = ['could not read ' + SANDBOX_CHECKOUT + '/src/pages/Home.jsx']
+        return self
+
     def with_local_path_in_report(self, path='keywords/summary.json'):
         """A developer-machine path the bundle step does not scrub (it only knows the checkout folder and /tmp)."""
         self.report(path)['warnings'] = ['cache read from /Users/ada/Library/Caches/seo_agents/keywords.sqlite']

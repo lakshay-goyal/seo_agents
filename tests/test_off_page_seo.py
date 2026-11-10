@@ -792,6 +792,26 @@ class WorkflowTests(unittest.TestCase):
         opportunities = json.loads((out / 'opportunities.json').read_text())['opportunities']
         self.assertTrue(all(e['retrieved_at'] for o in opportunities for e in o['evidence'] if e['kind'] == 'observed'))
 
+    def test_reports_hold_no_publisher_page_text_and_no_local_path(self):
+        state = self.workflow().run(self.reports)
+        out = self.reports / 'offpage'
+        self.assertTrue(any(o.page_text for o in state['opportunities']))          # the run itself still has the text
+        opportunities = json.loads((out / 'opportunities.json').read_text())['opportunities']
+        self.assertTrue(opportunities)
+        self.assertFalse(any('page_text' in opportunity for opportunity in opportunities))
+        self.assertTrue(all(o['evidence'] and 'page_signals' in o for o in opportunities if o['prospect_url']))
+        summary_text = (out / 'summary.json').read_text()
+        self.assertEqual(json.loads(summary_text)['ledger']['path'], 'seo_reports/offpage/ledger.json')
+        self.assertNotIn(str(self.dir), summary_text)
+        self.assertEqual(state['ledger_path'], str(out / 'ledger.json'))           # the run keeps the real path
+
+    def test_ledger_kept_outside_the_repository_is_named_by_file_name_only(self):
+        private_ledger = Path(tempfile.mkdtemp()) / 'my_ledger.json'
+        self.workflow().run(self.reports, ledger_path=private_ledger)
+        summary_text = (self.reports / 'offpage' / 'summary.json').read_text()
+        self.assertEqual(json.loads(summary_text)['ledger']['path'], '<outside the repository>/my_ledger.json')
+        self.assertNotIn(str(private_ledger.parent), summary_text)
+
     def test_19_empty_search_results(self):
         state = self.workflow(search=FakeSearch()).run(self.reports)
         self.assertEqual(state['drafts_written'], 0)

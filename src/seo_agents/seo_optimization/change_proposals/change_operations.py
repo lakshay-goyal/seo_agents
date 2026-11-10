@@ -244,9 +244,22 @@ def reference_problems(change):
 
 
 # ------------------------------------------------------------------ consolidation
+CONFLICT_ID_SUFFIXES = 'bcdefghijklmnopqrstuvwxyz'
+
+
+def conflicting_change_id(change_id_, used_ids):
+    """The id of a change kept next to the one it conflicts with: '<id>_b', or '_c', '_d' ... when a third or later
+    proposal conflicts on the same target, so every kept change has its own id."""
+    for suffix in CONFLICT_ID_SUFFIXES:
+        if change_id_ + '_' + suffix not in used_ids:
+            return change_id_ + '_' + suffix
+    return change_id_ + '_' + str(len(used_ids))
+
+
 def consolidate(changes, ctx):
-    """Reference validation, dedup by dedup_key (first/highest impact wins, others recorded in supersedes), conflicts,
-    then split into the default view (<= DEFAULT_VIEW_CHANGES) and changes_more."""
+    """Reference validation, dedup by dedup_key (first/highest impact wins, others recorded in supersedes), conflicts
+    (both changes are kept and name each other in conflicts_with), then split into the default view
+    (<= DEFAULT_VIEW_CHANGES) and changes_more."""
     for change in changes:
         problems = reference_problems(change)
         if problems:
@@ -261,9 +274,10 @@ def consolidate(changes, ctx):
                 if change['id'] != same['id']:
                     same['supersedes'].append(change['id'])
                 continue
+            # Rename first: conflicts_with must hold the id the change is written with, not the one it had.
+            change['id'] = conflicting_change_id(change['id'], by_id)
             same['conflicts_with'].append(change['id'])
             change['conflicts_with'].append(same['id'])
-            change['id'] = change['id'] + '_b'
         by_key.setdefault(change['dedup_key'], change)
         by_id[change['id']] = change
         kept.append(change)
