@@ -13,8 +13,6 @@ from seo_agents.keyword_research.keyword_research_state import stop_reason
 class FinishPageLoopNode:
     """Page loop: record why the loop stopped; pool items never judged become `unevaluated` rows."""
 
-    name = 'finish'
-
     def __call__(self, state):
         records = list(state.get('records') or [])
         for candidate in state.get('pool') or []:

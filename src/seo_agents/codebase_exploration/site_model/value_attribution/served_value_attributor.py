@@ -28,12 +28,13 @@ from collections import defaultdict
 import copy
 import json
 
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import value_field_record
 from seo_agents.codebase_exploration.site_model.value_attribution.attribution_candidate_finder import AttributionCandidateFinder
 from seo_agents.codebase_exploration.site_model.value_attribution.attribution_decider import AttributionDecider
 from seo_agents.codebase_exploration.site_model.value_attribution.attribution_edit_records import data_kind, parse_src_hint
 from seo_agents.codebase_exploration.site_model.value_attribution.comparable_values import asset_key, casefolded_unescaped_text_or_empty
 from seo_agents.codebase_exploration.site_model.value_attribution.link_attributor import LinkAttributor
+from seo_agents.shared.exploration_contract.page_field_record import (FIELD_METHOD_RAW_HTML, FIELD_METHOD_RENDERED,
+                                                                       field_record, platform_managed_edit_reference)
 
 
 class ServedValueAttributor:
@@ -56,7 +57,7 @@ class ServedValueAttributor:
         composition = set(source.get('composition', []))
         page_files = {page['template']} | {f for f in composition if f.startswith(page['template'].rsplit('/', 1)[0])} if page.get('template') else set()
         self.decider.current_composition, self.decider.current_page_files, self.decider.current_attr = composition, page_files, None
-        method = 'rendered' if lens == 'rendered' else 'raw-html'
+        method = FIELD_METHOD_RENDERED if lens == 'rendered' else FIELD_METHOD_RAW_HTML
         args = (values, source, summary, method, composition, page_files, page)
         self._attribute_head(*args)
         self._attribute_headings(*args)
@@ -92,17 +93,17 @@ class ServedValueAttributor:
 
     def _attribute_head_field(self, head, hints, key, observed, attr_names, method, composition, page_files, page):
         """One head field: absent | src hint | lens agreement | title-template agreement | candidate search + decision."""
-        current = head.get(key) or value_field_record()
+        current = head.get(key) or field_record()
         if observed is None:
             if current.get('value') is not None:
-                head[key] = value_field_record(None, method, current.get('edit'), 0.6, source_declared=current.get('value'),
+                head[key] = field_record(None, method, current.get('edit'), 0.6, source_declared=current.get('value'),
                                                lens_agreement=False, note='declared in source but absent from the served page')
             else:
-                head[key] = value_field_record(None, method, current.get('edit'), current.get('confidence') or 0.6)
+                head[key] = field_record(None, method, current.get('edit'), current.get('confidence') or 0.6)
             return
         edit, hint_file = self.candidate_finder.hinted(hints.get(key), observed, attr_names)
         if edit:
-            head[key] = value_field_record(observed, method, edit, 0.98, lens_agreement=casefolded_unescaped_text_or_empty(current.get('value')) == casefolded_unescaped_text_or_empty(observed))
+            head[key] = field_record(observed, method, edit, 0.98, lens_agreement=casefolded_unescaped_text_or_empty(current.get('value')) == casefolded_unescaped_text_or_empty(observed))
             return
         if casefolded_unescaped_text_or_empty(current.get('value')) == casefolded_unescaped_text_or_empty(observed) and current.get('edit'):
             head[key] = current | {'value': observed, 'method': method, 'confidence': 0.97, 'lens_agreement': True,
@@ -121,7 +122,7 @@ class ServedValueAttributor:
         """og / twitter: each property declared or served -> lens agreement, a decided served value, or absent."""
         merged = {}
         for name in sorted(set(declared) | set(served)):
-            current = declared.get(name) or value_field_record()
+            current = declared.get(name) or field_record()
             observed = served.get(name)
             if observed is not None and casefolded_unescaped_text_or_empty(current.get('value')) == casefolded_unescaped_text_or_empty(observed):
                 merged[name] = current | {'value': observed, 'method': method, 'confidence': 0.95, 'lens_agreement': True}
@@ -131,7 +132,7 @@ class ServedValueAttributor:
                                                    self.candidate_finder.search(observed, composition, page_files, attr_names={'content'}), current, method)
                 self.decider.current_attr = None
             else:
-                merged[name] = value_field_record(None, method, current.get('edit'), 0.6, source_declared=current.get('value'), lens_agreement=False)
+                merged[name] = field_record(None, method, current.get('edit'), 0.6, source_declared=current.get('value'), lens_agreement=False)
         return merged
 
     def _attribute_headings(self, values, source, summary, method, composition, page_files, page):
@@ -151,7 +152,7 @@ class ServedValueAttributor:
                        'neighbours': [h.get('text') for h in observed_headings[max(0, position - 1):position + 2] if h is not observed][:2]}
             edit, hint_file = self.candidate_finder.hinted(observed.get('src_hint'), observed['text'])
             if edit:
-                decided = value_field_record(observed['text'], method, edit, 0.98)
+                decided = field_record(observed['text'], method, edit, 0.98)
             else:
                 decided = self.decider.decide(page, f'/headings/{len(headings)}', observed['text'],
                                               self.candidate_finder.search(observed['text'], composition, page_files, hint_file=hint_file), None, method, context)
@@ -190,8 +191,7 @@ class ServedValueAttributor:
                     edit = {'kind': 'computed', 'file': hinted[0], 'line': hinted[1], 'col': hinted[2] or 0,
                             'verify': 'heuristic', 'via': 'data-src'}
             if edit is None and self.cms:
-                edit = {'kind': 'cms', 'platform': self.ctx.fingerprint.get('primary'), 'verify': 'heuristic',
-                        **({'file': page['template']} if page.get('template') else {})}
+                edit = platform_managed_edit_reference(self.ctx.fingerprint.get('primary'), page.get('template'))
             record = {'src': observed.get('src'), 'resolved': observed.get('resolved'), 'alt': observed.get('alt'),
                       'alt_missing': observed.get('alt') is None, 'width': observed.get('width'), 'height': observed.get('height'),
                       'loading': observed.get('loading'), 'fetchpriority': observed.get('fetchpriority'),

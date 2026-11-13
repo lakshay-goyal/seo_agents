@@ -6,8 +6,8 @@ from collections import Counter
 
 from seo_agents.codebase_exploration.site_model.site_model_assembly.edit_verification import verify_edit
 from seo_agents.codebase_exploration.site_model.site_model_assembly.page_edit_pointers import page_edits
+from seo_agents.shared.exploration_contract.page_field_record import FIELD_METHODS
 
-VALUE_EXTRACTION_METHODS = {'rendered', 'raw-html', 'source-literal', 'source-expression', 'source-i18n', 'front-matter', 'none', 'llm'}
 
 
 def performance_state(performance):
@@ -35,7 +35,7 @@ def validate_model(pages, files):
             edit = item.get(edit_key)
             if not isinstance(edit, dict):
                 continue
-            if edit_key == 'edit' and item.get('method') and item['method'] not in VALUE_EXTRACTION_METHODS:
+            if edit_key == 'edit' and item.get('method') and item['method'] not in FIELD_METHODS:
                 issues.append({'page': page['id'], 'pointer': pointer, 'issue': 'unknown method ' + str(item['method'])})
             value = item.get(value_key) if value_key else None
             if pointer.startswith('/links/out/') and edit_key == 'edit':

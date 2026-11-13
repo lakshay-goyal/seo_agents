@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
 import re
 
 from seo_agents.seo_optimization.change_proposals import change_operations
@@ -13,41 +11,12 @@ from seo_agents.seo_optimization.content_validation import keyword_density
 from seo_agents.seo_optimization.content_validation import link_and_anchor_checks
 from seo_agents.seo_optimization.content_validation import number_grounding
 from seo_agents.seo_optimization.content_validation import text_tokenization
-from seo_agents.exploration_report_reader.page_field_accessors import whitespace_collapsed_text_or_none
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import brand, intent_check_data, plan_of
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
-from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext, image_alt_quality_status
 
 # ====================================================================== 4. image alts + anchors + new links (small)
 LINKS_SCHEMA = {'type': 'object', 'required': ['alts', 'anchors', 'new_links']}
-
-
-@dataclass(frozen=True)
-class AltQualityRule:
-    """One rule: matches(image record) -> truthy when the image's alt text has `status`."""
-
-    status: str
-    matches: Callable[[dict], object]
-
-
-# Each rule may assume the earlier ones did not match (e.g. 'empty' runs only when the alt exists).
-ALT_QUALITY_RULES_IN_PRIORITY_ORDER = (
-    AltQualityRule('missing', matches=lambda image: image.get('alt_missing') or image.get('alt') is None),
-    AltQualityRule('empty', matches=lambda image: not whitespace_collapsed_text_or_none(image.get('alt'))),
-    AltQualityRule('generic', matches=lambda image: (answer_shape_checks.WEAK_ALT.match(whitespace_collapsed_text_or_none(image.get('alt')))
-                                                     or len(whitespace_collapsed_text_or_none(image.get('alt'))) < 5)),
-    AltQualityRule('composed', matches=lambda image: ((image.get('alt_edit') or {}).get('composed_from')
-                                                      or (image.get('alt_edit') or {}).get('kind') == 'computed')),
-)
-
-
-def image_alt_quality_status(image):
-    """'missing' | 'empty' | 'generic' | 'composed' | 'literal' for an image record's alt text: the first matching
-    ALT_QUALITY_RULES_IN_PRIORITY_ORDER rule; no match -> 'literal'."""
-    rule = first_matching_rule(ALT_QUALITY_RULES_IN_PRIORITY_ORDER, image)
-    return rule.status if rule else 'literal'
 
 
 def images_needing_alt(ctx):
@@ -170,21 +139,22 @@ def new_internal_link_changes(ctx, answer_new_links, section_ids):
 
 def check_media_links(ctx, prior, writer):
     """Selects weak alts / generic anchors / unlinked site URLs, asks the model, and turns its answer into changes."""
-    intent = intent_check_data(prior)
+    ctx = PageContext.of(ctx, prior)
+    intent = ctx.intent()
     images = images_needing_alt(ctx)
     links = links_with_generic_anchors(ctx)
     already = {l['href'] for l in ctx['links']}
     candidates = [u for u in ctx['site_urls'] if u['url'] != ctx['url'] and u['url'] not in already]
     if not images and not links and not candidates:
         return check_result(status='skipped', data={'reason': 'no weak alts, no generic anchors and no unlinked site URLs'})
-    plan = plan_of(prior)
+    plan = ctx.page_plan()
     section_ids = {f's{i + 1}': s for i, s in enumerate(ctx['sections']) if not s['data_driven']}
     packet = {'images': [{'id': iid, 'src': i['src'], 'alt': i.get('alt'), 'alt_status': st, 'data_driven': st == 'composed' or
                           (i.get('alt_edit') or {}).get('kind') == 'json'} for iid, i, st in images],
               'links': [{'id': l['id'], 'href': l['href'], 'anchor': l['anchor'], 'section': l.get('section')} for l in links],
               'site_urls': [{'url': u['url'], 'title': u['title']} for u in candidates][:20],
               'sections': [{'id': sid, 'heading': s['heading']} for sid, s in section_ids.items()],
-              'intent': {k: intent.get(k) for k in ('primary_query', 'entities')}, 'brand': brand(ctx, prior),
+              'intent': {k: intent.get(k) for k in ('primary_query', 'entities')}, 'brand': ctx.brand_name(),
               'h1': plan.get('h1'), 'stack': {'framework': ctx['framework'], 'head_scope': ctx['head_scope']}}
     image_ids = {iid: (i, st) for iid, i, st in images}
     link_ids = {l['id']: l for l in links}

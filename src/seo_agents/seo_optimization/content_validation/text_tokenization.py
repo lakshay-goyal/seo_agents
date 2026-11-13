@@ -2,14 +2,17 @@
 
     strip_markup(text)                        HTML tags removed, entities unescaped
     lowercase_words_without_markup(text)      lowercase word tokens
+    lowercase_word_set(text)                  the distinct lowercase word tokens (frozenset)
     lowercase_ascii_words_without_markup(text) a-z 0-9 % $ . + only, whitespace collapsed (for comparing texts)
     shingles(text, n)                         n-word shingles (copy detection)
     strip_plural_s(token) / content_tokens(text)  meaningful, lightly stemmed words (coverage / support matching)
     token_jaccard_similar(a, b, threshold)    token Jaccard similarity of two short texts
+    strings_in(value, skip)                   every string inside a JSON-like value (a change value, a JSON-LD node)
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
 import html
 import re
 
@@ -30,9 +33,33 @@ def strip_markup(text):
     return html.unescape(re.sub(r'<[^>]+>', ' ', text))
 
 
+WORD_TOKEN = re.compile(r"[a-z0-9][a-z0-9'+.#-]*")
+
+
+@lru_cache(maxsize=8192)
+def _lowercase_word_tuple(text):
+    return tuple(WORD_TOKEN.findall(strip_markup(text).lower()))
+
+
 def lowercase_words_without_markup(text):
-    """Lowercase word tokens of the text with markup stripped (a-z/0-9 start; ' + . # - allowed inside)."""
-    return re.findall(r"[a-z0-9][a-z0-9'+.#-]*", strip_markup(text).lower())
+    """Lowercase word tokens of the text with markup stripped (a-z/0-9 start; ' + . # - allowed inside). The tokens of
+    a text are computed once (checks compare the same titles, headings and copy many times per run)."""
+    if not isinstance(text, str):
+        return []
+    return list(_lowercase_word_tuple(text))
+
+
+@lru_cache(maxsize=1024)
+def _lowercase_word_frozenset(text):
+    return frozenset(_lowercase_word_tuple(text))
+
+
+def lowercase_word_set(text):
+    """The distinct lowercase_words_without_markup words of a text, as a frozenset (computed once per text: a page's
+    corpus is compared with many proposed texts)."""
+    if not isinstance(text, str):
+        return frozenset()
+    return _lowercase_word_frozenset(text)
 
 
 def shingles(text, n=8):
@@ -63,3 +90,16 @@ def token_jaccard_similar(a, b, threshold=0.75):
     if not left or not right:
         return lowercase_ascii_words_without_markup(a) == lowercase_ascii_words_without_markup(b)
     return len(left & right) / len(left | right) >= threshold
+
+
+def strings_in(obj, skip=frozenset()):
+    """Every string in a JSON-like value, skipping dict entries whose key is in `skip`."""
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for key, item in obj.items():
+            if key not in skip:
+                yield from strings_in(item, skip)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from strings_in(item, skip)

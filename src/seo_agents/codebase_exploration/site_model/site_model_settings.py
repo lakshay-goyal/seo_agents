@@ -11,12 +11,17 @@ import os
 from pathlib import Path
 
 from seo_agents.shared.config.environment_settings import lenient_env_flag
+from seo_agents.shared.exploration_contract.exploration_signals import ExplorationSignals
 
 
 def resolve_site_model_settings(repo_path=None, *, site_url=None, render=None, build=None, run_gap_workers=None,
                                 output_dir=None, deterministic=None, measure=None, lighthouse=None, check_links=None,
                                 max_pages=None, workers=None, timeout=30):
-    """The config dict SiteModelWorkflow runs with (see explore_site for what each option means)."""
+    """The config dict SiteModelWorkflow runs with (see explore_site for what each option means).
+
+    `exploration_signals` holds the SEO signal collectors' results as a plain {collector name: result} dict (the
+    config travels in the graph state, which a checkpointer serialises); the stages read it through
+    ExplorationSignals."""
     render = lenient_env_flag('SEO_RENDER') if render is None else render
     build = lenient_env_flag('SEO_BUILD') if build is None else build
     site_url = site_url or os.getenv('SEO_SITE_URL') or None
@@ -31,6 +36,8 @@ def resolve_site_model_settings(repo_path=None, *, site_url=None, render=None, b
             lenient_env_flag('SEO_GAP_WORKERS', True) and bool(os.getenv('OPENROUTER_API_KEY'))),
         'lighthouse': lighthouse if lighthouse is not None else lenient_env_flag('SEO_LIGHTHOUSE', True),
         'check_links': check_links if check_links is not None else lenient_env_flag('SEO_CHECK_LINKS', True),
-        'output_dir': output_dir, 'deterministic': deterministic, 'begun': datetime.now(timezone.utc),
+        'output_dir': output_dir, 'begun': datetime.now(timezone.utc),
+        'exploration_signals': (deterministic.results_by_collector_name if isinstance(deterministic, ExplorationSignals)
+                                else deterministic),
     }
     return config

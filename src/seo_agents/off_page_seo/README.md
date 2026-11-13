@@ -36,6 +36,9 @@ More links are not automatically better: a handful of relevant, editorial refere
 load -> competitors -> discover -> deduplicate -> evaluate -> prioritize -> outreach -> ledger -> monitor -> measure -> write
 ```
 
+Each node is one step method of `OffPageSeoWorkflow` (`load_target_site`, `collect_competitors`, ...,
+`write_reports`); `steps_in_graph_order()` pairs every node name with its step and is where the graph is wired.
+
 | Node | Deterministic or model | What it does |
 | --- | --- | --- |
 | `load` | deterministic | `TargetSiteProfileBuilder` reads `seo_reports/` (exploration + `keywords/keyword_map.json`): brand, topics, pages, linkable assets, outbound domains, local-business signals; opens the ledger |

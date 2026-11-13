@@ -17,7 +17,8 @@ from seo_agents.codebase_exploration.site_model.source_lens.edit_insertion_point
 from seo_agents.codebase_exploration.site_model.source_lens.element_tree_queries import inside_tag, literal_attr
 from seo_agents.codebase_exploration.site_model.source_lens.head_field_extraction import head_fields
 from seo_agents.codebase_exploration.site_model.source_lens.page_expression_resolver import PageExpressionResolver, page_front_matter
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import edit_of, value_field_record
+from seo_agents.codebase_exploration.site_model.source_lens.element_edit_references import edit_of
+from seo_agents.shared.exploration_contract.page_field_record import field_record
 
 HEAD_ELEMENT_TAGS = {'title', 'meta', 'link', 'html', 'base'}
 LINK_COMPONENT_TAGS = {'a', 'Link', 'NuxtLink', 'nuxt-link', 'RouterLink', 'router-link', 'NavLink', 'A', 'Anchor', 'GatsbyLink',
@@ -152,7 +153,7 @@ def _link_records(ctx, resolver, element, composition):
         label_attr = 'aria-label' if 'aria-label' in element['attrs'] else 'title'
         label = element['attrs'].get(label_attr)
         if label and 'literal' in label:
-            anchor = value_field_record(label['literal'], 'source-literal', edit_of(element, attr=label_attr), 0.8)
+            anchor = field_record(label['literal'], 'source-literal', edit_of(element, attr=label_attr), 0.8)
     records = []
     for href_i, anchor_i in paired(href, anchor):
         records.append({'href': href_i['value'], 'anchor': anchor_i['value'], 'rel': literal_attr(element, 'rel'),
@@ -167,10 +168,10 @@ def _link_records(ctx, resolver, element, composition):
 
 def _image_records(ctx, resolver, element):
     """One image record per (src, alt) instance, with alt status and the matching repository asset."""
-    src = resolver.attr_field(element, 'src') or value_field_record(None, 'none', edit_of(element, 'add', attr='src'))
+    src = resolver.attr_field(element, 'src') or field_record(None, 'none', edit_of(element, 'add', attr='src'))
     alt = resolver.attr_field(element, 'alt')
     records = []
-    for src_i, alt_i in paired(src, alt or value_field_record(None, 'none', None)):
+    for src_i, alt_i in paired(src, alt or field_record(None, 'none', None)):
         asset = asset_for(ctx, src_i['value'], src_i.get('edit'))
         records.append({'src': src_i['value'], 'alt': alt_i['value'] if alt else None,
                         'alt_missing': alt is None, 'alt_status': source_alt_status(alt, alt_i),
@@ -207,7 +208,7 @@ def expand_usages(result):
     if result.get('conditional'):
         return [result]
     if result.get('value') is None and candidates and all(c.get('value') is not None for c in candidates):
-        return [value_field_record(c['value'], 'source-literal', {k: v for k, v in c.items() if k != 'value'}, 0.85,
+        return [field_record(c['value'], 'source-literal', {k: v for k, v in c.items() if k != 'value'}, 0.85,
                                    via='loop instance' if c.get('in_loop') and c.get('pointer') else 'component usage')
                 for c in candidates]
     return [result]

@@ -3,77 +3,35 @@ non-canonical-host internal hrefs, hash-bang routes, self links, link counts, or
 
 from __future__ import annotations
 
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.shared.workflow_support.url_host_names import host_without_www
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext, link_rel_tokens, urlsplit_never_raising
 
 # ====================================================================== 15. link hygiene (deterministic)
 MAX_LINKS = 150
 MAX_CLICK_DEPTH = 3
 
 
-def rel_tokens(link):
-    rel = (link or {}).get('rel')
-    if isinstance(rel, (list, tuple)):
-        rel = ' '.join(str(r) for r in rel if r)
-    return [t for t in str(rel or '').lower().split() if t]
-
-
-def safe_split(url):
-    """urlsplit that never raises: malformed hrefs ('https://[object Object]/x') parse as an empty URL."""
-    try:
-        return urlsplit(url or '')
-    except ValueError:
-        return urlsplit('')
-
-
-def origin_parts(ctx):
-    origin = ctx.get('origin') if isinstance(ctx.get('origin'), str) else ''
-    parts = safe_split(origin) if origin else None
-    return (parts.scheme.lower(), (parts.hostname or '').lower()) if parts and parts.hostname else (None, None)
-
-
-def is_internal(link, ctx):
-    """kind internal, or an absolute URL on the site's host (www / non-www and http / https count as the same site)."""
-    if not isinstance(link, dict):
-        return False
-    if link.get('kind') == 'internal':
-        return True
-    href = link.get('href')
-    if link.get('kind') == 'absolute' and isinstance(href, str):
-        _, host = origin_parts(ctx)
-        try:
-            link_host = safe_split(href).hostname if href.startswith(('http://', 'https://', '//')) else None
-        except ValueError:  # e.g. 'https://[object Object]/x'
-            return False
-        return bool(host and link_host and host_without_www(link_host) == host_without_www(host))
-    return False
-
-
 def needs_noopener(link):
-    tokens = rel_tokens(link)
+    tokens = link_rel_tokens(link)
     return str((link or {}).get('target') or '').lower() == '_blank' and 'noopener' not in tokens and 'noreferrer' not in tokens
-
-
-def internal_nofollow(link, ctx):
-    return is_internal(link, ctx) and 'nofollow' in rel_tokens(link)
 
 
 def path_with_query_and_fragment(url):
     """The URL without scheme and host: path (or /) plus ?query and #fragment when present."""
     try:
-        parts = safe_split(url or '')
+        parts = urlsplit_never_raising(url or '')
     except ValueError:
         return url or '/'
     return (parts.path or '/') + (('?' + parts.query) if parts.query else '') + (('#' + parts.fragment) if parts.fragment else '')
 
 
 def same_page(href, ctx):
-    path = safe_split(href or '').path or ''
+    path = urlsplit_never_raising(href or '').path or ''
     return bool(path) and path.rstrip('/') == str(ctx.get('url') or '').rstrip('/')
 
 
@@ -114,10 +72,10 @@ def known_redirect(link, ctx):
 
 def canonical_href(href, ctx):
     """An absolute same-site href on the wrong scheme/host -> a root-relative path; anything else unchanged."""
-    scheme, host = origin_parts(ctx)
+    scheme, host = ctx.origin_scheme_and_host()
     if not isinstance(href, str) or not href.startswith(('http://', 'https://', '//')) or not host:
         return href
-    parts = safe_split(href if not href.startswith('//') else (scheme or 'https') + ':' + href)
+    parts = urlsplit_never_raising(href if not href.startswith('//') else (scheme or 'https') + ':' + href)
     if host_without_www(parts.hostname) != host_without_www(host):
         return href
     if (parts.hostname or '').lower() == host and parts.scheme.lower() == scheme:
@@ -155,15 +113,15 @@ class LinkFixCollector:
 
 def scan_page_links(ctx, links, fixes):
     """One pass over the rendered links: collects fixes (rel, href) and the per-page lists the advice reports."""
-    scheme, host = origin_parts(ctx)
+    scheme, host = ctx.origin_scheme_and_host()
     found = {'insecure_external': [], 'hashbang': [], 'self_links': [], 'blank_no_opener': [], 'redirects_unknown': [],
              'external_follow': 0, 'external_nofollow': 0}
     for link in links:
         href = link.get('href') if isinstance(link.get('href'), str) else ''
         if link.get('renders') is False or not href:
             continue
-        internal = is_internal(link, ctx)
-        tokens = rel_tokens(link)
+        internal = ctx.is_internal_link(link)
+        tokens = link_rel_tokens(link)
         # ---- rel: drop nofollow on internal links (no rel tokens left -> remove the attribute)
         if internal and 'nofollow' in tokens:
             new_tokens = [t for t in tokens if t != 'nofollow']
@@ -191,7 +149,7 @@ def scan_page_links(ctx, links, fixes):
         target_href = canonical_href(final or href, ctx)
         if final and isinstance(target_href, str) and not href.startswith(('http://', 'https://', '//')) \
                 and target_href.startswith(('http://', 'https://', '//')) and host \
-                and host_without_www(safe_split(target_href).hostname) == host_without_www(host):
+                and host_without_www(urlsplit_never_raising(target_href).hostname) == host_without_www(host):
             target_href = path_with_query_and_fragment(target_href)  # keep a relative href relative
         if isinstance(target_href, str) and target_href and target_href != href and not ('#!' in href or '/#/' in href):
             redirected = final is not None
@@ -199,7 +157,7 @@ def scan_page_links(ctx, links, fixes):
                       'Internal link goes through a redirect; link to the final URL directly' if redirected else
                       'Internal link points at a non-canonical host/scheme (www/http); use the canonical root-relative path',
                       confidence=0.75 if redirected else 0.8)
-        if link.get('in_main') and link.get('kind') != 'fragment' and same_page(href, ctx) and not safe_split(href).fragment:
+        if link.get('in_main') and link.get('kind') != 'fragment' and same_page(href, ctx) and not urlsplit_never_raising(href).fragment:
             found['self_links'].append(href)
     return found
 
@@ -237,7 +195,7 @@ def note_link_list_findings(note, fixes, found, links):
 
 def note_missing_main_content_internal_links(note, ctx, links):
     """Advice when the main content links to no other page of the site; returns those main-content internal links."""
-    main_internal = [l for l in links if l.get('in_main') and is_internal(l, ctx) and l.get('renders') is not False]
+    main_internal = [l for l in links if l.get('in_main') and ctx.is_internal_link(l) and l.get('renders') is not False]
     has_content = bool(links) or bool(ctx.get('main_words'))
     main_known = any(l.get('in_main') is not None for l in links)  # without main/chrome attribution we cannot tell
     if has_content and main_known and not main_internal:
@@ -253,7 +211,7 @@ def note_duplicate_anchors(note, ctx, links):
         anchor = text_tokenization.lowercase_ascii_words_without_markup(link.get('anchor') or '')
         href = link.get('resolved') or link.get('href')
         if anchor and isinstance(href, str) and link.get('kind') in ('internal', 'absolute'):
-            by_anchor.setdefault(anchor, set()).add(path_with_query_and_fragment(href).rstrip('/') if is_internal(link, ctx) else href)
+            by_anchor.setdefault(anchor, set()).add(path_with_query_and_fragment(href).rstrip('/') if ctx.is_internal_link(link) else href)
     ambiguous = {a: sorted(t)[:5] for a, t in by_anchor.items() if len(t) > 1}
     if ambiguous:
         note('links.duplicate_anchor', 'The same anchor text points to different URLs; each target deserves its own '
@@ -280,6 +238,7 @@ def note_orphan_and_click_depth(note, ctx):
 
 def check_link_hygiene(ctx, prior=None, writer=None):
     """Runs the link hygiene steps in order: per-link fixes, list advice, main-content links, anchors, site graph."""
+    ctx = PageContext.of(ctx, prior or {})
     advice = []
     note = lambda topic, text, impact='medium', evidence=None: advice.append(  # noqa: E731
         change_operations.advice(ctx, 'link_hygiene', topic, text, impact=impact, evidence=evidence))

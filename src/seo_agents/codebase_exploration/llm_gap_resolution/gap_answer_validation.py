@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_prompts import GAP_TASK_PROMPT_LIMITS
+from seo_agents.shared.exploration_contract.page_field_record import EDIT_KIND_ADD, SITE_MODEL_EDIT_KINDS
 
-GAP_ANSWER_EDIT_KINDS = ['literal', 'prop', 'json', 'yaml', 'toml', 'markdown', 'i18n', 'computed', 'cms']
+# Every site-model edit kind except `add` (a gap answer locates an existing value), in SITE_MODEL_EDIT_KINDS order.
+GAP_ANSWER_EDIT_KINDS = [kind for kind in SITE_MODEL_EDIT_KINDS if kind != EDIT_KIND_ADD]
 GAP_ANSWER_INTENTS = ['informational', 'commercial', 'transactional', 'navigational', 'local', 'unknown']
 ORIGINS = ['local', 'runtime', 'unknown']
 TRI = ['present', 'absent', 'unclear']

@@ -9,9 +9,8 @@ import re
 from urllib.parse import urlsplit
 
 from seo_agents.seo_optimization.change_proposals import change_operations
-from seo_agents.exploration_report_reader.page_field_accessors import field_value
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
 HREFLANG_I18N_CHECK_NAME = 'hreflang_i18n'
 LANG_CODE = re.compile(r'^[a-z]{2,3}(-[a-z]{4})?(-([a-z]{2}|\d{3}))?$', re.I)  # <html lang> (BCP 47, 2-3 letter language)
@@ -93,7 +92,7 @@ def self_entry(ctx, entries):
         href = entry.get('href')
         if isinstance(href, str) and (hostname_and_path_key(href) or (None, None))[1] == own:
             return entry
-    page_lang = str(field_value((ctx.get('head') or {}).get('lang')) or '').lower()
+    page_lang = str(ctx.head_field_value('lang') or '').lower()
     return next((e for e in entries if page_lang and str(e.get('hreflang') or '').lower() == page_lang), None)
 
 
@@ -151,9 +150,9 @@ def self_and_x_default_findings(ctx, mine, codes, lowered, advice):
                                  impact='low', evidence={'languages': sorted(languages)}))
 
 
-def canonical_alignment_findings(ctx, head, mine, advice):
+def canonical_alignment_findings(ctx, mine, advice):
     """The self hreflang URL must point at the canonical URL (same path)."""
-    canonical = field_value(head.get('canonical'))
+    canonical = ctx.head_field_value('canonical')
     if mine is not None and isinstance(canonical, str) and canonical.strip() and hostname_and_path_key(mine.get('href')) and hostname_and_path_key(canonical) \
             and hostname_and_path_key(mine.get('href'))[1] != hostname_and_path_key(canonical)[1]:
         advice.append(change_operations.advice(ctx, HREFLANG_I18N_CHECK_NAME, 'hreflang.canonical', 'The self hreflang URL differs from the canonical; hreflang must '
@@ -175,33 +174,31 @@ def return_tag_findings(ctx, advice):
 
 def hreflang_findings(ctx, advice, changes, data):
     """Every hreflang finding, in report order; returns this page's own hreflang entry (or None)."""
-    head = ctx.get('head') or {}
-    entries = [e for e in head.get('hreflang') or [] if isinstance(e, dict)]
+    entries = [e for e in (ctx.get('head') or {}).get('hreflang') or [] if isinstance(e, dict)]
     data['hreflang_count'] = len(entries)
     if not entries:
         return None
     codes = [str(e.get('hreflang') or '').strip() for e in entries]
-    page_primary = str(field_value(head.get('lang')) or '').strip().split('-')[0].lower()
+    page_primary = str(ctx.head_field_value('lang') or '').strip().split('-')[0].lower()
     invalid_code_findings(ctx, entries, codes, is_english_site(page_primary, codes), advice, changes)
     lowered = [c.lower() for c in codes]
     duplicate_and_relative_href_findings(ctx, entries, lowered, advice)
     mine = self_entry(ctx, entries)
     self_and_x_default_findings(ctx, mine, codes, lowered, advice)
-    canonical_alignment_findings(ctx, head, mine, advice)
+    canonical_alignment_findings(ctx, mine, advice)
     return_tag_findings(ctx, advice)
     return mine
 
 
 def lang_findings(ctx, mine, advice, changes, data):
-    head = ctx.get('head') or {}
-    lang = field_value(head.get('lang'))
+    lang = ctx.head_field_value('lang')
     lang = lang.strip() if isinstance(lang, str) else ''
     data['html_lang'] = lang or None
     if not lang:
         return  # missing lang is technical.lang
     if not valid_code(lang, allow_default=False) or suspicious(lang):
         fixed = suggest_code(lang)
-        target = change_operations.target_of(head.get('lang'), attr='lang')
+        target = ctx.head_field_change_target('lang', attr='lang')
         changes.append(change_operations.make_change(ctx, HREFLANG_I18N_CHECK_NAME, 'technical.lang_value', lang, fixed or '[VERIFY: BCP 47 language code, e.g. en or en-GB]',
                                        op='set_attr', target=target, confidence=0.8 if fixed else 0.5, impact='medium',
                                        status='proposed' if fixed else 'needs_input',
@@ -222,6 +219,7 @@ def lang_findings(ctx, mine, advice, changes, data):
 
 
 def check_hreflang_i18n(ctx, prior=None, writer=None):
+    ctx = PageContext.of(ctx, prior)
     changes, advice, data = [], [], {}
     mine = hreflang_findings(ctx, advice, changes, data)
     lang_findings(ctx, mine, advice, changes, data)

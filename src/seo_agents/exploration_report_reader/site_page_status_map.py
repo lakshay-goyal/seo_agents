@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from seo_agents.exploration_report_reader import page_field_accessors
+from seo_agents.shared.exploration_contract.page_field_record import head_field_value
 
 
 def _url_without_host_fragment_or_final_slash(url):
@@ -18,7 +19,7 @@ def _url_without_host_fragment_or_final_slash(url):
 
 def page_record_has_noindex(page):
     """True when a site-model page record's meta robots or X-Robots-Tag header says noindex/none."""
-    robots = page_field_accessors.whitespace_collapsed_text_or_none(page_field_accessors.field_value((page.get('head') or {}).get('robots'))) or ''
+    robots = page_field_accessors.whitespace_collapsed_text_or_none(head_field_value(page, 'robots')) or ''
     headers = ((page.get('http') or {}).get('headers') or {}) if isinstance(page.get('http'), dict) else {}
     x_robots = headers.get('x-robots-tag') if isinstance(headers, dict) else None
     tokens = set(re.split(r'[\s,;:]+', (robots + ' ' + (x_robots if isinstance(x_robots, str) else '')).lower()))

@@ -1,16 +1,11 @@
-"""Build the field records every source-lens value is stored in, and the edit locations they carry.
+"""Build the EDIT REFERENCE of an element-index record: where its value is changed in the source.
 
-A field is `{value, method, edit, confidence, ...}`; an edit says where to change the value
-(`kind`, `file`, `line`, `col`, plus exact value spans and loop/shared scope when the element index has them).
+An edit reference is `{kind, file, line, col, ...}` plus the exact value span and the loop / shared scope when the
+element index has them (the full shape is described in shared/exploration_contract/page_field_record.py; the field
+record that carries it is built there by field_record()).
 """
 
 from __future__ import annotations
-
-
-def value_field_record(value=None, method='none', edit=None, confidence=0.0, **extra):
-    """A value record {value, method, edit, confidence, **extra} as the site model stores it."""
-    return {'value': value, 'method': method, 'edit': edit, 'confidence': confidence, **extra}
-
 
 
 SPAN_KEYS = ('line', 'col', 'end_line', 'end_col')

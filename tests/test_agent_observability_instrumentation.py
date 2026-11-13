@@ -30,7 +30,7 @@ from seo_agents.agent_observability.tool_call_instrumentor import ToolCallInstru
 from seo_agents.codebase_exploration.codebase_exploration_workflow import CodebaseExplorationWorkflow
 from seo_agents.codebase_exploration.llm_gap_resolution import gap_task_solver
 from seo_agents.codebase_exploration.llm_gap_resolution.provider_auth_failure_latch import ProviderAuthFailureLatch
-from seo_agents.codebase_exploration.site_model.site_model_workflow import build_site_graph
+from seo_agents.codebase_exploration.site_model.site_model_workflow import SiteModelWorkflow
 from seo_agents.external_service_clients.openrouter_llm.chat_model_factory import ChatModelFactory
 from seo_agents.external_service_clients.openrouter_llm.model_call_event_recorder import (ModelCallEventRecorder,
                                                                                          completion_of,
@@ -269,7 +269,7 @@ class StageWorkflowWiringTests(unittest.TestCase):
         keyword_research = KeywordResearchWorkflow(toolkit=object(), generator=object(), judge=object())
         return {
             'codebase_exploration': CodebaseExplorationWorkflow(repo_path=tempfile.gettempdir()).build_graph(),
-            'site_model': build_site_graph(),
+            'site_model': SiteModelWorkflow({}).build_graph(),
             'keyword_research': keyword_research.build_graph(),
             'keyword_research.page_loop': keyword_research.build_page_loop(),
             'onpage': SeoOptimizationWorkflow(writer=object(), research=object(), studio=object()).build_graph(),

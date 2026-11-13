@@ -175,7 +175,7 @@ class ShardedOutputTests(unittest.TestCase):
                 summary = (out / 'summary.json').read_text()
                 self.assertLess(len(summary) // 4, 4200)
                 self.assertNotIn(str(repo), (out / 'site.json').read_text() + summary + (out / 'manifest.json').read_text())
-                self.assertIn('_element_index', model)
+                self.assertEqual(set(model), {'index', 'site', 'pages'})
                 self.assertTrue((repo / 'seo_reports' / 'site_model' / 'index.json').exists())  # back-compat layout kept
 
     def test_edits_carry_scope_verify_and_evidence(self):

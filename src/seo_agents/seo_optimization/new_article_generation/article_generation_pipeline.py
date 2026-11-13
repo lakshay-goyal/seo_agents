@@ -27,6 +27,7 @@ from seo_agents.seo_optimization.new_article_generation.article_writer import Ar
 from seo_agents.exploration_report_reader.page_brief_and_facts import numbered_page_facts
 from seo_agents.seo_optimization.llm_content_writer.content_writer import WriterFailed
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
 BLOG_FOLDERS = ('blog', 'posts', 'articles', 'guides', 'resources', 'insights', 'learn', 'news')
 
@@ -118,7 +119,7 @@ class ArticleGenerationPipeline:
         topic_pages = [by_url.get(t.get('page')) or {} for t in brief.get('topics') or []]
         fallback = []
         for ctx in [pillar] + topic_pages:
-            fallback += list((ctx.get('keyword_plan') or {}).get('competitor_urls') or [])
+            fallback += list(PageContext.of(ctx).keyword_research_plan().get('competitor_urls') or [])
         try:
             research = self.research.for_keyword(brief['primary_keyword'], market=market, fallback_urls=fallback,
                                                  own_domain=origin, run_date=run_date)

@@ -17,25 +17,10 @@ from seo_agents.codebase_exploration.site_model.site_model_assembly.lighthouse_a
 SITE_MODEL_SCHEMA_VERSION = 'seo-site-model/1.0'
 
 
-DETERMINISTIC_KEYS = ('robots_files', 'sitemap_files', 'redirects', 'redirect_rules', 'project_modes', 'route_modes',
-                      'deployment_config', 'hosting', 'csr_only', 'initial_html_contains_content', 'large_assets', 'same_as_urls',
-                      'social_profiles', 'interpretation')
-
-
-def site_facts(snapshot, fingerprint, index, manifest_notes, served, probes, deterministic, pages, duplicates, link_health,
+def site_facts(snapshot, fingerprint, index, manifest_notes, served, probes, signals, pages, duplicates, link_health,
                gap_report, validation, limitations, begun):
+    """site.json; `signals` is the run's ExplorationSignals (its site_summary() becomes `deterministic_signals`)."""
     from seo_agents.external_service_clients.openrouter_llm.token_usage_tracking import usage_summary
-    deterministic = deterministic or {}
-    summary = {}
-    for name in ('sitemap_robots', 'canonicals_redirects', 'https_security_headers', 'structured_data', 'hreflang_i18n',
-                 'performance_web_vitals', 'brand_entity_signals', 'local_business_presence', 'ai_search_readiness', 'mobile_parity',
-                 'rendering_strategy', 'code_exploration'):
-        result = deterministic.get(name)
-        if isinstance(result, dict):
-            summary[name] = {'found_signals': result.get('found_signals'), 'gaps': [g.get('id') for g in result.get('gaps', [])],
-                             **{k: result[k] for k in DETERMINISTIC_KEYS if k in result}}
-            if 'redirect_rules' in result and 'redirects' not in result:
-                summary[name]['redirects'] = result['redirect_rules']  # one name for consumers; the agent emits redirect_rules
     depth = [p['links']['click_depth'] for p in pages if p['links']['click_depth'] is not None]
     return {
         'schema': SITE_MODEL_SCHEMA_VERSION, 'framework': fingerprint, 'snapshot_sha256': snapshot['sha256'],
@@ -45,8 +30,8 @@ def site_facts(snapshot, fingerprint, index, manifest_notes, served, probes, det
         'i18n': {'catalog_keys': len(index['i18n']), 'default_locale': next(iter(sorted({e.get('locale') for v in index['i18n'].values() for e in v if e.get('locale')})), None)},
         'served': probes,
         'canonical_host': (probes.get('canonical_host') or {}).get('value') if probes else None,
-        'hosting': detect_hosting(snapshot['files'], probes, deterministic),
-        'deterministic_signals': summary,
+        'hosting': detect_hosting(snapshot['files'], probes, signals.deployment_config()),
+        'deterministic_signals': signals.site_summary(),
         'hreflang': hreflang_matrix(pages),
         'duplicates': duplicates,
         'link_health': link_health.get('coverage') if link_health else None,

@@ -11,6 +11,8 @@ import tempfile
 import unittest
 
 from seo_agents.seo_optimization.change_proposals import change_operations
+from seo_agents.seo_optimization.change_proposals.page_change_proposals import PageChangeProposals
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.seo_optimization.quality_assurance_checks.fact_check_freshness_check import check_fact_check
 from seo_agents.seo_optimization.on_page_seo_checks.page_plan_check import check_questions
 from seo_agents.seo_optimization.seo_optimization_workflow import run_seo_optimization
@@ -204,10 +206,15 @@ class KeywordValidatorsTest(unittest.TestCase):
                  'page_plan': {'status': 'done', 'changes': [invented, grounded],
                                'data': {'direct_answer': 'Lakshay Goyal is a software engineer.'}}}
         res = check_fact_check(ctx, prior)
-        self.assertEqual(invented['status'], 'blocked')
-        self.assertEqual(invented['blocked_by'], 'fact_check')
-        self.assertTrue(invented['evidence']['fact_check']['unsupported_claims'])
-        self.assertNotEqual(grounded['status'], 'blocked')
+        self.assertEqual(invented['status'], 'needs_input')          # the fact check never edits the page plan's result
+        self.assertNotIn('blocked_by', invented)
+        prior['fact_check'] = res
+        proposals = PageChangeProposals.collect(PageContext.of(ctx, prior), ['page_plan', 'fact_check']).consolidated()
+        by_id = {c['id']: c for c in proposals.changes + proposals.changes_more}
+        self.assertEqual(by_id[invented['id']]['status'], 'blocked')
+        self.assertEqual(by_id[invented['id']]['blocked_by'], 'fact_check')
+        self.assertTrue(by_id[invented['id']]['evidence']['fact_check']['unsupported_claims'])
+        self.assertNotEqual(by_id[grounded['id']]['status'], 'blocked')
         self.assertEqual(res['data']['quality']['verdict'], 'fail')
         self.assertIn(invented['id'], res['data']['quality']['blocked_changes'])
         self.assertTrue(any(invented['id'] == i['change'] for i in res['client_inputs']))

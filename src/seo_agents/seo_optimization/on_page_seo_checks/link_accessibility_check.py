@@ -4,8 +4,7 @@ from __future__ import annotations
 
 
 from seo_agents.seo_optimization.change_proposals import change_operations
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
 from seo_agents.shared.workflow_support.url_host_names import url_hostname_without_www
 
 # ====================================================================== 7. accessible names (deterministic)

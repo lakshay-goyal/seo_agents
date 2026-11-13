@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 from seo_agents.exploration_report_reader.exploration_report_lookups import measured_site_origin
+from seo_agents.shared.exploration_contract.exploration_signals import SiteSignalSummary
 from seo_agents.shared.precondition_verifiers.input_verifier import InputVerifier
 
 
@@ -32,6 +33,10 @@ class ExplorationReports:
 
     def page_rows(self):
         return self.index.get('pages') or []
+
+    def site_signal_summary(self):
+        """The SEO signal collectors' summary in site.json (`deterministic_signals`) as a SiteSignalSummary."""
+        return SiteSignalSummary.from_site(self.site)
 
 
 def load_reports(root) -> ExplorationReports:

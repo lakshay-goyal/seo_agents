@@ -69,10 +69,14 @@ capture_snapshot -> 17 SEO signal collectors from SeoSignalCollectorFactory (cod
 ```
 
 `build_site_model` runs its own map-reduce graph (`codebase_exploration/site_model/site_model_workflow.py`; one class
-per stage in `site_model/site_model_stages/`, created in run order by `SiteModelStageFactory`):
+per stage in `site_model/site_model_stages/`; `SiteModelWorkflow` declares every node and edge):
 acquire -> build_serve -> url_manifest -> measure_page (one `Send` per URL, crawl waves) -> attribute ->
 gap_worker (one `Send` per task, `LlmGapResolver`, the only model calls) -> assemble. The collectors never call a model.
-Details: `codebase_exploration/README.md`.
+The collectors' results reach the site model as `ExplorationSignals` (`shared/exploration_contract/exploration_signals.py`):
+`acquire` starts from the route collector's routes (it discovers routes itself only when none were handed over, e.g.
+`explore_site` run on its own) and `assemble` summarises the signals into site.json `deterministic_signals`, which the
+later stages read back through `SiteSignalSummary`. Every page value is written as a field record
+(`shared/exploration_contract/page_field_record.py`). Details: `codebase_exploration/README.md`.
 
 ### Step 4: `keyword_research/keyword_research_workflow.py` (`KeywordResearchWorkflow`)
 
@@ -84,11 +88,14 @@ research_loop: pages in parallel, each runs a compiled subgraph:
 
 `load` uses `PageBriefSelector` (`page_brief_selector.py`, built on `exploration_report_reader`). `generate` calls the LLM generator,
 `expand`/`enrich` call the `ResearchToolkit` (`KeywordDataAggregator` over the provider clients), `judge` calls the Jev-backed `KeywordJudge`.
-One module per node class in `keyword_research/keyword_research_nodes/` (`LoadPageBriefsNode`, `BusinessProfileNode`,
-`CompetitorDiscoveryNode`, `ResearchLoopNode`, `KeywordToPageMappingNode`, `WriteKeywordReportsNode`; page loop
-`GenerateKeywordCandidatesNode`, `ExpandKeywordCandidatesNode`, `EnrichKeywordMetricsNode`, `JudgeKeywordCandidatesNode`,
-`FinishPageLoopNode`), built in graph order by `KeywordResearchNodeFactory`;
-`map` runs `KeywordToPageAssigner` (`CannibalizationResolver`, `PrimaryKeywordSelector`, `PageKeywordPlanBuilder`).
+`build_graph()` and `build_page_loop()` of `KeywordResearchWorkflow` wire both graphs: each node name next to the node
+and the collaborators it receives. Nodes with their own logic are one class per module in
+`keyword_research/keyword_research_nodes/` (`LoadPageBriefsNode`, `BusinessProfileNode`, `CompetitorDiscoveryNode`,
+`ResearchLoopNode`; page loop `GenerateKeywordCandidatesNode`, `ExpandKeywordCandidatesNode`, `EnrichKeywordMetricsNode`,
+`JudgeKeywordCandidatesNode`, `FinishPageLoopNode`) and receive `KeywordResearchComponents` (lazy toolkit / generator /
+judge), not the workflow. `map` and `write` are workflow methods: `map_keywords_to_pages()` runs `KeywordToPageAssigner`
+(`CannibalizationResolver`, `PrimaryKeywordSelector`, `PageKeywordPlanBuilder`), `write_keyword_reports()` runs
+`KeywordReportWriter`.
 
 ### Step 5: `seo_optimization/seo_optimization_workflow.py` (`SeoOptimizationWorkflow`)
 
@@ -112,8 +119,9 @@ constructor received.
 load -> competitors -> discover (9 strategies) -> deduplicate -> evaluate -> prioritize -> outreach -> ledger -> monitor -> measure -> write
 ```
 
-Nodes are built in graph order by `OffPageNodeFactory`; components (page client, search, backlink provider, Hunter,
-GSC, GA4, model writer, settings) are injected or built by `OffPageComponentFactory`. Output: `seo_reports/offpage/`
+Each node is one step method of `OffPageSeoWorkflow` (`load_target_site` ... `write_reports`), paired with its node name
+in `steps_in_graph_order()`; components (page client, search, backlink provider, Hunter, GSC, GA4, model writer,
+settings) are injected or built by `OffPageComponentFactory`. Output: `seo_reports/offpage/`
 (including `ledger.json`). Nothing is sent: approval and sending are CLI subcommands. Details:
 [`off_page_seo/README.md`](../../src/seo_agents/off_page_seo/README.md).
 

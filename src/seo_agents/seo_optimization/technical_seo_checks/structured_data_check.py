@@ -22,12 +22,8 @@ from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.change_proposals import expected_page_preview_renderer
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.exploration_report_reader.brand_and_site_type_detection import LOGOISH
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import add_target
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import (brand, intent_check_data,
-                                                                                        plan_of, site_type)
-from seo_agents.seo_optimization.seo_check_framework.page_type_classification import page_type
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.seo_optimization.json_ld_structured_data.visible_page_facts import (
     breadcrumb_and_child_page_facts, how_to_and_faq_facts, identity_and_contact_facts, image_and_video_facts,
     offer_and_rating_facts, page_text_facts, publication_date_facts, showcase_facts, software_application_facts)
@@ -73,7 +69,7 @@ SCHEMA_PAGE_KIND_RULES_IN_PRIORITY_ORDER = (
 )
 
 
-def schema_page_kind(ctx, prior, ptype, kind, offers):
+def schema_page_kind(ctx, ptype, kind, offers):
     """product | article | docs | collection | <page type>: which main entity this page describes
     (SCHEMA_PAGE_KIND_RULES_IN_PRIORITY_ORDER; no match -> the page type itself)."""
     url = ctx['url'] or '/'
@@ -81,10 +77,10 @@ def schema_page_kind(ctx, prior, ptype, kind, offers):
     return rule.schema_kind if rule else ptype
 
 
-def product_name(ctx, prior, name):
+def product_name(ctx, name):
     """The product's visible name: an intent entity shown in the H1/title, else the first title segment."""
     h1, title = page_text_facts.current_h1(ctx) or '', ctx['title'] or ''
-    for candidate in list(intent_check_data(prior).get('entities') or []) + [name]:
+    for candidate in list(ctx.intent().get('entities') or []) + [name]:
         if candidate and (text_tokenization.lowercase_ascii_words_without_markup(candidate) in text_tokenization.lowercase_ascii_words_without_markup(h1) or text_tokenization.lowercase_ascii_words_without_markup(candidate) in text_tokenization.lowercase_ascii_words_without_markup(title)):
             return candidate
     if re.search(r'(?i)/(?:pricing|plans)/?$', ctx['url'] or '') and name:
@@ -197,8 +193,7 @@ def article_node(ctx, schema_kind, ptype, id_of, *, url, name, plan, title, desc
         author = {'@type': 'Person', 'name': author_name}
     else:
         author = json_ld_node_builders.ref(id_of['entity'])
-    keywords = [k for k in [(ctx.get('keyword_plan') or {}).get('primary')] + list((ctx.get('keyword_plan') or {}).get('secondary') or [])
-                if k][:8]
+    keywords = ctx.researched_primary_and_secondary_keywords(limit=8)
     node = json_ld_node_builders.article(article_type, id_of['article'], url=url, webpage_id=id_of['webpage'],
                          title=plan.get('h1') or page_text_facts.current_h1(ctx) or title, description=description,
                          author=author, publisher_id=id_of['entity'], lang=lang,
@@ -212,7 +207,7 @@ def article_node(ctx, schema_kind, ptype, id_of, *, url, name, plan, title, desc
     return node
 
 
-def product_node(ctx, prior, kind, id_of, *, url, name, description, lang, primary, found_offers, ask, notes):
+def product_node(ctx, kind, id_of, *, url, name, description, lang, primary, found_offers, ask, notes):
     """Product / SoftwareApplication / WebApplication main entity; asks for missing price, first-party rating or image."""
     offering = ((ctx.get('keyword_research') or {}).get('business') or {}).get('offering')
     software = kind != 'ecommerce' and (software_application_facts.is_software(ctx, offering) or offer_and_rating_facts.subscription(found_offers))
@@ -223,7 +218,7 @@ def product_node(ctx, prior, kind, id_of, *, url, name, description, lang, prima
                      'collected from your own users)')
         found_rating = None
     offers = json_ld_node_builders.offers_of(found_offers, url=url) if found_offers else None
-    node = json_ld_node_builders.product(product_type, id_of['product'], name=product_name(ctx, prior, name), url=url,
+    node = json_ld_node_builders.product(product_type, id_of['product'], name=product_name(ctx, name), url=url,
                          description=description, webpage_id=id_of['webpage'], brand_id=id_of['entity'],
                          image_ids=[id_of['image']] if primary else [], offers=offers, rating=found_rating,
                          features=software_application_facts.features(ctx) if software else None,
@@ -272,7 +267,7 @@ def unique_inputs(inputs, change_id):
     return unique
 
 
-def main_entity_nodes(ctx, prior, schema_kind, ptype, kind, id_of, *, url, origin, name, page_name, plan, title,
+def main_entity_nodes(ctx, schema_kind, ptype, kind, id_of, *, url, origin, name, page_name, plan, title,
                       description, lang, primary, found_dates, found_offers, ask, notes):
     """The page's main entity by schema kind (article/docs, product, collection) plus a visible showcase list.
 
@@ -284,7 +279,7 @@ def main_entity_nodes(ctx, prior, schema_kind, ptype, kind, id_of, *, url, origi
                                   description=description, lang=lang, primary=primary, found_dates=found_dates, ask=ask))
         main_entity = json_ld_node_builders.ref(id_of['article'])
     elif schema_kind == 'product':
-        graph.append(product_node(ctx, prior, kind, id_of, url=url, name=name, description=description, lang=lang,
+        graph.append(product_node(ctx, kind, id_of, url=url, name=name, description=description, lang=lang,
                                   primary=primary, found_offers=found_offers, ask=ask, notes=notes))
         main_entity = json_ld_node_builders.ref(id_of['product'])
     elif schema_kind == 'collection':
@@ -345,7 +340,7 @@ def existing_markup_on_page(ctx, data, ask):
 def json_ld_changes(ctx, data, current, invalid, errors):
     """The head.json_ld change (none while the graph still has errors). Returns (graph node types, changes)."""
     types = [n['@type'] for n in data['@graph']]
-    target = add_target(ctx, 'head.json_ld')
+    target = ctx.head_insertion_target('head.json_ld')
     rationale = 'JSON-LD @id graph that mirrors visible content: ' + ', '.join(types)
     if invalid:
         rationale += f'; replaces {len(invalid)} invalid JSON-LD block(s)'
@@ -397,20 +392,21 @@ def site_level_nodes(id_of, *, origin, url, name, lang, entity, graph_extra):
     return [website, entity] + list(graph_extra)
 
 
-def assemble_json_ld_graph(ctx, prior):
+def assemble_json_ld_graph(ctx, prior=None):
     """Step 1 of check_structured_data: build the strict @id graph from the exploration facts and the page plan."""
-    name = brand(ctx, prior)
+    ctx = PageContext.of(ctx, prior)
+    name = ctx.brand_name()
     origin = (ctx['origin'] or '').rstrip('/')
     url = page_text_facts.page_url(ctx) or ctx['url']
-    kind = site_type(ctx, prior)
-    ptype = page_type(ctx, prior)
-    plan = plan_of(prior)
+    kind = ctx.site_type()
+    ptype = ctx.page_type()
+    plan = ctx.page_plan()
     lang = ctx['lang']
     entity_type = ENTITY_TYPE_BY_SITE_TYPE.get(kind, 'Organization')
     id_of = json_ld_node_builders.ids(origin, url, entity_type)
     visible = page_text_facts.visible_text(ctx, plan)
     found_offers = offer_and_rating_facts.offers(ctx)
-    schema_kind = schema_page_kind(ctx, prior, ptype, kind, found_offers)
+    schema_kind = schema_page_kind(ctx, ptype, kind, found_offers)
     title = json_ld_vocabulary.plain_text(plan.get('title') or ctx['title'] or name)
     description = json_ld_vocabulary.plain_text(plan.get('description') or ctx['description']) or None
     page_name = plan.get('h1') or page_text_facts.current_h1(ctx) or page_text_facts.title_head(ctx['title']) or name
@@ -435,7 +431,7 @@ def assemble_json_ld_graph(ctx, prior):
     # ---- page node
     page_node_type = page_node_type_for(ctx, ptype, kind, schema_kind)
     found_dates = publication_date_facts.dates(ctx)
-    graph, main_entity = main_entity_nodes(ctx, prior, schema_kind, ptype, kind, id_of, url=url, origin=origin, name=name,
+    graph, main_entity = main_entity_nodes(ctx, schema_kind, ptype, kind, id_of, url=url, origin=origin, name=name,
                                            page_name=page_name, plan=plan, title=title, description=description,
                                            lang=lang, primary=primary, found_dates=found_dates,
                                            found_offers=found_offers, ask=ask, notes=notes)
@@ -475,6 +471,7 @@ def validation_summary(issues, errors, notes, dropped, invalid, lost, merged, ge
 
 def check_structured_data(ctx, prior, writer=None):
     """assemble_json_ld_graph() -> validate and prune -> compare with the page's existing JSON-LD -> the change."""
+    ctx = PageContext.of(ctx, prior)
     graph = assemble_json_ld_graph(ctx, prior)
     data, issues, dropped = json_ld_validation_rules.prune_invalid_nodes(graph.data, visible=graph.visible, keep=graph.core_ids)
     errors = json_ld_validation_rules.errors_of(issues)

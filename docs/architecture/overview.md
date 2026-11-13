@@ -50,6 +50,9 @@ src/seo_agents/
                                utc_timestamp.py, json_file_cache.py (JsonFileCache), url_host_names.py (host_without_www)
   shared/observability/        the structured run log: AgentRunEvent (the contract), AgentRunLogger, sinks, SecretRedactor,
                                PayloadSummarizer, logged_workflow_node()
+  shared/exploration_contract/ the exploration data contract both sides of seo_reports/ import: page_field_record.py (the
+                               page FIELD RECORD {value, method, edit, confidence}, edit kinds, shard FACT translation),
+                               exploration_signals.py (ExplorationSignals, SiteSignalSummary, collector names)
 ```
 
 ### Factories (how objects are chosen)
@@ -60,13 +63,11 @@ src/seo_agents/
 | `SeoStageWorkflowFactory` | one method per step | cloner, installer, the four stage workflows, bundle writer, evaluation workflow | `seo_pipeline/seo_stage_workflow_factory.py` |
 | `OffPageComponentFactory` | one method per component | page client, web search, backlinks, Hunter, GSC, GA4, outreach writer, settings | `off_page_seo/off_page_component_factory.py` |
 | `OpportunityDiscoveryStrategyFactory` | strategy `name` | 9 off-page discovery strategies in run order | `off_page_seo/opportunity_discovery/opportunity_discovery_strategy_factory.py` |
-| `OffPageNodeFactory` | graph order | the 11 off-page workflow nodes | `off_page_seo/off_page_nodes/off_page_node_factory.py` |
 | `SeoSignalCollectorFactory` | collector `name` | 17 collectors in run order, grouped by SEO area | `codebase_exploration/seo_signal_collectors/seo_signal_collector_factory.py` |
 | `SeoCheckFactory` | check `name` / category | 21 checks in run order (on-page, technical, QA) | `seo_optimization/seo_check_framework/seo_check_factory.py` |
 | `KeywordResearchComponentFactory` | component | toolkit, generator, judge | `keyword_research/keyword_research_component_factory.py` |
 | `KeywordDataProviderFactory` | provider | DataForSEO, Google Ads, GSC, autocomplete, Trends clients | `keyword_research/keyword_data_collection/keyword_data_provider_factory.py` |
 | `KeywordEnrichmentStrategyFactory` | provider client | DataForSEO / Google Ads / Search Console enrichment strategies in run order | `keyword_research/keyword_data_collection/keyword_enrichment_strategy_factory.py` |
-| `KeywordResearchNodeFactory` | node `name` | 6 outer-graph + 5 page-loop LangGraph nodes in graph order | `keyword_research/keyword_research_nodes/keyword_research_node_factory.py` |
 | `SeoOptimizationNodeFactory` | graph order | load, competitors, one `SeoCheckNode` per check, site, articles, write | `seo_optimization/seo_optimization_workflow.py` |
 | `ChatModelFactory` | model tier | OpenRouter chat models (each with a usage tracker and a `ModelCallEventRecorder`) | `external_service_clients/openrouter_llm/chat_model_factory.py` |
 | `EvaluatorFactory` | evaluator `name` | every evaluator in run order: log evaluators, report evaluators, LLM-judge evaluators (`SEO_EVAL_ONLY` filters) | `agent_evaluation/evaluation_framework/evaluator_factory.py` |
@@ -160,9 +161,14 @@ Paths are relative to `src/seo_agents/`. Exploration collectors gather evidence;
 | Image technical (width/height, lazy-loading, weight, format) | `media_technical_check.py` |
 
 All technical checks are deterministic. The framework lives in `seo_optimization/seo_check_framework/`: `base_seo_check.py`
-(`BaseSeoCheck`), `check_result_shape.py` + `prior_check_result_readers.py` + `page_type_classification.py` + `page_context_readers.py` + `check_change_targets.py`, `seo_check_factory.py` (`SeoCheckFactory`, run order; each check's `depends_on` gates it per page). Quality assurance
+(`BaseSeoCheck`, `check_result()`), `page_context.py` (`PageContext`: one page's facts + the earlier check results for
+it, and the questions checks ask: target keywords, brand, page type, headers, site-wide items, where a head tag goes),
+`seo_check_factory.py` (`SeoCheckFactory`, run order; each check's `depends_on` gates it per page). Quality assurance
 (`seo_optimization/quality_assurance_checks/`): `fact_check_freshness_check.py` (claim verification and freshness of
-the proposals) and `qa_consolidation_check.py` (always last: scope gate, dedup, the before/after checklist).
+the proposals; it returns verdicts, never edits another check's result) and `qa_consolidation_check.py` (always last).
+The life of a change proposal (first status, fact-check verdicts, scope gate, dedup, default view, checklist, cross-page
+duplicates) is one module: `change_proposals/page_change_proposals.py` (`PageChangeProposals`), the only place a
+proposal's `status` changes; what each change field means is the table in `change_proposals/change_field_meanings.py`.
 
 ### Other capabilities
 

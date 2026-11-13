@@ -84,6 +84,8 @@ src/seo_agents/
     ├── errors/                     exception types, exit codes, error reporting helpers
     ├── precondition_verifiers/     GitHub / environment / input checks (run before work starts)
     ├── observability/              structured run log: AgentRunEvent, AgentRunLogger, sinks, SecretRedactor
+    ├── exploration_contract/       the seo_reports/ contract both sides import: page field records (value, method,
+    │                               edit, confidence) + edit kinds; exploration signals (collector results, site.json summary)
     └── workflow_support/           step logger, LangGraph state reducers, ordered rule chain helper, UTC timestamps,
                                     on-disk JSON cache, www-less host names
 ```
@@ -109,7 +111,7 @@ finds and judges external link opportunities, prepares approval-gated outreach a
 
 | Pattern | Where |
 | --- | --- |
-| Factory (pick a class by key) | `CommandRunnerFactory`, `SeoStageWorkflowFactory`, `SeoSignalCollectorFactory`, `SeoCheckFactory`, `KeywordResearchComponentFactory`, `KeywordDataProviderFactory`, `KeywordResearchNodeFactory`, `SeoOptimizationNodeFactory`, `ChatModelFactory` |
+| Factory (pick a class by key) | `CommandRunnerFactory`, `SeoStageWorkflowFactory`, `SeoSignalCollectorFactory`, `SeoCheckFactory`, `KeywordResearchComponentFactory`, `KeywordDataProviderFactory`, `SeoOptimizationNodeFactory`, `ChatModelFactory` |
 | Template method / base class | `BaseSeoSignalCollector`, `BaseSeoCheck`, `CommandRunner`, `ValidatedSkillWriter` |
 | Dependency injection | orchestrator gets the stage factory; workflows get their collectors / checks / components via the constructor |
 | Single responsibility | one step per orchestrator method; PR publishing split into planner, body renderer, path scrubber, publisher |

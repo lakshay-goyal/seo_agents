@@ -22,22 +22,27 @@ from seo_agents.shared.workflow_support.step_logger import done, log, start
 class CompetitorDiscoveryNode:
     """Node: per page, competitor URLs for its seed queries, their ranking keywords (reverse research), GSC queries."""
 
-    name = 'competitor_discovery'
-
-    def __init__(self, workflow):
-        """workflow: gives the toolkit and the concurrency / competitor_* settings."""
-        self.workflow = workflow
+    def __init__(self, components, *, concurrency, competitor_url_limit, competitor_keyword_limit, competitor_enrich_limit):
+        """components: KeywordResearchComponents, gives the (lazily built) toolkit. concurrency: pages researched at a
+        time (SEO_KEYWORD_CONCURRENCY); competitor_url_limit: top competitor URLs per page (SEO_KEYWORD_COMPETITOR_URLS);
+        competitor_keyword_limit: ranking keywords per competitor URL (SEO_KEYWORD_COMPETITOR_KEYWORDS);
+        competitor_enrich_limit: keywords enriched up front per page (SEO_KEYWORD_COMPETITOR_ENRICH)."""
+        self.components = components
+        self.concurrency = concurrency
+        self.competitor_url_limit = competitor_url_limit
+        self.competitor_keyword_limit = competitor_keyword_limit
+        self.competitor_enrich_limit = competitor_enrich_limit
 
     def discover(self, page, state):
-        toolkit, market, own = self.workflow.toolkit, state['market'], state.get('own_domain')
+        toolkit, market, own = self.components.toolkit, state['market'], state.get('own_domain')
         business = state['business']
         seeds = seed_queries(page) + [s.lower() for s in (business.seed_topics or [])[:2] if s]
         errors, keywords = [], []
         urls = attempt(lambda: [u for u in toolkit.competitor_urls(seeds, market, own_domain=own,
-                                                                   limit=self.workflow.competitor_urls)
+                                                                   limit=self.competitor_url_limit)
                                 or [] if host_without_www_or_none(u) != own], 'competitor_urls', errors, [])
-        for url in urls[:self.workflow.competitor_urls]:
-            found = attempt(lambda: toolkit.competitor_keywords(url, market, limit=self.workflow.competitor_keyword_limit)
+        for url in urls[:self.competitor_url_limit]:
+            found = attempt(lambda: toolkit.competitor_keywords(url, market, limit=self.competitor_keyword_limit)
                             or [], f'competitor_keywords {url}', errors, None)
             if found is None:
                 continue
@@ -47,7 +52,7 @@ class CompetitorDiscoveryNode:
                                for c in toolkit.page_queries(page.absolute_url or page.url, market) or []],
                       'page_queries', errors, [])
         evidence = {}
-        ranked = relevance_order(admit(gsc + keywords, page.page_id, set()), page, {})[:self.workflow.competitor_enrich]
+        ranked = relevance_order(admit(gsc + keywords, page.page_id, set()), page, {})[:self.competitor_enrich_limit]
         if ranked:
             evidence = attempt(lambda: {normalize(k): v for k, v in (toolkit.enrich([c.keyword for c in ranked], market,
                                                                                     page=page) or {}).items()},
@@ -58,7 +63,7 @@ class CompetitorDiscoveryNode:
     def __call__(self, state):
         begun = start('keyword research: competitor discovery')
         pages = state['pages']
-        with ThreadPoolExecutor(max_workers=self.workflow.concurrency) as pool:
+        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
             found = dict(pool.map(lambda page: self.discover(page, state), list(pages.values())))
         updated = {}
         for pid, page in pages.items():

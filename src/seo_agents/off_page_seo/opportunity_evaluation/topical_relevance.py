@@ -1,7 +1,9 @@
 """Topical similarity between two texts: a transparent bag-of-words cosine (unigrams + bigrams), 0..1.
 
     topic_terms(text)                 normalized terms (lower case, stop words removed, light plural/verb stemming)
-    topical_similarity(a, b)          cosine of the two term-frequency vectors; 0.0 when either side is empty
+    topic_term_counts(text)           Counter of topic_terms(text): a term-frequency vector
+    term_count_similarity(l, r)       cosine of two term-frequency vectors; 0.0 when either side is empty
+    topical_similarity(a, b)          term_count_similarity of the two texts' vectors
     shared_terms(a, b, limit)         the overlapping terms, cited as evidence ("both pages talk about ...")
 
 Why not a model: relevance is checked for every prospect (hundreds per run). A deterministic measure is free,
@@ -38,13 +40,22 @@ def topic_terms(text):
     return words + [a + ' ' + b for a, b in itertools.pairwise(words)]
 
 
-def topical_similarity(a, b):
-    left, right = Counter(topic_terms(a)), Counter(topic_terms(b))
+def topic_term_counts(text):
+    return Counter(topic_terms(text))
+
+
+def term_count_similarity(left, right):
+    """Cosine of two topic_term_counts() vectors, rounded to 4 decimals (compute a text's vector once when it is
+    compared with many others)."""
     if not left or not right:
         return 0.0
     dot = sum(left[t] * right[t] for t in left.keys() & right.keys())
     norm = math.sqrt(sum(v * v for v in left.values())) * math.sqrt(sum(v * v for v in right.values()))
     return round(dot / norm, 4) if norm else 0.0
+
+
+def topical_similarity(a, b):
+    return term_count_similarity(topic_term_counts(a), topic_term_counts(b))
 
 
 def shared_terms(a, b, limit=8):

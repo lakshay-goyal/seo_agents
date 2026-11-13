@@ -12,9 +12,9 @@ from __future__ import annotations
 import hashlib
 import json
 
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import value_field_record
 from seo_agents.codebase_exploration.site_model.site_model_assembly.eeat_candidates import eeat_candidates
 from seo_agents.codebase_exploration.site_model.site_model_assembly.keyword_profile import keyword_profile
+from seo_agents.shared.exploration_contract.page_field_record import field_record
 
 
 def best_summary(result):
@@ -35,8 +35,8 @@ def merge_measured(page, source, measured, attribute):
 
 
 def empty_page():
-    return {'composition': [], 'head': {'title': value_field_record(), 'description': value_field_record(), 'canonical': value_field_record(), 'robots': value_field_record(),
-            'lang': value_field_record(), 'viewport': value_field_record(), 'og': {}, 'twitter': {}, 'hreflang': [], 'json_ld': [], 'keywords': value_field_record()},
+    return {'composition': [], 'head': {'title': field_record(), 'description': field_record(), 'canonical': field_record(), 'robots': field_record(),
+            'lang': field_record(), 'viewport': field_record(), 'og': {}, 'twitter': {}, 'hreflang': [], 'json_ld': [], 'keywords': field_record()},
             'headings': [], 'content': {'main_words': None, 'blocks': []}, 'links': {'out': [], 'in_count': None, 'click_depth': None},
             'images': [], 'limitations': ['No source template matched this URL; values come from measurement only.']}
 

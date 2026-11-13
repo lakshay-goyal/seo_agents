@@ -8,9 +8,8 @@ import re
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
-from seo_agents.seo_optimization.seo_check_framework.page_type_classification import page_type
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
 # ====================================================================== 14. content quality (deterministic)
 THIN_WORDS = {'home': 250, 'article': 600, 'about': 150, 'contact': 150, 'collection': 150}
@@ -166,13 +165,13 @@ def note_depth_and_formats_vs_competitors(ctx, note, words, shell_empty):
 
 def check_content_quality(ctx, prior=None, writer=None):
     """Runs the content steps in order: thin/duplicate, paragraphs/readability, placeholder/boilerplate, competitors."""
-    prior = prior or {}
+    ctx = PageContext.of(ctx, prior or {})
     advice = []
     note = lambda topic, text, impact='medium', evidence=None: advice.append(  # noqa: E731
         change_operations.advice(ctx, 'content_quality', topic, text, impact=impact, evidence=evidence))
     rendering = ctx.get('rendering') if isinstance(ctx.get('rendering'), dict) else {}
     words = int(max(number_or_zero(ctx.get('main_words')), number_or_zero(rendering.get('rendered_words'))))
-    kind = page_type(ctx, prior)
+    kind = ctx.page_type()
     threshold = THIN_WORDS.get(kind, THIN_DEFAULT)
     shell_empty = ctx.get('head_scope') == 'shared-shell' and words == 0
     peers, _method = note_thin_or_duplicate_content(ctx, note, words, kind, threshold, shell_empty)

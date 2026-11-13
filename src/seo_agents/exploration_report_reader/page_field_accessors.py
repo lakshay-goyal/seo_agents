@@ -1,34 +1,19 @@
-"""Small readers for one page record of the site model: field values, head tags, headings, blocks, links, images.
+"""Small readers for one page record of the site model: title, description, headings, blocks, links, images.
 
 Every function takes a page record (a dict from site_model/pages/*.json) and returns plain values; nothing here
-needs the whole ExplorationReports (see exploration_report_lookups.py for that).
+needs the whole ExplorationReports (see exploration_report_lookups.py for that). A head value is a FIELD RECORD,
+read through shared/exploration_contract/page_field_record.py (field_value, head_field_value, social_tag_fields).
 """
 
 from __future__ import annotations
 
 import re
 
+from seo_agents.shared.exploration_contract.page_field_record import field_value, head_field_value, social_tag_fields
+
 SKIP_KEYS = {'el', 'file', 'line', 'col', 'via', 'method', 'confidence', 'edit', 'anchor_edit', 'alt_edit', 'kind',
              'inputs_sha256', 'snapshot_sha256', 'pointer', 'template', 'composition', 'discovered_by', 'add_target',
              'section', 'path', 'id', 'selector', 'sha256', 'content_sha256'}
-
-
-def field_value(field_):
-    if isinstance(field_, dict):
-        return field_.get('value')
-    return field_
-
-
-def field_edit_reference(field_, fallback=None):
-    """Edit reference for a FIELD (where the change must be made), or the add target when absent."""
-    if isinstance(field_, dict) and field_.get('edit'):
-        ref = {'edit': field_['edit'], 'method': field_.get('method'), 'confidence': field_.get('confidence')}
-        if field_.get('lens_agreement') is not None:
-            ref['lens_agreement'] = field_['lens_agreement']
-        return ref
-    if fallback:
-        return {'edit': fallback, 'method': 'add', 'confidence': None}
-    return None
 
 
 def whitespace_collapsed_text_or_none(text):
@@ -39,16 +24,14 @@ def whitespace_collapsed_text_or_none(text):
     return text or None
 
 
-def head_field(page, key):
-    return (page.get('head') or {}).get(key)
-
-
 def page_title(page):
-    return whitespace_collapsed_text_or_none(field_value(head_field(page, 'title')))
+    """The page's <title> value, whitespace collapsed (None when absent or empty)."""
+    return whitespace_collapsed_text_or_none(head_field_value(page, 'title'))
 
 
 def page_description(page):
-    return whitespace_collapsed_text_or_none(field_value(head_field(page, 'description')))
+    """The page's meta description value, whitespace collapsed (None when absent or empty)."""
+    return whitespace_collapsed_text_or_none(head_field_value(page, 'description'))
 
 
 def headings(page):
@@ -157,13 +140,12 @@ def visible_strings(page):
     """Grounding corpus for one page: served/visible text and data values only (audit §10: no JSX snippets, byte
     counts, HTTP codes or file paths)."""
     out = []
-    head_ = page.get('head') or {}
     for key in ('title', 'description'):
-        text = whitespace_collapsed_text_or_none(field_value(head_.get(key)))
+        text = whitespace_collapsed_text_or_none(head_field_value(page, key))
         if text:
             out.append(text)
     for group in ('og', 'twitter'):
-        for item in (head_.get(group) or {}).values():
+        for item in social_tag_fields(page, group).values():
             text = whitespace_collapsed_text_or_none(field_value(item))
             if text and not text.startswith('http'):
                 out.append(text)

@@ -13,9 +13,10 @@ from functools import cached_property
 import html
 import re
 
+from seo_agents.shared.exploration_contract.page_field_record import SITE_MODEL_EDIT_KINDS
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
 
-VERIFIABLE_EDIT_KINDS = {'literal', 'json', 'yaml', 'toml', 'markdown', 'i18n', 'prop', 'computed', 'cms', 'add'}
+VERIFIABLE_EDIT_KINDS = frozenset(SITE_MODEL_EDIT_KINDS)
 
 
 TITLE_SEPARATORS = re.compile(r'\s+[|\-\u2013\u2014\u00b7:\u2022]\s+')

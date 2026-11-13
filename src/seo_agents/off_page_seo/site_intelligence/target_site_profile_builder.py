@@ -26,6 +26,7 @@ from seo_agents.exploration_report_reader.exploration_report_lookups import meas
 from seo_agents.exploration_report_reader.exploration_reports_loader import load_reports
 from seo_agents.exploration_report_reader.page_link_records import url_hostname_without_www_or_empty
 from seo_agents.off_page_seo.off_page_domain_models import TargetPage, TargetSiteProfile
+from seo_agents.shared.exploration_contract import exploration_signals
 
 ASSET_TITLE_WORDS = re.compile(r'\b(?:guide|statistics|stats|research|study|report|survey|benchmark|calculator|tool|'
                                r'template|checklist|glossary|dataset|case study|how to|tutorial|cheat sheet|framework)\b', re.I)
@@ -93,11 +94,11 @@ class TargetSiteProfileBuilder:
                 host = url_hostname_without_www_or_empty(href)
                 if host and host != domain:
                     outbound[host] += 1
-        signals = (reports.site.get('deterministic_signals') or {})
-        local = signals.get('local_business_presence') or {}
+        signals = reports.site_signal_summary()
+        local = signals.result_of(exploration_signals.LOCAL_BUSINESS_PRESENCE_COLLECTOR) or {}
         found = local.get('found_signals') or []
         found_ids = set(found) if isinstance(found, list) else set((found or {}).keys()) if isinstance(found, dict) else set()
-        brand_signals = signals.get('brand_entity_signals') or {}
+        brand_signals = signals.result_of(exploration_signals.BRAND_ENTITY_SIGNALS_COLLECTOR) or {}
         social = sorted(set(profile_urls([l for l in all_links if isinstance(l, dict)]))
                         | set(brand_signals.get('social_profiles') or []) | set(brand_signals.get('same_as_urls') or []))
         competitor_urls = sorted({u for plan in plans.values() for u in (plan.get('competitor_urls') or []) if isinstance(u, str)})

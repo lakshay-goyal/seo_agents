@@ -29,7 +29,8 @@ Checks run one at a time (pages in parallel inside a check); the order comes fro
       -> performance       PerformanceCheck               (technical)
       -> crawlability      CrawlabilityCheck              (technical)
       -> qa                QaConsolidationCheck           (quality assurance: scope gate, dedup, the before/after checklist)
-      -> site              SiteWideChangeBuilder
+      -> site              SiteWideChangeBuilder, then page_change_proposals.mark_changes_duplicating_other_pages
+                           (a planned title / description / H1 another page also plans -> needs_input in that QA result)
       -> articles          ArticleGenerationPipeline: plan new blog articles from user questions / content gaps / PAA /
                            competitor sub-topics, research each against its live SERP, write + validate + fact-check
                            (model, mid)
@@ -58,12 +59,14 @@ from seo_agents.shared.observability.workflow_node_logging import logged_workflo
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_page_results
 from seo_agents.shared.workflow_support.report_safe_paths import path_for_report
 from seo_agents.shared.workflow_support.step_logger import done, log, start
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import check_result
 from seo_agents.seo_optimization.seo_check_framework.seo_check_factory import SeoCheckFactory
 from seo_agents.seo_optimization.new_article_generation.competitor_research import CompetitorResearch, page_insights
 from seo_agents.seo_optimization.new_article_generation.article_generation_pipeline import ArticleGenerationPipeline, market_of
 from seo_agents.seo_optimization.optimization_report_output.onpage_report_writer import OnpageReportWriter
+from seo_agents.seo_optimization.change_proposals.page_change_proposals import mark_changes_duplicating_other_pages
 from seo_agents.seo_optimization.change_proposals.site_wide_change_builder import SiteWideChangeBuilder
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.exploration_report_reader.page_context_builder import PageContextBuilder
 from seo_agents.exploration_report_reader.exploration_reports_loader import ExplorationReportsLoader
 from seo_agents.exploration_report_reader.page_selection import select_page_ids
@@ -224,7 +227,8 @@ class ArticleGenerationNode:
 
 
 class SiteWideChangesNode:
-    """Node: site-wide changes across all pages (e.g. robots.txt, sitemap, shared layout head tags)."""
+    """Node: site-wide changes across all pages (e.g. robots.txt, sitemap, shared layout head tags), and the QA results
+    of the pages whose planned title / description / H1 duplicates another page's (those changes become needs_input)."""
 
     name = 'site'
 
@@ -233,8 +237,10 @@ class SiteWideChangesNode:
 
     def __call__(self, state):
         meta = state.get('reports_meta') or {}
-        return {'site': self.site_change_builder.build(state['contexts'], state.get('results') or {}, origin=meta.get('origin'),
-                                                 run_date=state.get('run_date'))}
+        results = state.get('results') or {}
+        pages = {pid: PageContext(ctx, results.get(pid) or {}) for pid, ctx in state['contexts'].items()}
+        site = self.site_change_builder.build(pages, origin=meta.get('origin'), run_date=state.get('run_date'))
+        return {'site': site, 'results': mark_changes_duplicating_other_pages(pages, site['duplicates'])}
 
 
 class WriteOnpageReportsNode:

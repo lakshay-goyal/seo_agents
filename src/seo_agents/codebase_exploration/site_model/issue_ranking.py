@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections import Counter
 import re
 
+from seo_agents.shared.exploration_contract.exploration_signals import SiteSignalSummary
+
 SEVERITY_RANK = {'high': 0, 'medium': 1, 'low': 2, 'info': 3}
 SPA_PRERENDER = ('Pre-render every route at build time (vite-ssg / Vike / react-snap / @angular/ssr prerender / '
                  'nuxi generate) or move to an SSR/SSG framework, then set title/description/canonical per route '
@@ -75,7 +77,7 @@ def _rendering_issues(pages, site, served, rid, all_routes, platform_where):
         out.append(issue_record('csr_only', 'high', 'Content exists only after JavaScript runs; the raw HTML is an empty shell.',
                          routes=[rid[p['id']] for p in csr], all_routes=all_routes, facts=['pages/*.json#/rendering'],
                          fix_kind='build', recipe=SPA_PRERENDER))
-    elif (site.get('deterministic_signals') or {}).get('rendering_strategy', {}).get('csr_only'):
+    elif SiteSignalSummary.from_site(site).is_client_side_rendering_only():
         out.append(issue_record('csr_only', 'high', 'Source shows client-side rendering only (no SSR/SSG); crawlers without JS see an empty shell.',
                          facts=['site.json#/deterministic_signals/rendering_strategy'], fix_kind='build', recipe=SPA_PRERENDER,
                          measured=False))

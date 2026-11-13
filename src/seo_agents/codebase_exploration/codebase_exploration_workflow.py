@@ -21,7 +21,9 @@
       -> ai_search_readiness           AiSearchReadinessCollector         (technical)
       -> write_repo_context            RepoContextWriter -> seo_reports/repo_context.json
       -> build_site_model              SiteModelBuilder -> seo_reports/site_model/ + seo_reports/exploration/
-                                       (its own LangGraph: site_model/site_model_workflow.py; LlmGapResolver calls models)
+                                       (its own LangGraph: site_model/site_model_workflow.py; LlmGapResolver calls models);
+                                       receives the collectors' results as ExplorationSignals
+                                       (shared/exploration_contract/exploration_signals.py)
       -> run_deprecated_llm_category_extractors
                                        LlmCategoryExtractionWorkflow (DEPRECATED, opt-in: SEO_RUN_LLM_AGENTS=1)
       -> finish                        rewrite repo_context.json with the site-model / deprecated-extractor summaries
@@ -47,6 +49,7 @@ from seo_agents.codebase_exploration.exploration_report_writers.repo_context_wri
 from seo_agents.codebase_exploration.site_model.site_model_builder import SiteModelBuilder
 from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import RepositorySnapshotTool
 from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.source_index import SourceIndex
+from seo_agents.shared.exploration_contract.exploration_signals import ExplorationSignals
 from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_dicts
 from seo_agents.shared.workflow_support.report_safe_paths import path_for_report
@@ -59,7 +62,7 @@ DEFAULT_SITE_MODEL = 'seo_reports/site_model'
 class CodebaseExplorationState(TypedDict, total=False):
     snapshot: dict
     index: Any
-    results: Annotated[dict, merge_dicts]   # {collector name: result}
+    results: Annotated[dict, merge_dicts]   # {collector name: result}: the exploration signals (ExplorationSignals)
     repo_context: dict
     repo_context_path: Any
     site_model: Any
@@ -108,8 +111,8 @@ class CodebaseExplorationWorkflow:
     collector_factory  builds the SEO signal collectors in run order (default: SeoSignalCollectorFactory())
     snapshot_tool / repo_context_writer / site_model_builder  the collaborators of the snapshot, repo_context.json and
                     site-model nodes (defaults: RepositorySnapshotTool(), RepoContextWriter(), SiteModelBuilder())
-    element_index_builder  builds the element index for the deprecated extractors when the site model did not keep
-                    one (default: ElementIndexBuilder(), created only when needed)
+    element_index_builder  builds the element index the deprecated extractors' agent mode needs (default:
+                    ElementIndexBuilder(), created only when needed)
     """
 
     def __init__(self, github_url=None, repo_path=None, *, output_path=None, run_llm_category_extractors=None,
@@ -184,8 +187,9 @@ class CodebaseExplorationWorkflow:
             return {'site_model': None, 'site_model_dir': None}
         model_dir = Path(self.site_model_dir or self.root / DEFAULT_SITE_MODEL)
         writes = self.output_path is not False or self.site_model_dir
+        # The collectors' results are the site model's exploration signals (its routes come from the route collector).
         model = self.site_model_builder.build(self.root, site_url=self.site_url, render=self.render, build=self.build,
-                                              snapshot=state['snapshot'], deterministic=state['results'],
+                                              snapshot=state['snapshot'], deterministic=ExplorationSignals(state['results']),
                                               output_dir=model_dir if writes else None)
         # Written into repo_context.json, so relative to the repository; the real path travels in site_model_dir.
         state['repo_context']['site_model'] = {'directory': path_for_report(model_dir, self.root),
@@ -201,14 +205,11 @@ class CodebaseExplorationWorkflow:
             run_extractors = os.getenv('SEO_RUN_LLM_AGENTS', '0') == '1'
         if not run_extractors:
             return {'deprecated_extractor_state': {}}
-        context, model, snapshot = state['repo_context'], state.get('site_model'), state['snapshot']
+        context, snapshot = state['repo_context'], state['snapshot']
         try:
-            element_index = (model or {}).get('_element_index')
-            if element_index is None and model is not None:
-                element_index = self._element_index_builder().build(snapshot)
             extractor_state = run_deprecated_llm_category_extractors(repo_path=self.repo_path, snapshot=snapshot,
-                                                                     element_index=element_index,
-                                                                     routes=state['results'].get('routes'))
+                                                                     routes=ExplorationSignals(state['results']).routes(),
+                                                                     element_index_builder=self.element_index_builder)
             artifacts = extractor_state.get("artifacts") or {}
             log("LLM agent reports in memory: " + str(sorted(artifacts)))
             context['llm_agent_reports'] = {'categories': sorted(artifacts), 'status': 'completed',
@@ -221,30 +222,21 @@ class CodebaseExplorationWorkflow:
                                             'completed_categories': sorted((failed.get('artifacts') or {}))}
         return {'deprecated_extractor_state': extractor_state, 'repo_context': context}
 
-    def _element_index_builder(self):
-        """The injected element index builder, else a new ElementIndexBuilder (imported only when needed)."""
-        if self.element_index_builder is not None:
-            return self.element_index_builder
-        from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_index_builder import ElementIndexBuilder
-        return ElementIndexBuilder()
-
     def finish(self, state):
         if state.get('repo_context_path'):
             self.repo_context_writer.write(state['repo_context'], state['repo_context_path'])
-        model = state.get('site_model')
-        if isinstance(model, dict):
-            model.pop('_element_index', None)
         return {'repo_context_path': str(state['repo_context_path']) if state.get('repo_context_path') else None}
 
 
-def run_deprecated_llm_category_extractors(repo_path=None, *, snapshot=None, element_index=None, routes=None):
-    """The seven deprecated LLM category extractors (llm_category_extraction_workflow.py), reusing the single snapshot."""
+def run_deprecated_llm_category_extractors(repo_path=None, *, snapshot=None, routes=None, element_index_builder=None):
+    """The seven deprecated LLM category extractors (llm_category_extraction_workflow.py), reusing the single snapshot.
+    element_index_builder builds the element index their agent mode needs (default: ElementIndexBuilder())."""
     from seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extraction_workflow import LlmCategoryExtractionWorkflow
     from seo_agents.codebase_exploration.deprecated_llm_category_extractors.source_context import SourceContextBuilder
 
     context = SourceContextBuilder().build(snapshot) if snapshot is not None else None
-    return LlmCategoryExtractionWorkflow().run(repo_path, snapshot=snapshot, context=context,
-                                               element_index=element_index, routes=routes)
+    return LlmCategoryExtractionWorkflow(element_index_builder=element_index_builder).run(repo_path, snapshot=snapshot,
+                                                                                         context=context, routes=routes)
 
 
 def run_codebase_exploration(github_url=None, repo_path=None, *, output_path=None, run_llm_category_extractors=None,

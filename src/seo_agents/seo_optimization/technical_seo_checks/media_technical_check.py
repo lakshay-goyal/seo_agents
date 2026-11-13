@@ -9,8 +9,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
 
 
 # ====================================================================== 6. image technical (deterministic)

@@ -23,15 +23,15 @@ from __future__ import annotations
 
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.exploration_report_reader.hosting_config_locations import response_header_config_location
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import owns_site_items, page_headers
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import platform_change
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.change_proposals.change_operations import platform_change
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.seo_optimization.technical_seo_checks.web_vitals_diagnosis import (diagnose_cls, diagnose_interaction, diagnose_lcp,
                                                                                     framework_hint, main_thread_blockers,
                                                                                     slowest_interaction)
 from seo_agents.shared.config.web_vitals_thresholds import (CORE_WEB_VITAL, LAB_DIAGNOSTIC, POOR, WEB_VITAL_METRICS,
                                                             classify_metric_value, core_web_vitals_assessment, format_metric_value)
+from seo_agents.shared.exploration_contract import exploration_signals
 
 PERFORMANCE_CHECK_NAME = 'performance'
 DEVICES = ('mobile', 'desktop')
@@ -252,7 +252,7 @@ def budget_and_regression_findings(ctx, perf, out, data):
 def field_data_finding(ctx, perf, out, data):
     field = perf.get('field_data') if isinstance(perf.get('field_data'), dict) else {}
     data['field_status'] = field.get('status') or 'not-collected'
-    if field.get('status') in ('success', 'partial', None) or not owns_site_items(ctx):
+    if field.get('status') in ('success', 'partial', None) or not ctx.reports_site_wide_items():
         return
     reason = field.get('reason') or field.get('error') or 'unknown'
     out.append(advice(ctx, 'performance.field_data', 'No real-user (field) Core Web Vitals for this site: ' + reason + '. Lab results '
@@ -292,7 +292,7 @@ def compression_findings(ctx, perf, advice_rows, site_changes):
 def cache_and_server_response_findings(ctx, perf, out):
     """HTML without CDN caching, static assets with short cache lifetimes, slow server response."""
     http = ctx.get('http') or {}
-    headers = page_headers(ctx)
+    headers = ctx.response_headers()
     if headers and 'html' in str(headers.get('content-type') or 'text/html').lower():
         cache = str(headers.get('cache-control') or '').lower()
         if not ctx.get('origin_is_local') and (not cache or 'no-store' in cache):
@@ -301,7 +301,7 @@ def cache_and_server_response_findings(ctx, perf, out):
                               {'cache-control': headers.get('cache-control')}))
     static = next((o for d in DEVICES for o in (lab_record(perf, d) or {}).get('opportunities') or []
                    if isinstance(o, dict) and o.get('topic') == 'cache_lifetimes'), None)
-    if static and owns_site_items(ctx):
+    if static and ctx.reports_site_wide_items():
         local = ctx.get('origin_is_local')
         out.append(advice(ctx, 'performance.static_cache', ('Static assets are served without long cache lifetimes'
                           + (' by the local server; verify production' if local else '')
@@ -317,10 +317,10 @@ def cache_and_server_response_findings(ctx, perf, out):
 
 
 def font_findings(ctx, perf, out):
-    gaps = (ctx.get('site_gaps') or {}).get('performance_web_vitals') or []
+    gaps = ctx.exploration_gap_codes(exploration_signals.PERFORMANCE_WEB_VITALS_COLLECTOR)
     font_audit = any(o.get('topic') == 'font_display' for d in DEVICES for o in (lab_record(perf, d) or {}).get('opportunities') or []
                      if isinstance(o, dict))
-    if ('no-font-display' in gaps or font_audit) and owns_site_items(ctx):  # site-wide: once
+    if ('no-font-display' in gaps or font_audit) and ctx.reports_site_wide_items():  # site-wide: once
         hint = framework_hint(ctx.get('framework'), 'font')
         out.append(advice(ctx, 'performance.font-display', 'Web fonts block text while loading; add `font-display: swap` (or '
                           '`optional` to also avoid the layout shift when the font arrives) to each @font-face'
@@ -344,6 +344,7 @@ def js_dependency_finding(ctx, out):
 
 
 def check_performance(ctx, prior=None, writer=None):
+    ctx = PageContext.of(ctx, prior or {})
     out, site_changes = [], []
     perf = ctx.get('performance') if isinstance(ctx.get('performance'), dict) else {}
     measured = any(lab_record(perf, d) or field_record(perf, d) for d in DEVICES)

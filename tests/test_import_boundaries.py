@@ -5,6 +5,8 @@ Layers, bottom to top (a package may import only from the layers below it):
     shared/errors                       exception types, exit codes, error reporting; imports workflow_support only
     shared/precondition_verifiers       GitHub / environment / input checks; imports errors (+ workflow_support)
     shared/observability                the agent run log (events, AgentRunLogger, sinks); imports workflow_support + errors only
+    shared/exploration_contract         the exploration data contract both sides of seo_reports/ import (page field record,
+                                        exploration signals); imports nothing else from seo_agents
     shared/config                       models, prompts, signal profiles, tool registry; no stage package
     external_service_clients            OpenRouter LLM, keyword data APIs, TypeSafe Jev, Langfuse tracing; shared/ only
     agent_observability                 starts / ends the logging of one run, instruments tool calls; shared/ + clients,
@@ -132,6 +134,9 @@ RULES = [
     ('seo_agents.shared.errors', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config',
                                              'seo_agents.shared.precondition_verifiers', 'seo_agents.shared.observability')),
     ('seo_agents.shared.precondition_verifiers', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config')),
+    ('seo_agents.shared.exploration_contract', FEATURES + ('seo_agents.external_service_clients', 'seo_agents.shared.config',
+                                                           'seo_agents.shared.errors', 'seo_agents.shared.precondition_verifiers',
+                                                           'seo_agents.shared.observability', 'seo_agents.shared.workflow_support')),
     # ---- seo_optimization: checks never use the article generator; building blocks sit below checks and outputs
     (f'{SO}.on_page_seo_checks', (f'{SO}.new_article_generation',)),
     (f'{SO}.technical_seo_checks', (f'{SO}.new_article_generation',)),

@@ -69,10 +69,15 @@ class _BytesFile:
         pass
 
 
+# How often the serving loop checks for shutdown(): ServedSite.close() waits up to this long for the loop to stop.
+SHUTDOWN_POLL_SECONDS = 0.02
+
+
 def serve_directory(directory, spa=False):
+    """(server, base URL): a ThreadingHTTPServer for `directory` on a free 127.0.0.1 port, served from a daemon thread."""
     port = free_port()
     handler_class = type('Handler', (CleanURLHandler,), {'spa_fallback': spa})
     handler = functools.partial(handler_class, directory=str(directory))
     server = http.server.ThreadingHTTPServer(('127.0.0.1', port), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={'poll_interval': SHUTDOWN_POLL_SECONDS}, daemon=True).start()
     return server, f'http://127.0.0.1:{port}'

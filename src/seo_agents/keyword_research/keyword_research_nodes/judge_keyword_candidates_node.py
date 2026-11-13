@@ -23,11 +23,10 @@ def missing_verdict(candidate, why):
 class JudgeKeywordCandidatesNode:
     """Page loop: verdict per candidate -> KeywordRecord (every candidate is recorded, accepted or not)."""
 
-    name = 'judge'
-
-    def __init__(self, workflow, site_accepted_keywords):
-        """workflow: gives the (lazily built) judge; site_accepted_keywords: where this page's accepts are shared."""
-        self.workflow = workflow
+    def __init__(self, components, site_accepted_keywords):
+        """components: KeywordResearchComponents, gives the (lazily built) judge; site_accepted_keywords: where this
+        page's accepts are shared."""
+        self.components = components
         self.site_accepted_keywords = site_accepted_keywords
 
     def __call__(self, state):
@@ -37,7 +36,7 @@ class JudgeKeywordCandidatesNode:
             return {'fresh_accepts': []}
         why = 'no verdict returned for this keyword'
         try:
-            verdicts = self.workflow.judge.judge(page, state['business'], batch,
+            verdicts = self.components.judge.judge(page, state['business'], batch,
                                                  {c.keyword: evidence[c.keyword] for c in batch if c.keyword in evidence},
                                                  accepted=[r for r in records if slot_of(r)], targets=targets) or []
         except Exception as error:  # noqa: BLE001 - a judge failure is REVIEW, never a silent "no"

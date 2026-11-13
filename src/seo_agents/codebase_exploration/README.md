@@ -54,12 +54,13 @@ python -m seo_agents.codebase_exploration <checkout> --with-llm-agents       # +
 
 3. **write_repo_context**: `RepoContextWriter` writes all 17 results to `seo_reports/repo_context.json`.
 4. **build_site_model**: `SiteModelBuilder` runs the site-model LangGraph
-   ([`site_model/site_model_workflow.py`](site_model/site_model_workflow.py); one class per stage in
-   [`site_model/site_model_stages/`](site_model/site_model_stages/), built by `SiteModelStageFactory`):
+   ([`site_model/site_model_workflow.py`](site_model/site_model_workflow.py) declares every node and edge; one class
+   per stage in [`site_model/site_model_stages/`](site_model/site_model_stages/)):
    acquire (element index, framework route adapters) -> build/serve (`SiteBuilderAndServer`) -> URL manifest ->
    measure each page (`PageRenderer`, fanned out per URL) <-> crawl discovery -> attribute (`SourceLens` +
-   `ServedValueAttributor`, Lighthouse, link checks, live probes) -> LLM gap resolution (`LlmGapResolver`, fanned out
-   per gap) -> assemble. It writes `seo_reports/site_model/` and `seo_reports/exploration/`.
+   `ServedValueAttributor`, Lighthouse, link checks, live probes) -> LLM gap resolution (`LlmGapResolver`, built with
+   the model provider, fanned out per gap) -> assemble. It writes `seo_reports/site_model/` and
+   `seo_reports/exploration/`; the served site is closed once, when the run ends.
 5. **run_deprecated_llm_category_extractors**: only with `SEO_RUN_LLM_AGENTS=1` / `--with-llm-agents`.
 6. **finish**: rewrites `repo_context.json` with the site-model (and deprecated-extractor) summary.
 
@@ -99,20 +100,22 @@ codebase_exploration/
 ├── live_site_measurement/             SiteBuilderAndServer (site_build_and_serve/: SiteServingStrategyFactory,
 │                                      PackageManagerFactory), HttpProbe, PageRenderer, HtmlSummarizer,
 │                                      LighthouseAuditor, LinkChecker, live-site probes
-├── site_model/                        SiteModelWorkflow (graph) + site_model_stages/ (one class per stage,
-│                                      SiteModelStageFactory), UrlManifestBuilder, SourceLens, ServedValueAttributor,
-│                                      SiteModelBuilder (explore_site, site facts), site_model_assembly/ helpers,
-│                                      IssueRanker
-├── llm_gap_resolution/                LlmGapResolver: small-model answers for attribution gaps (validated, cached)
+├── site_model/                        SiteModelWorkflow (every node and edge, served-site lifecycle) +
+│                                      site_model_stages/ (one class per stage), UrlManifestBuilder, SourceLens,
+│                                      ServedValueAttributor, SiteModelBuilder (explore_site), site_model_assembly/
+│                                      helpers, IssueRanker; receives the collectors' results as ExplorationSignals
+│                                      and writes every value as a field record (both in shared/exploration_contract/)
+├── llm_gap_resolution/                LlmGapResolver(model_factory): the gap protocol (tasks, answers, order) with
+│                                      small-model answers for attribution gaps (validated, cached)
 ├── exploration_report_writers/        RepoContextWriter, site_model_writer, ExplorationWriter (+ exploration_shards/:
-│                                      ExplorationShardRegistry, ExplorationShardBuilder), schema validation
+│                                      ExplorationShardBuilder), schema validation
 └── deprecated_llm_category_extractors/  DEPRECATED, opt-in: LlmCategoryExtractionWorkflow + LlmCategoryExtractor
                                        (seven model-written extractors), kept for comparison and tests
 ```
 
 Collaborators are injected through constructors with lazy defaults, so a learner can swap one: e.g.
-`CodebaseExplorationWorkflow(element_index_builder=...)`, `SiteModelStageFactory(stage_collaborators={'build_serve':
-{'url_manifest_builder': ...}})`, `LlmCategoryExtractionWorkflow(category_extractor_factory=...)`,
+`CodebaseExplorationWorkflow(element_index_builder=...)`, `explore_site(..., model_factory=...)` (the gap-resolution
+model provider), `LlmCategoryExtractionWorkflow(category_extractor_factory=...)`,
 `JsxTsxParser(parser_cache=..., visitor_class=...)`, `FrameworkRouteAdapters(adapter_factory=...)`,
 `ElementIndexBuilder(parser_factory=..., data_extractor_factory=...)`, `SiteBuilderAndServer(strategy_factory=...)`,
 `ReactSourceEvaluationEngine(repo, url, module_loader_class=..., ...)` (deprecated offline extractor).

@@ -4,6 +4,7 @@
     fetch_document(url)        fetch + parse one public page once per run (budgeted, robots-aware, cached per run)
     link_status(url)           HEAD/GET status of one outbound link (budgeted)
     mark_unavailable(source, reason)   record that a data source could not be used (shown in the report)
+    discovery_report()         searches, unavailable sources, errors and budgets used (discovery.json)
 
 Budgets come from OffPageSettings, so a run makes a bounded number of polite requests. Every result is stamped with
 its retrieval time so findings keep their provenance.
@@ -82,3 +83,10 @@ class DiscoveryContext:
             return {'url': url, 'status': None, 'error': 'link check budget used up'}
         self.link_checks_used += 1
         return self.page_client.link_status(url)
+
+    def discovery_report(self):
+        """What this run searched, could not use and spent: the 'discovery' section of seo_reports/offpage/."""
+        return {'searches': self.search_log, 'unavailable': self.unavailable, 'errors': self.errors,
+                'existing_links_observed': self.existing_links_observed, 'extras': self.extras,
+                'budgets_used': {'search_queries': self.queries_used, 'page_fetches': self.fetches_used,
+                                 'link_checks': self.link_checks_used}}

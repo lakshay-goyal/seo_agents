@@ -8,6 +8,7 @@ import codecs
 import stat
 from collections import Counter
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 from seo_agents.codebase_exploration.source_code_analysis.page_content.asset_probe import probe_asset
@@ -44,7 +45,18 @@ MANIFESTS = ('routes-manifest.json', 'prerender-manifest.json',
 
 
 def file_roles(path):
-    """Candidate contribution, never a claim that a file has been understood."""
+    """Candidate contribution, never a claim that a file has been understood (a new list on every call)."""
+    return list(file_roles_of_path(path))
+
+
+@lru_cache(maxsize=65536)
+def file_roles_of_path(path):
+    """The roles of a repository-relative path as a tuple, computed once per path (every signal profile asks
+    for the same paths' roles)."""
+    return tuple(_classify_file_roles(path))
+
+
+def _classify_file_roles(path):
     p = PurePosixPath(path.lower())
     name, parts = p.name, set(p.parts)
     roles = []

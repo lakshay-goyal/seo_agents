@@ -15,6 +15,7 @@ import re
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
 from seo_agents.seo_optimization.content_validation.text_tokenization import (CONTENT_CHECK_STOPWORDS,
                                                                              lowercase_ascii_words_without_markup,
+                                                                             lowercase_word_set,
                                                                              lowercase_words_without_markup)
 
 def phrase_count(text, phrase):
@@ -96,7 +97,7 @@ SYNONYMS = {
 
 def keeps_client_terms(text, corpus, name='text'):
     """Reject a synonym the client never uses when the client's own word for it is on the page."""
-    have = set(lowercase_words_without_markup(corpus))
+    have = lowercase_word_set(corpus)
     new = set(lowercase_words_without_markup(text))
     for own, alternatives in SYNONYMS.items():
         if own in have:

@@ -6,7 +6,7 @@ from collections import defaultdict
 import re
 from pathlib import PurePosixPath
 
-from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.page_composition import layout_chain, page_composition
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.page_composition import composition_edges, layout_chain, page_composition
 
 
 class SourceLensContext:
@@ -40,6 +40,7 @@ class SourceLensContext:
                     self.imports[ref['file']][name] = ref.get('resolved') or ref['spec']
         self._meta_cache = {}
         self._compositions = {}
+        self.composition_edges = composition_edges(index)   # shared by every page's composition walk
         self.page_templates = set()
         self.shells = set(index.get('shells') or [])
         self.entry_components = {}
@@ -115,8 +116,8 @@ def composition_for(ctx, page):
     if ctx.fingerprint.get('primary') == 'hugo':
         layouts = hugo_layouts(page, ctx.files) + layouts
     others = ctx.page_templates - {template}
-    page_files = set(page_composition(ctx.index, template, exclude=others))
-    composition = page_composition(ctx.index, template, layouts=layouts, exclude=others)
+    page_files = set(page_composition(ctx.index, template, exclude=others, edges=ctx.composition_edges))
+    composition = page_composition(ctx.index, template, layouts=layouts, exclude=others, edges=ctx.composition_edges)
     # Inheritance parents found through refs (extends/front-matter layout) are shared shells.
     shells = {ref['resolved'] for ref in ctx.index['refs'] if ref['file'] in page_files and ref.get('resolved')
               and ref['kind'] in {'template-include', 'front-matter-layout', 'blade-include', 'hbs-layout', 'liquid-layout', 'razor-layout', 'wp-part'}

@@ -12,6 +12,7 @@ Paths are relative to `src/seo_agents/`. `tests/test_import_boundaries.py` enfor
 | shared | `shared/precondition_verifiers` | `shared/errors`, `shared/workflow_support` | stages, clients, `shared/config` |
 | shared | `shared/observability` | `shared/errors`, `shared/workflow_support` | stages, clients, `shared/config`, `shared/precondition_verifiers` |
 | shared | `shared/config` | other `shared/` layers | stages, clients |
+| shared | `shared/exploration_contract` | standard library only | anything else in `seo_agents` |
 | adapters | `external_service_clients` | `shared/` | any stage package |
 | read side | `exploration_report_reader` | `shared/` | any stage package, clients |
 | step 3 | `codebase_exploration` | clients, `shared/` | every other stage, sandbox, publishing, pipeline |
@@ -26,8 +27,9 @@ Paths are relative to `src/seo_agents/`. `tests/test_import_boundaries.py` enfor
 | composition root | `main.py` | `docker_sandbox`, `shared/` | every stage, reader, pipeline, publishing |
 
 Data flows between stages only through files in `seo_reports/`: step 3 writes them, `exploration_report_reader`
-reads them for steps 4, 5 and 6, and steps 5 and 6 also read `seo_reports/keywords/keyword_map.json` (through the
-reader's `ExplorationReports.keyword_map`).
+reads them for steps 4, 5 and 6 (both sides build and read the page field records and the exploration signals through
+`shared/exploration_contract/`, so the vocabulary of those files is declared once), and steps 5 and 6 also read
+`seo_reports/keywords/keyword_map.json` (through the reader's `ExplorationReports.keyword_map`).
 
 Documented exception (`ALLOWED` in the test): `off_page_seo/off_page_component_factory.py` lazily imports the content
 studio's keyless `DuckDuckGoWebSearch` (`seo_optimization/new_article_generation/duckduckgo_web_search.py`) instead of
@@ -97,7 +99,7 @@ when an argument is omitted. Tests pass fakes, so the suite runs offline.
 | --- | --- | --- |
 | `SeoPipelineOrchestrator` | `(stage_workflow_factory=None)` | `SeoStageWorkflowFactory()` |
 | `CodebaseExplorationWorkflow` | `(github_url, repo_path, *, ..., collector_factory=None)` | `SeoSignalCollectorFactory()` |
-| `KeywordResearchWorkflow` | `(toolkit=None, generator=None, judge=None, *, targets=None, concurrency=None, component_factory=None, page_brief_selector=None, keyword_report_writer=None, site_accepted_keywords=None, node_factory_class=None, verifier=None)` | `KeywordResearchComponentFactory()` builds toolkit / generator / judge lazily; `PageBriefSelector()`, `KeywordReportWriter()`, `SiteAcceptedKeywords()`, `KeywordResearchNodeFactory`, `EnvironmentVerifier()` |
+| `KeywordResearchWorkflow` | `(toolkit=None, generator=None, judge=None, *, targets=None, concurrency=None, component_factory=None, page_brief_selector=None, keyword_report_writer=None, site_accepted_keywords=None, verifier=None)` | `KeywordResearchComponents` (toolkit / generator / judge built lazily by `KeywordResearchComponentFactory()`); `PageBriefSelector()`, `KeywordReportWriter()`, `SiteAcceptedKeywords()`, `EnvironmentVerifier()` |
 | `KeywordToPageAssigner` | `(judge=None, *, ..., primary_keyword_selector=None, page_keyword_plan_builder=None, cannibalization_resolver=None)` | `PrimaryKeywordSelector()`, `PageKeywordPlanBuilder()`, `CannibalizationResolver(judge, thresholds)` |
 | `SeoOptimizationWorkflow` | `(writer=None, checks=None, research=None, studio=None, *, reports_loader=None, page_context_builder=None, site_change_builder=None, report_writer=None, node_factory_class=None)` | `ContentWriter()`, `SeoCheckFactory().create_all_in_run_order()`, `CompetitorResearch()`, `ArticleGenerationPipeline(research)`, `ExplorationReportsLoader()`, `PageContextBuilder()`, `SiteWideChangeBuilder()`, `OnpageReportWriter()`, `SeoOptimizationNodeFactory` |
 | `ContentWriter` | `(model_factory=None, tier=None, attempts=None)` | OpenRouter chat model per tier |
@@ -109,7 +111,7 @@ when an argument is omitted. Tests pass fakes, so the suite runs offline.
 | `BaseEvaluator` / `BaseLlmJudgeEvaluator` | `(settings=None)` / `(judge=None, settings=None)` | `EvaluationSettings.from_environment()`, `LlmJudge(settings)` |
 | `DataForSEOClient` / `GoogleAdsKeywordPlannerClient` / `GoogleSearchConsoleClient` | `(..., verifier=None)` | `EnvironmentVerifier()` (stateless: reads os.environ at call time) |
 | `JevDecisionModelClient` | `(*, api_key, ..., sdk_client=None, payload_log=None)` | TypeSafe SDK client, `PayloadLog(evidence_dir)` |
-| `OffPageSeoWorkflow` | `(*, component_factory=None, strategies=None, now=..., profile_builder=None, report_writer=None, node_factory_class=None, page_client=, web_search=, backlinks=, hunter=, search_console=, analytics=, llm_outreach_writer=, settings=)` | `OffPageComponentFactory()` builds each omitted component lazily; `OpportunityDiscoveryStrategyFactory`, `OffPageNodeFactory` |
+| `OffPageSeoWorkflow` | `(*, component_factory=None, strategies=None, now=..., profile_builder=None, report_writer=None, page_client=, web_search=, backlinks=, hunter=, search_console=, analytics=, llm_outreach_writer=, settings=)` | `OffPageComponentFactory()` builds each omitted component lazily; `OpportunityDiscoveryStrategyFactory`, `TargetSiteProfileBuilder()`, `OffPageReportWriter()` |
 
 `keyword_research/keyword_research_protocols.py` defines the Protocols `ResearchToolkit`, `KeywordGenerator` and `KeywordJudge`;
 any object with those methods can be injected. `docker_sandbox/command_runners/command_runner.py` defines the
@@ -121,8 +123,11 @@ any object with those methods can be injected. `docker_sandbox/command_runners/c
    `seo_optimization/technical_seo_checks/<name>_check.py`. Subclass `BaseSeoCheck`
    (`seo_optimization/seo_check_framework/base_seo_check.py`) and set `name` (node name and result key), `skill`
    (prompt/doc folder), `seo_category`, `uses_model`, `depends_on`, and `run(self, ctx, prior, writer)` returning
-   `check_result_shape.check_result(...)`. `ctx` is the page context from `exploration_report_reader`; `prior` holds
-   earlier check results for that page. Never read client source.
+   `base_seo_check.check_result(...)`. `ctx` is the page context from `exploration_report_reader`; `prior` holds
+   earlier check results for that page; `PageContext.of(ctx, prior)` (`seo_check_framework/page_context.py`) joins
+   them and answers the shared questions (keywords, brand, page type, headers, where a change goes). Propose changes
+   with `make_change(...)`; never edit another check's result (the QA check's `PageChangeProposals` owns every status
+   change after a change is made). Never read client source.
 2. **Register.** Add the class to its category tuple in `seo_check_framework/seo_check_factory.py` and its `name`
    to `CHECK_RUN_ORDER` after every check in `depends_on` and before `'qa'` (QA must stay last).
 3. **Prompt (model checks).** Write `shared/config/prompts/onpage/<skill>/SKILL.md`; `ContentWriter.write(skill,

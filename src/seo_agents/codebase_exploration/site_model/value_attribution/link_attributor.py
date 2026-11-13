@@ -11,6 +11,7 @@ import re
 from seo_agents.codebase_exploration.source_code_analysis.page_content.href_kind_rules import (ACTION_SCHEME_RULE, FRAGMENT_RULE, HrefKindRule, href_kind,
                                                                                          internal_if_own_host_else_absolute)
 from seo_agents.codebase_exploration.site_model.value_attribution.comparable_values import casefolded_unescaped_text_or_empty, urlsplit_path_without_trailing_slash
+from seo_agents.shared.exploration_contract.page_field_record import DATA_OR_TRANSLATION_EDIT_KINDS
 
 LOWERCASE_LINK_AND_BUTTON_TAGS = {'a', 'link', 'nuxtlink', 'nuxt-link', 'routerlink', 'router-link', 'navlink', 'anchor', 'navitem', 'button'}
 LINK_ATTRS = {'href', 'to', 'url', 'link', 'path', 'xlink:href'}
@@ -78,7 +79,7 @@ class LinkAttributor:
         if len(entries) == 1:
             return entries[0]['href_edit'], entries[0]['anchor_edit'] or entries[0]['href_edit'], 0.85
         by_href = self.candidate_finder.search(href, composition, page_files, attr_names=LINK_ATTRS) if href else []
-        by_href = [c for c in by_href if c.get('attr') or c['kind'] in {'json', 'yaml', 'toml', 'markdown', 'i18n'}]
+        by_href = [c for c in by_href if c.get('attr') or c['kind'] in DATA_OR_TRANSLATION_EDIT_KINDS]
         by_anchor = self.candidate_finder.search(anchor, composition, page_files, element_filter=self.is_link_element) if anchor else []
         near = [c for c in by_href if any(a['file'] == c['file'] and abs(a['line'] - c['line']) <= 2 for a in by_anchor)]
         if len(entries) > 1 and not near:

@@ -7,12 +7,9 @@ from urllib.parse import urljoin, urlsplit
 
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.change_proposals import expected_page_preview_renderer
-from seo_agents.exploration_report_reader.page_field_accessors import field_value
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import add_target
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import brand, plan_of
-from seo_agents.seo_optimization.seo_check_framework.page_type_classification import page_type
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
+from seo_agents.shared.exploration_contract.page_field_record import field_value
 
 
 # ====================================================================== 10. social meta (deterministic)
@@ -43,8 +40,7 @@ def og_locale(lang):
 
 def share_image(ctx):
     """og:image must be absolute and ~1200x630 (1.91:1); otherwise it is a client input, not a guess."""
-    og = ctx['head'].get('og') or {}
-    current = field_value(og.get('image'))
+    current = field_value(ctx.social_tag_fields('og').get('image'))
     if current:
         return absolute_share_image_url(ctx, current), None
     for image in ctx['images']:
@@ -56,28 +52,32 @@ def share_image(ctx):
 
 
 def check_social_meta(ctx, prior, writer=None):
-    plan = plan_of(prior)
+    ctx = PageContext.of(ctx, prior)
+    plan = ctx.page_plan()
     title = plan.get('title') or ctx['title']
     description = plan.get('description') or ctx['description']
-    name = brand(ctx, prior)
-    og = ctx['head'].get('og') or {}
-    tw = ctx['head'].get('twitter') or {}
+    name = ctx.brand_name()
+    og = ctx.social_tag_fields('og')
+    tw = ctx.social_tag_fields('twitter')
     og_title = title
     if name and title:
         stripped = re.split(r'\s+[|—–-]\s+' + re.escape(name) + r'\s*$', title)[0]
         og_title = stripped if len(stripped) >= 10 else title
     image, needed = share_image(ctx)
-    expected = [('og:title', og_title), ('og:description', description), ('og:type', 'article' if page_type(ctx, prior) == 'article' else 'website'),
+    expected = [('og:title', og_title), ('og:description', description), ('og:type', 'article' if ctx.page_type() == 'article' else 'website'),
                 ('og:url', ctx['absolute_url'] or ctx['url']), ('og:image', image), ('og:site_name', name),
                 ('og:locale', og_locale(ctx.get('lang'))), ('twitter:card', 'summary_large_image')]
     expected = [(k, e) for k, e in expected if e]
     inputs = []
     changes = []
+    # Without a usable share image the share-image changes wait for the owner (needs_input).
+    image_status = 'needs_input' if needed else 'proposed'
     if not og and not tw:
         # nothing exists yet: one atomic insert (no per-tag + composite duplicates)
-        change = change_operations.make_change(ctx, 'social_meta', 'head.social', None, dict(expected), target=add_target(ctx, 'head.social'),
+        change = change_operations.make_change(ctx, 'social_meta', 'head.social', None, dict(expected), target=ctx.head_insertion_target('head.social'),
                                  op='insert_node', confidence=0.85, html=expected_page_preview_renderer.head_tags(expected),
-                                 rationale='Share preview (Open Graph / X card); social crawlers do not run JavaScript')
+                                 rationale='Share preview (Open Graph / X card); social crawlers do not run JavaScript',
+                                 status=image_status)
         changes.append(change)
     else:
         for key, exp in expected:
@@ -86,15 +86,14 @@ def check_social_meta(ctx, prior, writer=None):
             cur = field_value(cur_field)
             if whitespace_collapsed_text_or_unchanged(cur) == whitespace_collapsed_text_or_unchanged(exp):
                 continue
-            changes.append(change_operations.make_change(ctx, 'social_meta', 'head.' + key.replace(':', '.'), cur, exp,
-                                           target=change_operations.target_of(cur_field, attr='content') or add_target(ctx, 'head.' + key),
+            field = 'head.' + key.replace(':', '.')
+            changes.append(change_operations.make_change(ctx, 'social_meta', field, cur, exp,
+                                           target=change_operations.target_of(cur_field, attr='content') or ctx.head_insertion_target('head.' + key),
                                            op='set_attr' if cur else 'insert_node', confidence=0.8, html=expected_page_preview_renderer.head_tags([(key, exp)]),
-                                           rationale='Share preview (Open Graph / X card)'))
+                                           rationale='Share preview (Open Graph / X card)',
+                                           status=image_status if field == 'head.og.image' else 'proposed'))
     if needed and changes:
         inputs.append(change_operations.client_input(ctx, needed, change=changes[0]['id'], field='head.og.image'))
-        for change in changes:
-            if change['field'] in ('head.social', 'head.og.image') and change['status'] == 'proposed':
-                change['status'] = 'needs_input'
     return check_result(data={'expected': dict(expected)}, changes=changes, client_inputs=inputs)
 
 

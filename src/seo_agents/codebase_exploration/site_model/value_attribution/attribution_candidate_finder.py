@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections import defaultdict
 import re
 
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import value_field_record
 from seo_agents.codebase_exploration.site_model.value_attribution.attribution_edit_records import data_kind, element_edit, parse_src_hint
 from seo_agents.codebase_exploration.site_model.value_attribution.comparable_values import asset_key, casefolded_unescaped_text_or_empty
+from seo_agents.shared.exploration_contract.page_field_record import DATA_OR_TRANSLATION_EDIT_KINDS, field_record
 
 NON_COPY_ATTRS = {'id', 'class', 'classname', 'key', 'href', 'src', 'srcset', 'type', 'rel', 'role', 'for', 'htmlfor', 'style',
                   'target', 'name', 'variant', 'size', 'color', 'as', 'ref', 'slot', 'lang', 'loading', 'width', 'height', 'to'}
@@ -97,7 +97,7 @@ class AttributionCandidateFinder:
                 return 0
             if candidate['file'] in composition:
                 return 1
-            if candidate['kind'] in {'i18n', 'json', 'yaml', 'markdown', 'toml'}:
+            if candidate['kind'] in DATA_OR_TRANSLATION_EDIT_KINDS:
                 return 2
             return 3
         # An ancestor whose descendant text equals the value (e.g. <html> of an empty SPA shell
@@ -161,9 +161,9 @@ class AttributionCandidateFinder:
             edit = data_part
             if template:
                 edit['template'] = {'file': template[1]['file'], 'line': template[1]['line'], 'col': template[1]['col']}
-            return value_field_record(value, 'rendered', edit, 0.75 if template else 0.65, composed=True)
+            return field_record(value, 'rendered', edit, 0.75 if template else 0.65, composed=True)
         element = template[1]
-        return value_field_record(value, 'rendered', element_edit(element, 'computed', via='template with expressions; literal parts match',
+        return field_record(value, 'rendered', element_edit(element, 'computed', via='template with expressions; literal parts match',
                                                                   verify='heuristic'), 0.55, composed=True)
 
     def call_sites(self, file, limit=3):

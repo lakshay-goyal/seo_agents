@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from seo_agents.shared.exploration_contract.page_field_record import SHARD_CONFIDENCE_KEY, SHARD_EDIT_KINDS
+
 EXPLORATION_SCHEMA_VERSION = 'seo-exploration/2.0'
 BASE_ID = 'https://seo-agents.local/schemas/exploration/2.0/'
 
@@ -72,7 +74,7 @@ def json_schema_errors(instance, schema, root=None, path='', errors=None, limit=
 
 
 # ---------------------------------------------------------------- shared definitions (§11 EDIT / FACT / ISSUE)
-REPORT_SCHEMA_EDIT_KINDS = ['literal', 'json', 'yaml', 'toml', 'markdown', 'i18n', 'prop', 'computed', 'add', 'platform']
+REPORT_SCHEMA_EDIT_KINDS = list(SHARD_EDIT_KINDS)
 SCOPES = ['shell', 'layout', 'template', 'data', 'literal']
 DEFS = {
     'edit': {
@@ -89,7 +91,7 @@ DEFS = {
     },
     'fact': {
         'type': 'object', 'required': ['method'],
-        'properties': {'method': {'type': 'string'}, 'conf': {'type': 'number', 'minimum': 0, 'maximum': 1},
+        'properties': {'method': {'type': 'string'}, SHARD_CONFIDENCE_KEY: {'type': 'number', 'minimum': 0, 'maximum': 1},
                        'edit': {'$ref': '#/$defs/edit'}},
     },
     'issue': {

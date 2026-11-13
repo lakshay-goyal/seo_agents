@@ -78,7 +78,7 @@ ONPAGE_VALUE_REPLACING_OPERATIONS = ('set_text', 'set_attr', 'set_json')   # ops
 TITLE_CHARS = (30, 60)
 DESCRIPTION_CHARS = (120, 160)
 H1_CHARS = (20, 70)
-# Change field names (the make_change(...) calls of the checks in seo_optimization/)
+# Change field names: seo_optimization/change_proposals/change_field_meanings.py (CHANGE_FIELD_MEANINGS)
 FIELD_TITLE = 'head.title'
 FIELD_DESCRIPTION = 'head.description'
 FIELD_H1 = 'headings.h1'
@@ -89,7 +89,7 @@ READER_FACING_FIELD_PREFIXES = ('head.title', 'head.description', 'headings.', '
                                 'head.og', 'head.twitter', 'head.social')
 # The owner-supplied-fact marker the checks write on purpose ('[VERIFY: publication date]'): not a placeholder leak.
 OWNER_INPUT_MARKER = '[VERIFY:'
-# seo_optimization/seo_check_framework/prior_check_result_readers.py (RESEARCHED): keyword_plan.source of a page whose
+# seo_optimization/seo_check_framework/page_context.py (RESEARCHED): keyword_plan.source of a page whose
 # keywords came from keyword_map.json (a page without a researched primary gets 'model-hypothesis' instead)
 KEYWORD_SOURCE_RESEARCH = 'keyword-research'
 

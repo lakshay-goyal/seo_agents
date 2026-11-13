@@ -1,9 +1,18 @@
-"""Base class for every SEO check of the optimization stage (run once per selected page, pages in parallel)."""
+"""Base class for every SEO check of the optimization stage (run once per selected page, pages in parallel), and the
+result every check returns (check_result)."""
 
 from __future__ import annotations
 
 from seo_agents.shared.config.llm_model_settings import agent_model
 from seo_agents.shared.config.agent_tool_registry import tools_for
+
+
+def check_result(status='done', data=None, changes=None, errors=None, meta=None, advice=None, client_inputs=None, site_changes=None):
+    """What a check returns for one page: {status, data, changes, advice, client_inputs, site_changes, errors, meta}
+    (missing parts become {} / []). status: done | skipped | failed. Only status, meta, errors and data are written
+    per check to pages/<id>.json; the change lists reach the reports through the QA check."""
+    return {'status': status, 'data': data or {}, 'changes': changes or [], 'advice': advice or [],
+            'client_inputs': client_inputs or [], 'site_changes': site_changes or [], 'errors': errors or [], 'meta': meta or {}}
 
 
 class BaseSeoCheck:
@@ -31,7 +40,8 @@ class BaseSeoCheck:
         return tools_for('onpage.' + self.name)
 
     def run(self, ctx, prior, writer):
-        """ctx: page context (exploration JSON only); prior: earlier check results for the page; writer: ContentWriter."""
+        """ctx: the page's facts (a PageContextBuilder dict or a PageContext); prior: earlier check results for the
+        page; writer: ContentWriter. Returns check_result(...)."""
         raise NotImplementedError
 
     def __repr__(self):

@@ -10,6 +10,9 @@ import re
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_answer_validation import GAP_ANSWER_EDIT_KINDS, EEAT_KEYS
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_prompts import GAP_TASK_PROMPT_LIMITS
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_solver import suggested_urls
+from seo_agents.shared.exploration_contract.page_field_record import (EDIT_KIND_CMS, EDIT_KIND_COMPUTED, EDIT_KIND_I18N,
+                                                                       EDIT_KIND_JSON, EDIT_KIND_LITERAL, EDIT_KIND_MARKDOWN,
+                                                                       EDIT_KIND_TOML, EDIT_KIND_YAML)
 
 # ---------------------------------------------------------------- application
 def _page_item(page, pointer):
@@ -23,17 +26,18 @@ def _page_item(page, pointer):
     return target
 
 
-DATA_SUFFIX = {'json': 'json', 'yml': 'yaml', 'yaml': 'yaml', 'toml': 'toml', 'md': 'markdown', 'mdx': 'markdown', 'po': 'i18n'}
+DATA_SUFFIX = {'json': EDIT_KIND_JSON, 'yml': EDIT_KIND_YAML, 'yaml': EDIT_KIND_YAML, 'toml': EDIT_KIND_TOML, 'md': EDIT_KIND_MARKDOWN,
+               'mdx': EDIT_KIND_MARKDOWN, 'po': EDIT_KIND_I18N}
 
 
 def derive_kind(file, code):
     """Edit kind for a chosen source line, from the file and the line itself (never from the model)."""
     suffix = (file or '').rsplit('.', 1)[-1].lower()
     if re.search(r'(?:^|/)(?:locales?|i18n|lang|messages|translations)/', file or '') and suffix in {'json', 'yml', 'yaml', 'po'}:
-        return 'i18n'
+        return EDIT_KIND_I18N
     if suffix in DATA_SUFFIX:
         return DATA_SUFFIX[suffix]
-    return 'literal' if re.search(r'''(['"`])[^'"`{}$]{2,}\1''', code or '') else 'computed'
+    return EDIT_KIND_LITERAL if re.search(r'''(['"`])[^'"`{}$]{2,}\1''', code or '') else EDIT_KIND_COMPUTED
 
 
 def _apply_attribute_value(task, result, page, answer, method):
@@ -43,12 +47,12 @@ def _apply_attribute_value(task, result, page, answer, method):
         return False
     chosen = next(c for c in task['packet']['candidates'] if c['id'] == answer['candidate'])
     full = next((c for c in task.get('_candidates') or [] if c.get('id') == chosen['id']), chosen)
-    kind = full.get('kind') if full.get('kind') in GAP_ANSWER_EDIT_KINDS else 'literal'
+    kind = full.get('kind') if full.get('kind') in GAP_ANSWER_EDIT_KINDS else EDIT_KIND_LITERAL
     edit = {k: full[k] for k in ('file', 'line', 'col', 'end_line', 'end_col', 'pointer', 'i18n_key', 'attr', 'in_loop',
                                  'template_n', 'data_source', 'scope', 'shared', 'shared_by') if full.get(k) is not None}
     item['edit'] = {'kind': kind, **edit, 'resolved_by': method, 'reason': (answer.get('reason') or '')[:GAP_TASK_PROMPT_LIMITS['REASON_MAX']],
-                    'verify': 'heuristic' if kind == 'computed' else 'grounded'}
-    item['confidence'] = 0.8 if kind != 'computed' else 0.6
+                    'verify': 'heuristic' if kind == EDIT_KIND_COMPUTED else 'grounded'}
+    item['confidence'] = 0.8 if kind != EDIT_KIND_COMPUTED else 0.6
     item.pop('candidates', None)
     item.pop('gap', None)
     return True
@@ -62,10 +66,10 @@ def _apply_explain_computed(task, result, page, answer, method):
         item['gap'] = 'computed-unexplained'  # keep the existing (real) expression location; do not relabel it
         item['gap_reason'] = (answer.get('reason') or '')[:GAP_TASK_PROMPT_LIMITS['REASON_MAX']]
         return False
-    kind = 'cms' if answer.get('origin') == 'runtime' else derive_kind(line['file'], line['code'])
+    kind = EDIT_KIND_CMS if answer.get('origin') == 'runtime' else derive_kind(line['file'], line['code'])
     item['edit'] = {'kind': kind, 'file': line['file'], 'line': line['line'], 'resolved_by': method,
                     'via': (answer.get('value_source') or '')[:GAP_TASK_PROMPT_LIMITS['VALUE_SOURCE_MAX']],
-                    'verify': 'grounded' if kind != 'computed' and item.get('value') and str(item['value']).casefold() in line['code'].casefold() else 'heuristic'}
+                    'verify': 'grounded' if kind != EDIT_KIND_COMPUTED and item.get('value') and str(item['value']).casefold() in line['code'].casefold() else 'heuristic'}
     item['confidence'] = max(item.get('confidence') or 0, 0.7)
     item.pop('gap', None)
     return True

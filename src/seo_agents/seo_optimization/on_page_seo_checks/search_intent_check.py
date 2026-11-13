@@ -10,11 +10,8 @@ from __future__ import annotations
 from seo_agents.seo_optimization.content_validation import answer_shape_checks
 from seo_agents.exploration_report_reader.page_brief_and_facts import page_brief
 from seo_agents.seo_optimization.content_validation.content_policy import CONTENT_PAGE_TYPES, CONTENT_SITE_TYPES
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import (HYPOTHESIS, RESEARCHED,
-                                                                                        researched_plan)
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import site_url_set
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import HYPOTHESIS, RESEARCHED, PageContext
 
 # ====================================================================== 1. search intent (small)
 PAGE_SEARCH_INTENTS = {'informational', 'commercial', 'transactional', 'navigational', 'local'}
@@ -127,8 +124,9 @@ def validate_search_intent_answer(a, *, ctx, urls, plan, fixed, model_keys):
 
 
 def check_intent(ctx, prior, writer):
-    urls = site_url_set(ctx)
-    plan = researched_plan(ctx)
+    ctx = PageContext.of(ctx, prior)
+    urls = ctx.known_site_paths()
+    plan = ctx.researched_plan_with_primary_keyword()
     fixed = researched_fields(plan, urls, ctx['url']) if plan else {}
     packet = search_intent_packet(ctx, plan, fixed)
     model_keys = keyword_fields_the_model_answers(plan, fixed)

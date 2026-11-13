@@ -14,12 +14,8 @@ from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.content_validation import answer_shape_checks
 from seo_agents.seo_optimization.content_validation import number_grounding
 from seo_agents.exploration_report_reader.page_brief_and_facts import numbered_page_facts
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import (brand, intent_check_data,
-                                                                                        keywords_of, plan_of, site_type)
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import numbers_allowed
-from seo_agents.seo_optimization.seo_check_framework.page_type_classification import page_type
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
 # ====================================================================== 5. E-E-A-T / AEO advice (small, optional)
 ADVICE_TOPICS = {'eeat.authorship', 'eeat.experience', 'eeat.expertise', 'eeat.authority', 'eeat.trust', 'eeat.citations',
@@ -32,10 +28,11 @@ ADVICE_SCHEMA = {'type': 'object', 'required': ['advice', 'missing_facts']}
 def check_advice(ctx, prior, writer):
     if os.getenv('SEO_ONPAGE_ADVICE', '1') == '0':
         return check_result(status='skipped', data={'reason': 'SEO_ONPAGE_ADVICE=0'})
-    kind, ptype = site_type(ctx, prior), page_type(ctx, prior)
-    plan, kw, intent = plan_of(prior), keywords_of(prior), intent_check_data(prior)
+    ctx = PageContext.of(ctx, prior)
+    kind, ptype = ctx.site_type(), ctx.page_type()
+    plan, kw, intent = ctx.page_plan(), ctx.target_keywords(), ctx.intent()
     content = content_signals(ctx, plan)
-    packet = {'eeat_observed': ctx['eeat_observed'], 'site_type': kind, 'page_type': ptype, 'brand': brand(ctx, prior),
+    packet = {'eeat_observed': ctx['eeat_observed'], 'site_type': kind, 'page_type': ptype, 'brand': ctx.brand_name(),
               'facts': numbered_page_facts(ctx)[:60], 'profiles': ctx['profiles'], 'topics': sorted(ADVICE_TOPICS),
               'plan': {k: plan.get(k) for k in ('h1', 'direct_answer')},
               'keywords': {'primary': kw['primary'], 'questions': kw['questions'], 'source': kw['source'],
@@ -52,7 +49,7 @@ def check_advice(ctx, prior, writer):
         for i, item in enumerate(a['advice']):
             answer_shape_checks.one_of((item or {}).get('topic'), ADVICE_TOPICS, f'advice[{i}].topic')
             answer_shape_checks.text_length(item.get('text'), 10, 300, f'advice[{i}].text')
-            number_grounding.require_numbers_grounded(item['text'], ctx['corpus'], f'advice[{i}].text', numbers_allowed(ctx))
+            number_grounding.require_numbers_grounded(item['text'], ctx['corpus'], f'advice[{i}].text', ctx.numbers_allowed_without_source())
             if personal and re.search(r'(?i)author box|last[- ]updated|byline', item['text']):
                 raise ValueError(f'advice[{i}]: a personal {ptype} page needs no author box / "last updated" line')
             if item['topic'] == 'aeo.faq_schema' and not content['has_faq']:

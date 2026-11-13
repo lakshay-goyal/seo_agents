@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from seo_agents.codebase_exploration.site_model.source_lens.js_metadata_literal_parser import string_at
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import value_field_record
+from seo_agents.shared.exploration_contract.page_field_record import field_record
 
 
 # Flat metadata keys (Next `metadata`, Nuxt useSeoMeta) -> head field.
@@ -65,7 +65,7 @@ def _apply_bare_title_value(api, value, offset, file, rank, offer):
     if api == 'setTitle':
         offer_value('title', value, file, offset, rank, offer, api)
     elif api.startswith('function-'):
-        offer('title', value_field_record(None, 'source-expression', {'kind': 'computed', 'file': file, 'line': value['line'] + offset, 'via': api}, 0.3), {'file': file})
+        offer('title', field_record(None, 'source-expression', {'kind': 'computed', 'file': file, 'line': value['line'] + offset, 'via': api}, 0.3), {'file': file})
 
 
 def _apply_angular_meta_tag(api, obj, offset, file, rank, offer):
@@ -123,14 +123,14 @@ def _apply_robots_object(api, obj, offset, file, offer):
                  ('follow' if v.get('__expr__') == 'true' else 'nofollow') if k == 'follow' else None
                  for k, v in robots.items() if isinstance(v, dict) and k in {'index', 'follow'}]
         if any(parts):
-            offer('robots', value_field_record(', '.join(p for p in parts if p), 'source-literal', {'kind': 'literal', 'file': file, 'line': robots['line'] + offset, 'via': api}, 0.85), {'file': file})
+            offer('robots', field_record(', '.join(p for p in parts if p), 'source-literal', {'kind': 'literal', 'file': file, 'line': robots['line'] + offset, 'via': api}, 0.85), {'file': file})
 
 
 def value_field(value, file, offset, api):
     if '__str__' in value:
-        return value_field_record(value['__str__'], 'source-literal', {'kind': 'literal', 'file': file, 'line': value['line'] + offset,
+        return field_record(value['__str__'], 'source-literal', {'kind': 'literal', 'file': file, 'line': value['line'] + offset,
                                   'col': value.get('col', 0), 'via': api}, 0.95)
-    return value_field_record(None, 'source-expression', {'kind': 'computed', 'file': file, 'line': value['line'] + offset, 'via': api + ': ' + value['__expr__'][:120]}, 0.3)
+    return field_record(None, 'source-expression', {'kind': 'computed', 'file': file, 'line': value['line'] + offset, 'via': api + ': ' + value['__expr__'][:120]}, 0.3)
 
 
 def offer_value(key, value, file, offset, rank, offer, api):

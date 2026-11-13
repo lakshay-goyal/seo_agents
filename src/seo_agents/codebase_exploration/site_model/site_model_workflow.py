@@ -1,41 +1,48 @@
-"""SiteModelWorkflow: the site-model LangGraph (doc §11) wired from the stages in site_model_stages/.
+"""SiteModelWorkflow: explore one repository snapshot with these settings and this model provider -> the site model.
 
-Map-reduce fan-out with `Send`:
+`SiteModelWorkflow(config, model_factory=None).run(snapshot)` returns {'index', 'site', 'pages'}. Every node and edge of
+the site-model LangGraph (doc §11) is declared in `build_graph`, with map-reduce fan-out through `Send`:
 
   acquire -> build_serve -> url_manifest -+-> measure_page (Send per URL) -> discover -+-> measure_page (next crawl wave)
                                           |                                           +-> attribute
                                           +-> attribute (source-only)
-  attribute -+-> gap_worker (Send per task) -> assemble -> END
+  attribute -+-> gap_worker (Send per gap task) -> assemble -> END
              +-> assemble (no gaps / no model)
 
-    AcquireStage        RepositorySnapshotTool, FrameworkDetector, ElementIndexBuilder, RouteDiscoveryTool,
-                        FrameworkRouteAdapters (+ LlmGapResolver.learn_route_adapter for unknown stacks)
-    BuildServeStage     SiteBuilderAndServer, UrlManifestBuilder, PageRenderer
-    UrlManifestStage    UrlManifestBuilder
-    MeasurePageStage    PageRenderer
-    CrawlDiscoveryStage (pure Python)
-    AttributionStage    UrlManifestBuilder, SourceLens, ServedValueAttributor, Lighthouse / link checks / probes, LlmGapResolver.build_tasks
-    LlmGapResolutionStage  LlmGapResolver.solve   (graph node 'gap_worker')
-    AssembleStage       LlmGapResolver.apply, site_model_assembly/ helpers, site_facts_and_planning_index.site_facts /
-                        planning_index, site_model_writer, ExplorationWriter
+    acquire       AcquireStage         RepositorySnapshotTool, FrameworkDetector, ElementIndexBuilder, RouteDiscoveryTool,
+                                       FrameworkRouteAdapters (+ LlmGapResolver.learn_route_adapter for unknown stacks)
+    build_serve   BuildServeStage      SiteBuilderAndServer, UrlManifestBuilder, PageRenderer
+    url_manifest  UrlManifestStage     UrlManifestBuilder
+    measure_page  MeasurePageStage     PageRenderer
+    discover      CrawlDiscoveryStage  (pure Python)
+    attribute     AttributionStage     UrlManifestBuilder, SourceLens, ServedValueAttributor, Lighthouse / link checks /
+                                       probes, LlmGapResolver.build_tasks
+    gap_worker    resolve_gap_work_item  LlmGapResolver.resolve_work_item (the only model calls)
+    assemble      AssembleStage        LlmGapResolver.apply_resolutions / report, site_model_assembly/ helpers,
+                                       site_model_writer, ExplorationWriter
 
-This module holds only the graph: the Send routers (fan_out_measure, fan_out_gaps), the per-node timer, the edges,
-concurrency and opt-in checkpointing. One LlmGapResolver instance is shared by every stage that needs it:
-SiteModelStageFactory(gap_resolver) builds the stages around it and `SiteModelWorkflow(config, gap_resolver=...)`
-lets a caller inject its own. Every deterministic tool of a stage is a constructor parameter too (default created on
-use); `SiteModelStageFactory(stage_collaborators={'acquire': {'snapshot_tool': ...}})` passes them in.
+One LlmGapResolver, built with the model provider, owns the whole gap protocol (tasks, work items, answers, order).
+The workflow owns the run's resources: every site BuildServeStage serves is closed exactly once when the run ends
+(even when a node fails), and so is the opt-in checkpoint connection (SEO_CHECKPOINT).
 """
 
 from __future__ import annotations
 
 import os
+import time
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
-from seo_agents.codebase_exploration.site_model.site_model_stages.crawl_discovery_stage import MAX_WAVES
-from seo_agents.codebase_exploration.site_model.site_model_stages.site_model_stage_factory import SiteModelStageFactory
+from seo_agents.codebase_exploration.llm_gap_resolution.llm_gap_resolver import LlmGapResolver
+from seo_agents.codebase_exploration.site_model.site_model_stages.acquire_stage import AcquireStage
+from seo_agents.codebase_exploration.site_model.site_model_stages.assemble_stage import AssembleStage
+from seo_agents.codebase_exploration.site_model.site_model_stages.attribution_stage import AttributionStage
+from seo_agents.codebase_exploration.site_model.site_model_stages.build_serve_stage import BuildServeStage
+from seo_agents.codebase_exploration.site_model.site_model_stages.crawl_discovery_stage import MAX_WAVES, CrawlDiscoveryStage
+from seo_agents.codebase_exploration.site_model.site_model_stages.measure_page_stage import MeasurePageStage
 from seo_agents.codebase_exploration.site_model.site_model_stages.site_model_state import SiteModelState
+from seo_agents.codebase_exploration.site_model.site_model_stages.url_manifest_stage import UrlManifestStage
 from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.step_logger import log
 
@@ -51,52 +58,17 @@ def fan_out_measure(state):
                                   'timeout': config['timeout']}) for path, level, url in frontier]
 
 
-def fan_out_gaps(state):
-    """Router after attribute: one Send('gap_worker') per gap task, else 'assemble'."""
-    tasks = state.get('tasks') or []
-    if not tasks:
-        return 'assemble'  # edge case from the doc: no gaps -> straight to assemble
-    family = state['fingerprint'].get('family')
-    return [Send('gap_worker', {'task': task, 'family': family, 'index': position}) for position, task in enumerate(tasks)]
-
-
-def timed(name, node):
-    """Wrap a stage so its wall time is added to config['_timings'][name] (written to site.json)."""
-    import time
+def timed(name, node, timings):
+    """Wrap a node so its wall time is added to timings[name] (copied into site.json by the assemble node)."""
 
     def run(state):
         begun = time.perf_counter()
         try:
             return node(state)
         finally:
-            config = state.get('config') if isinstance(state, dict) and 'config' in state else None
-            if config is not None:
-                timings = config.setdefault('_timings', {})
-                timings[name] = round(timings.get(name, 0) + time.perf_counter() - begun, 3)
+            timings[name] = round(timings.get(name, 0) + time.perf_counter() - begun, 3)
     run.__name__ = name
     return run
-
-
-def build_site_graph(checkpointer=None, stages=None):
-    """acquire -> build_serve -> url_manifest -(Send)-> measure_page <-> discover -> attribute -(Send)-> gap_worker -> assemble.
-
-    stages: the stage objects in run order (default: a fresh SiteModelStageFactory().create_all_in_run_order())."""
-    if stages is None:
-        stages = SiteModelStageFactory().create_all_in_run_order()
-    graph = StateGraph(SiteModelState)
-    for stage in stages:
-        # timed() adds the stage's wall time to site.json; logged_workflow_node() records it as a 'workflow_node' span.
-        graph.add_node(stage.name, logged_workflow_node('site_model', stage.name, timed(stage.name, stage)))
-    graph.add_edge(START, 'acquire')
-    graph.add_edge('acquire', 'build_serve')
-    graph.add_edge('build_serve', 'url_manifest')
-    graph.add_conditional_edges('url_manifest', fan_out_measure, ['measure_page', 'attribute'])
-    graph.add_edge('measure_page', 'discover')
-    graph.add_conditional_edges('discover', fan_out_measure, ['measure_page', 'attribute'])
-    graph.add_conditional_edges('attribute', fan_out_gaps, ['gap_worker', 'assemble'])
-    graph.add_edge('gap_worker', 'assemble')
-    graph.add_edge('assemble', END)
-    return graph.compile(checkpointer=checkpointer) if checkpointer is not None else graph.compile()
 
 
 def graph_concurrency(config):
@@ -128,50 +100,81 @@ def checkpointer_from_env():
         return None, None
 
 
-def run_site_graph(config, snapshot=None, stages=None):
-    """Run the compiled graph once; close every served site and the checkpoint connection; return the model.
-
-    stages: the stage objects in run order (default: one fresh set from SiteModelStageFactory, shared by both
-    compile attempts)."""
-    if stages is None:
-        stages = SiteModelStageFactory().create_all_in_run_order()
-    concurrency = graph_concurrency(config)
-    state = {'config': config}
-    if snapshot is not None:
-        state['snapshot'] = snapshot
-    checkpointer, connection = checkpointer_from_env()
-    run_config = {'max_concurrency': concurrency, 'recursion_limit': 2 * MAX_WAVES + 30}
-    if checkpointer is not None:
-        run_config['configurable'] = {'thread_id': os.getenv('SEO_CHECKPOINT_THREAD') or str(config.get('root'))}
-    try:
-        try:
-            result = build_site_graph(checkpointer, stages).invoke(state, config=run_config)
-        except (TypeError, ValueError) as error:
-            if checkpointer is None or 'serializ' not in str(error).lower():
-                raise
-            log('checkpoint serialisation failed; re-running without resume')
-            run_config.pop('configurable', None)
-            result = build_site_graph(stages=stages).invoke(state, config=run_config)
-    finally:
-        for served in config.pop('_served', []):
-            served.close()
-        if connection is not None:
-            connection.close()
-    return result['model']
-
-
 class SiteModelWorkflow:
-    """The site-model LangGraph: `SiteModelWorkflow(config).run(snapshot)` -> {'index', 'site', 'pages'}.
+    """The site-model LangGraph: `SiteModelWorkflow(config, model_factory).run(snapshot)` -> {'index', 'site', 'pages'}.
 
-    Stages (one class each in site_model_stages/, built by SiteModelStageFactory): AcquireStage, BuildServeStage,
-    UrlManifestStage, MeasurePageStage, CrawlDiscoveryStage, AttributionStage, LlmGapResolutionStage, AssembleStage.
-    Tools per stage: shared/config/agent_tool_registry.py.
+    config         the settings dict from site_model_settings.resolve_site_model_settings()
+    model_factory  the model provider of every gap task and learned route adapter (default: the OpenRouter models)
+    Tools per node: shared/config/agent_tool_registry.py ('site_model.<node name>').
     """
 
-    def __init__(self, config, gap_resolver=None, stage_factory=None):
-        """stage_factory builds the stages in run order (default: SiteModelStageFactory(gap_resolver))."""
+    def __init__(self, config, model_factory=None):
         self.config = config
-        self.stages = (stage_factory or SiteModelStageFactory(gap_resolver)).create_all_in_run_order()
+        self.gap_resolver = LlmGapResolver(model_factory)
+
+    def build_graph(self, checkpointer=None, served_sites=None, timings=None):
+        """The compiled graph: every node and edge of one run.
+
+        served_sites  list the build_serve node appends each served site to (the caller closes them)
+        timings       {node name: seconds} the timed nodes add to; the assemble node writes it to site.json"""
+        served_sites = [] if served_sites is None else served_sites
+        timings = {} if timings is None else timings
+        # (node name, node, timed?): a per-item node reached through Send (measure_page, gap_worker) is not timed.
+        nodes = (('acquire', AcquireStage(self.gap_resolver), True),
+                 ('build_serve', BuildServeStage(served_sites), True),
+                 ('url_manifest', UrlManifestStage(), True),
+                 ('measure_page', MeasurePageStage(), False),
+                 ('discover', CrawlDiscoveryStage(), True),
+                 ('attribute', AttributionStage(self.gap_resolver), True),
+                 ('gap_worker', self.resolve_gap_work_item, False),
+                 ('assemble', AssembleStage(self.gap_resolver, timings), True))
+        graph = StateGraph(SiteModelState)
+        for name, node, is_timed in nodes:
+            # logged_workflow_node() records each node run as a 'workflow_node' span of the agent run log.
+            graph.add_node(name, logged_workflow_node('site_model', name, timed(name, node, timings) if is_timed else node))
+        graph.add_edge(START, 'acquire')
+        graph.add_edge('acquire', 'build_serve')
+        graph.add_edge('build_serve', 'url_manifest')
+        graph.add_conditional_edges('url_manifest', fan_out_measure, ['measure_page', 'attribute'])
+        graph.add_edge('measure_page', 'discover')
+        graph.add_conditional_edges('discover', fan_out_measure, ['measure_page', 'attribute'])
+        graph.add_conditional_edges('attribute', self.fan_out_gaps, ['gap_worker', 'assemble'])
+        graph.add_edge('gap_worker', 'assemble')
+        graph.add_edge('assemble', END)
+        return graph.compile(checkpointer=checkpointer) if checkpointer is not None else graph.compile()
+
+    def fan_out_gaps(self, state):
+        """Router after attribute: one Send('gap_worker') per gap task, else 'assemble' (no gaps, or no model)."""
+        work_items = self.gap_resolver.work_items(state.get('tasks') or [], state['fingerprint'].get('family'))
+        return [Send('gap_worker', item) for item in work_items] or 'assemble'
+
+    def resolve_gap_work_item(self, item):
+        """Node 'gap_worker' (one per gap task): the validated model answer, merged into state['resolutions']."""
+        return {'resolutions': [self.gap_resolver.resolve_work_item(item)]}
 
     def run(self, snapshot=None):
-        return run_site_graph(self.config, snapshot=snapshot, stages=self.stages)
+        """Run the graph once (snapshot: an already captured repository snapshot) and return the site model.
+        Every served site and the checkpoint connection are closed when the run ends, also after a failure."""
+        state = {'config': self.config}
+        if snapshot is not None:
+            state['snapshot'] = snapshot
+        run_config = {'max_concurrency': graph_concurrency(self.config), 'recursion_limit': 2 * MAX_WAVES + 30}
+        served_sites, timings = [], {}
+        checkpointer, connection = checkpointer_from_env()
+        if checkpointer is not None:
+            run_config['configurable'] = {'thread_id': os.getenv('SEO_CHECKPOINT_THREAD') or str(self.config.get('root'))}
+        try:
+            try:
+                result = self.build_graph(checkpointer, served_sites, timings).invoke(state, config=run_config)
+            except (TypeError, ValueError) as error:
+                if checkpointer is None or 'serializ' not in str(error).lower():
+                    raise
+                log('checkpoint serialisation failed; re-running without resume')
+                run_config.pop('configurable', None)
+                result = self.build_graph(None, served_sites, timings).invoke(state, config=run_config)
+        finally:
+            for served in served_sites:
+                served.close()
+            if connection is not None:
+                connection.close()
+        return result['model']

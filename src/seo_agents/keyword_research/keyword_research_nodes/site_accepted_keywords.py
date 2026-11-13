@@ -4,8 +4,8 @@ The page loops of different pages run in parallel threads (ResearchLoopNode). Ju
 records after each iteration; GenerateKeywordCandidatesNode reads them back so the generator sees this page's accepts plus every
 other page's accepts so far and avoids proposing their intents again (anti-cannibalization).
 
-This used to be a dict + Lock hidden inside KeywordResearchWorkflow; it is now one object the node factory hands
-to exactly the two nodes that use it. KeywordResearchWorkflow.run() clears it at the start of every run.
+KeywordResearchWorkflow.build_page_loop() hands this one object to exactly the two nodes that use it;
+KeywordResearchWorkflow.run() clears it at the start of every run.
 """
 
 from __future__ import annotations

@@ -142,7 +142,7 @@ AGENT_TOOLS = {
     'codebase_exploration.site_model': ('site_model_builder',),
     'codebase_exploration.deprecated_llm_category_extractors': ('source_context', 'element_index'),
 
-    # ---- site model workflow stages (codebase_exploration/site_model/site_model_stages/, wired in site_model_workflow.py)
+    # ---- site model workflow nodes (declared in codebase_exploration/site_model/site_model_workflow.py)
     'site_model.acquire': ('repository_snapshot', 'framework_detection', 'element_index', 'route_discovery',
                 'framework_route_adapters'),
     'site_model.build_serve': ('site_builder_and_server', 'url_manifest', 'page_renderer'),

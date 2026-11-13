@@ -15,11 +15,11 @@ from dataclasses import dataclass
 import re
 
 from seo_agents.seo_optimization.change_proposals import change_operations
-from seo_agents.exploration_report_reader.page_field_accessors import field_value
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import platform_change
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.change_proposals.change_operations import platform_change
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.seo_optimization.technical_seo_checks.robots_txt_parsing import parse_robots_txt_with_diagnostics
+from seo_agents.shared.exploration_contract import exploration_signals
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
 
 CRAWLABILITY_CHECK_NAME = 'crawlability'
@@ -76,11 +76,6 @@ def robots_or_sitemap_file_presence_state(entry):
     return rule.state if rule else None
 
 
-def exploration_gap_codes(ctx, agent):
-    """The gap codes (strings) the exploration `agent` reported for the site (ctx['site_gaps'][agent])."""
-    return [g for g in list_or_empty(dict_or_empty(ctx.get('site_gaps')).get(agent)) if isinstance(g, str)]
-
-
 def _head_links(ctx):
     return [l for l in list_or_empty(ctx.get('head_links')) if isinstance(l, dict)]
 
@@ -89,20 +84,6 @@ def _rels(link):
     rel = link.get('rel')
     rel = ' '.join(rel) if isinstance(rel, list) else rel if isinstance(rel, str) else ''
     return set(rel.lower().split())
-
-
-def emits_site_items(ctx):
-    """Site-wide advice once per run: on the ctx LoadReportsNode marked `site_items_owner` (home page if selected, else the
-    first selected page). Fallback when the key is absent: the home page, or the first model URL when '/' is not in the model."""
-    if 'site_items_owner' in ctx:
-        return bool(ctx.get('site_items_owner'))
-    if ctx.get('is_home'):
-        return True
-    pages = dict_or_empty(ctx.get('site_pages'))
-    if '/' in pages or not pages:
-        return False
-    urls = sorted(u for u in pages if isinstance(u, str))
-    return bool(urls) and ctx.get('url') == urls[0]
 
 
 # ---------------------------------------------------------------- robots.txt
@@ -150,7 +131,7 @@ def robots_txt_site_wide_advice(ctx, parsed, blocked_assets, ai, advice):
         advice.append(change_operations.advice(ctx, CRAWLABILITY_CHECK_NAME, 'crawl.robots_crawl_delay', 'robots.txt sets Crawl-delay; Google ignores it (Bing/Yandex '
                                  'slow down). Remove it unless the server truly needs throttling.', impact='low',
                                  evidence={'crawl_delay': parsed['crawl_delays'][:5]}))
-    if 'no-ai-crawler-policy' in exploration_gap_codes(ctx, 'ai_search_readiness'):
+    if 'no-ai-crawler-policy' in ctx.exploration_gap_codes(exploration_signals.AI_SEARCH_READINESS_COLLECTOR):
         advice.append(change_operations.advice(ctx, CRAWLABILITY_CHECK_NAME, 'crawl.ai_crawlers', 'robots.txt has no explicit AI crawler policy. Decide per bot '
                                  '(GPTBot, ClaudeBot, PerplexityBot, Google-Extended, CCBot, Applebot-Extended): allow for AI '
                                  'search visibility, or disallow to opt out of training; today they inherit the `*` rules.',
@@ -272,13 +253,13 @@ def platform_findings(ctx, site_changes, data):
     links = _head_links(ctx)
     has_icon = any(_rels(l) & {'icon', 'shortcut', 'apple-touch-icon'} for l in links)
     data['favicon'] = has_icon if links else None
-    if 'no-favicon' in exploration_gap_codes(ctx, 'mobile_parity') or (links and not has_icon):
+    if 'no-favicon' in ctx.exploration_gap_codes(exploration_signals.MOBILE_PARITY_COLLECTOR) or (links and not has_icon):
         site_changes.append(_site_change(
             'platform.favicon', None, '<link rel="icon" href="/favicon.ico" sizes="any"> + <link rel="icon" type="image/svg+xml" '
             'href="/icon.svg"> + <link rel="apple-touch-icon" href="/apple-touch-icon.png"> (files in the static output)',
             where='static output (public/) + the shared <head>', hosting=hosting, change_id='chg_favicon', impact='low',
             rationale='No favicon: search results and browser tabs show a generic icon (Google shows the site favicon in results)'))
-    if 'no-404' in exploration_gap_codes(ctx, 'canonicals_redirects') and not _soft_404(ctx):
+    if 'no-404' in ctx.exploration_gap_codes(exploration_signals.CANONICALS_REDIRECTS_COLLECTOR) and not _soft_404(ctx):
         site_changes.append(_site_change(
             'platform.custom_404', None, 'A custom 404 page (helpful links + search) served with HTTP status 404 for unknown URLs',
             where='static output 404.html / framework not-found route + hosting fallback', hosting=hosting,
@@ -310,7 +291,7 @@ def page_findings(ctx, advice, data):
     match = PAGINATED.search(url)
     number = next((int(g) for g in (match.groups() if match else ()) if g), None)
     if number and number > 1:
-        canonical = field_value(dict_or_empty(ctx.get('head')).get('canonical'))
+        canonical = ctx.head_field_value('canonical')
         if isinstance(canonical, str) and canonical:
             path = re.sub(r'^(?:https?:)?//[^/]+', '', canonical) or '/'
             first = PAGINATED.sub('', url) or '/'
@@ -328,8 +309,9 @@ def _site_change(field, current, value_, *, where, hosting, change_id, impact, r
 
 
 def check_crawlability(ctx, prior=None, writer=None):
+    ctx = PageContext.of(ctx, prior or {})
     advice, site_changes, data = [], [], {}
-    once = emits_site_items(ctx)
+    once = ctx.reports_site_wide_items()
     robots_txt_policy_findings(ctx, advice, site_changes, data, once)
     sitemap_findings(ctx, advice, data, once)
     host_findings(ctx, advice, site_changes, data, once)

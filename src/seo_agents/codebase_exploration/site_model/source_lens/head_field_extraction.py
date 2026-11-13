@@ -16,7 +16,8 @@ from seo_agents.codebase_exploration.site_model.source_lens.edit_insertion_point
 from seo_agents.codebase_exploration.site_model.source_lens.element_tree_queries import ancestor_tag, literal_attr
 from seo_agents.codebase_exploration.site_model.source_lens.js_metadata_literal_parser import metadata_objects
 from seo_agents.codebase_exploration.site_model.source_lens.metadata_api_application import apply_metadata
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import edit_of, value_field_record
+from seo_agents.codebase_exploration.site_model.source_lens.element_edit_references import edit_of
+from seo_agents.shared.exploration_contract.page_field_record import field_record
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
 
 
@@ -87,8 +88,8 @@ HEAD_ELEMENT_RULES_IN_PRIORITY_ORDER = (
 
 
 def head_fields(ctx, page, resolver, elements, in_head, front):
-    head = {'title': value_field_record(), 'description': value_field_record(), 'canonical': value_field_record(), 'robots': value_field_record(), 'lang': value_field_record(),
-            'viewport': value_field_record(), 'og': {}, 'twitter': {}, 'hreflang': [], 'json_ld': [], 'keywords': value_field_record()}
+    head = {'title': field_record(), 'description': field_record(), 'canonical': field_record(), 'robots': field_record(), 'lang': field_record(),
+            'viewport': field_record(), 'og': {}, 'twitter': {}, 'hreflang': [], 'json_ld': [], 'keywords': field_record()}
     best = {}
 
     def offer(key, value, element=None):
@@ -127,7 +128,7 @@ def head_fields(ctx, page, resolver, elements, in_head, front):
             if composite and composite.get('edit', {}).get('kind') == 'markdown':
                 best[key] = (2, composite)
             elif key not in best:
-                best[key] = (2, value_field_record(value, 'front-matter', edit, 0.7, note='front matter value; the layout may decorate it'))
+                best[key] = (2, field_record(value, 'front-matter', edit, 0.7, note='front matter value; the layout may decorate it'))
     for key, (_, value) in best.items():
         if ':' in key:
             group, name = key.split(':', 1)
@@ -136,7 +137,7 @@ def head_fields(ctx, page, resolver, elements, in_head, front):
             head[key] = value
     head['add_target'] = add_location(ctx, page, resolver)  # where to add any missing head tag (og:*, canonical, ...)
     if head['description']['value'] is None and head['description']['edit'] is None:
-        head['description'] = value_field_record(None, 'none', add_location(ctx, page, resolver), 0.6)
+        head['description'] = field_record(None, 'none', add_location(ctx, page, resolver), 0.6)
     if head['title']['value'] is None and head['title']['edit'] is None:
-        head['title'] = value_field_record(None, 'none', add_location(ctx, page, resolver), 0.6)
+        head['title'] = field_record(None, 'none', add_location(ctx, page, resolver), 0.6)
     return head

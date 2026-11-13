@@ -8,13 +8,11 @@ import re
 from urllib.parse import urlsplit
 
 from seo_agents.seo_optimization.change_proposals import change_operations
-from seo_agents.exploration_report_reader.page_field_accessors import field_value
 from seo_agents.exploration_report_reader.hosting_config_locations import (REDIRECT_CONFIG_LOCATION_BY_HOSTING,
                                                                      SOFT_404_FIX_LOCATION_BY_HOSTING)
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import add_target, platform_change
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import owns_site_items
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.change_proposals.change_operations import platform_change
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.seo_optimization.technical_seo_checks.indexability_check import intentional_noindex, is_noindex, meta_and_header_robots_directives_with_noindex, parse_robots_directives_for_agent
 
 # ====================================================================== 8. technical (deterministic)
@@ -55,8 +53,7 @@ def same_url(found, expected, policy):
 
 
 def canonical_change(ctx, served, noindex, changes, inputs):
-    head = ctx.get('head') or {}
-    canonical = field_value(head.get('canonical'))
+    canonical = ctx.head_field_value('canonical')
     canonical = canonical.strip() if isinstance(canonical, str) and canonical.strip() else None
     policy = slash_policy(served)
     path = expected_path(ctx.get('url') or '/', policy)
@@ -64,7 +61,7 @@ def canonical_change(ctx, served, noindex, changes, inputs):
     origin = None if ctx.get('origin_is_local') else ctx.get('origin')
     if noindex:
         return (origin + path) if origin else None  # noindex + canonical conflict is reported by indexability
-    target = change_operations.target_of(head.get('canonical'), attr='href') or add_target(ctx, 'technical.canonical')
+    target = ctx.head_field_change_target('canonical', attr='href') or ctx.head_insertion_target('technical.canonical')
     op = 'set_attr' if canonical else 'insert_node'
     if origin:
         expected = origin.rstrip('/') + path
@@ -202,25 +199,25 @@ def slug_problems(url):
     return problems
 
 
-def robots_meta_change(ctx, head, url, changes):
+def robots_meta_change(ctx, url, changes):
     """Drop noindex from the robots meta tag of a page meant to rank."""
-    robots = field_value(head.get('robots')) or ''
+    robots = ctx.head_field_value('robots') or ''
     # Only the meta tag is changed here; a noindex sent only in X-Robots-Tag is a hosting fix (indexability).
     if is_noindex(parse_robots_directives_for_agent(robots)) and not intentional_noindex(url):
         changes.append(change_operations.make_change(ctx, 'technical', 'technical.robots', robots, robots_value(robots),
-                                       target=change_operations.target_of(head.get('robots'), attr='content'), op='set_attr', confidence=0.8,
+                                       target=ctx.head_field_change_target('robots', attr='content'), op='set_attr', confidence=0.8,
                                        rationale='A page meant to rank is noindexed'))
 
 
-def html_lang_change(ctx, head, changes):
+def html_lang_change(ctx, changes):
     """Declare <html lang> when it is missing (Content-Language header, page lang, else 'en')."""
-    if not field_value(head.get('lang')):
+    if not ctx.head_field_value('lang'):
         headers = (ctx.get('http') or {}).get('headers') if isinstance((ctx.get('http') or {}).get('headers'), dict) else {}
         lang = str(headers.get('content-language') or '').split(',')[0].strip() or ctx.get('lang') or 'en'
-        target = change_operations.target_of(head.get('lang'), attr='lang')
+        target = ctx.head_field_change_target('lang', attr='lang')
         status = 'proposed'
         if target is None:
-            target = add_target(ctx, 'technical.lang')
+            target = ctx.head_insertion_target('technical.lang')
             if target is not None:
                 target = {**target, 'attr': 'lang', 'placement': '<html lang>'}
                 target['key'] = (target.get('key') or '') + '|html-lang'
@@ -229,13 +226,13 @@ def html_lang_change(ctx, head, changes):
                                        confidence=0.8, rationale='Declare the content language on the <html> element'))
 
 
-def viewport_change(ctx, head, changes):
+def viewport_change(ctx, changes):
     """A mobile-friendly, zoomable viewport meta tag when the current one is missing or blocks zoom."""
-    viewport = field_value(head.get('viewport'))
+    viewport = ctx.head_field_value('viewport')
     problem = viewport_problem(viewport)
     if problem:
         changes.append(change_operations.make_change(ctx, 'technical', 'technical.viewport', viewport, viewport_value(viewport),
-                                       target=change_operations.target_of(head.get('viewport'), attr='content') or add_target(ctx, 'technical.viewport'),
+                                       target=ctx.head_field_change_target('viewport', attr='content') or ctx.head_insertion_target('technical.viewport'),
                                        op='set_attr' if viewport else 'insert_node', confidence=0.85,
                                        rationale=f'Mobile-friendly, zoomable viewport ({problem})'))
 
@@ -281,7 +278,7 @@ def soft_404_site_change(ctx, served, site_changes):
 def trailing_slash_advice(ctx, served, advice):
     """Advice when /path and /path/ both answer 200, behave inconsistently, or redirect temporarily (site-wide, once)."""
     slash = served.get('trailing_slash') if isinstance(served.get('trailing_slash'), dict) else {}
-    if not owns_site_items(ctx):
+    if not ctx.reports_site_wide_items():
         slash = {}  # a site-wide fact: reported once, on the page that owns site items
     slash_temporary = [s for s in slash.get('redirect_statuses') or [] if s in TEMPORARY]
     if slash.get('with_slash') == 200 and slash.get('without_slash') == 200:
@@ -312,16 +309,16 @@ def mobile_parity_and_slug_advice(ctx, url, advice):
 
 def check_technical(ctx, prior=None, writer=None):
     """Runs the page technical basics in order: canonical, robots, lang, viewport, redirects, rendering, 404, slash, mobile, slug."""
+    ctx = PageContext.of(ctx, prior)
     changes, advice, site_changes, inputs = [], [], [], []
-    head = ctx.get('head') or {}
     served = ctx.get('site_served') or {}
     url = ctx.get('url') or '/'
     meta, _header, noindex = meta_and_header_robots_directives_with_noindex(ctx)
     # Only META noindex skips the canonical fix: header noindex is often added by preview hosts (*.vercel.app).
     expected_canonical = canonical_change(ctx, served, is_noindex(meta), changes, inputs)
-    robots_meta_change(ctx, head, url, changes)
-    html_lang_change(ctx, head, changes)
-    viewport_change(ctx, head, changes)
+    robots_meta_change(ctx, url, changes)
+    html_lang_change(ctx, changes)
+    viewport_change(ctx, changes)
     temporary_redirect_findings(ctx, served, advice, site_changes)
     csr = client_side_shell_findings(ctx, advice, site_changes)
     soft_404_site_change(ctx, served, site_changes)

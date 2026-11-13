@@ -17,17 +17,15 @@ from seo_agents.shared.workflow_support.step_logger import done, log, start
 class BusinessProfileNode:
     """Node: one business profile for the whole site (+ CLI competitors)."""
 
-    name = 'business_profile'
-
-    def __init__(self, workflow):
-        """workflow: gives the (lazily built) generator."""
-        self.workflow = workflow
+    def __init__(self, components):
+        """components: KeywordResearchComponents, gives the (lazily built) generator."""
+        self.components = components
 
     def __call__(self, state):
         begun = start('keyword research: business profile')
         market, warnings = state['market'], list(state.get('warnings') or [])
         try:
-            business = self.workflow.generator.profile_business(state['site_packet'], market)
+            business = self.components.generator.profile_business(state['site_packet'], market)
         except Exception as error:  # noqa: BLE001 - fall back to what the exploration already knows
             log(f'keyword research: profile_business failed ({describe_error(error)}); using a minimal profile')
             warnings.append(f'business profile failed ({type(error).__name__}); minimal profile from the exploration used')

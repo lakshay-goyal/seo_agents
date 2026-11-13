@@ -11,13 +11,8 @@ from pathlib import PurePosixPath
 from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.module_and_template_resolution import theme_root
 
 
-def page_composition(index, template, *, layouts=(), exclude=(), max_files=80, max_depth=8):
-    """Files composing one page: layouts first, then the template and what it pulls in (BFS order).
-
-    `exclude` stops the walk at other routes' templates, so a router shell that imports
-    every page (SPA main.jsx / App.vue) does not leak sibling pages into this one.
-    """
-    exclude = set(exclude) - {template}
+def composition_edges(index):
+    """{file: the files it pulls in}: resolved refs first, then component usages, in index order."""
     edges = defaultdict(list)
     for ref in index['refs']:
         if ref.get('resolved') and ref['resolved'] != ref['file']:
@@ -25,6 +20,20 @@ def page_composition(index, template, *, layouts=(), exclude=(), max_files=80, m
     for element in index['elements']:
         if element.get('component_ref'):
             edges[element['file']].append(element['component_ref'])
+    return edges
+
+
+def page_composition(index, template, *, layouts=(), exclude=(), max_files=80, max_depth=8, edges=None):
+    """Files composing one page: layouts first, then the template and what it pulls in (BFS order).
+
+    `exclude` stops the walk at other routes' templates, so a router shell that imports
+    every page (SPA main.jsx / App.vue) does not leak sibling pages into this one.
+    `edges` is composition_edges(index), for a caller that composes many pages of one index (computing it walks
+    the whole index); default: computed here.
+    """
+    exclude = set(exclude) - {template}
+    if edges is None:
+        edges = composition_edges(index)
     order, seen = [], set()
     queue = [(file, 0) for file in list(layouts) + [template]]
     while queue and len(order) < max_files:

@@ -34,19 +34,20 @@ import shutil
 
 from seo_agents.codebase_exploration.exploration_report_writers.report_schema_validation import EXPLORATION_REPORT_SCHEMAS, schema_for, json_schema_errors
 from seo_agents.codebase_exploration.exploration_report_writers.exploration_shards.exploration_manifest import build_manifest_shard
-from seo_agents.codebase_exploration.exploration_report_writers.exploration_shards.exploration_shard_registry import build_exploration
+from seo_agents.codebase_exploration.exploration_report_writers.exploration_shards.exploration_shard_builder import build_exploration
 from seo_agents.codebase_exploration.exploration_report_writers.exploration_shards.shard_json_formatting import drop_empty_values_and_zero_counts, compact_or_indented_json, strip_repository_root_paths, estimated_token_count
 from seo_agents.codebase_exploration.exploration_report_writers.exploration_shards.shard_reference_checks import referential_errors
 from seo_agents.shared.workflow_support.step_logger import log
 
 
-def write_exploration(model, out_dir, *, root=None, files=None, deterministic=None):
+def write_exploration(model, out_dir, *, root=None, files=None, exploration_signals=None):
     """Write the sharded exploration layout; returns the manifest dict. Validates every file against its
     JSON Schema and checks referential integrity across shards (problems are recorded in manifest.json)."""
     directory = Path(out_dir)
     roots = [str(Path(root).resolve()), str(root)] if root else []
     roots += [str(directory.parent.parent.resolve())] if root is None else []
-    shards, evidence, builder = build_exploration(model, files=files, deterministic=deterministic, roots=[r for r in roots if len(r) > 1])
+    shards, evidence, builder = build_exploration(model, files=files, exploration_signals=exploration_signals,
+                                                  roots=[r for r in roots if len(r) > 1])
     schema_errors = []
     for name, shard in shards.items():
         schema = schema_for(name)
@@ -104,8 +105,8 @@ class ExplorationWriter:
 
     name = 'exploration_writer'
 
-    def write(self, model, out_dir, *, root=None, files=None, deterministic=None):
-        return write_exploration(model, out_dir, root=root, files=files, deterministic=deterministic)
+    def write(self, model, out_dir, *, root=None, files=None, exploration_signals=None):
+        return write_exploration(model, out_dir, root=root, files=files, exploration_signals=exploration_signals)
 
     def load(self, directory, *, include=None):
         return load_exploration_planner_view(directory, include=include)

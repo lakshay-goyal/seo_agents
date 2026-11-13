@@ -1,7 +1,8 @@
-"""Single source of truth for on-page limits, priorities and field groups.
+"""Single source of truth for on-page limits and the site / page type vocabularies.
 
 Validators, skill prompts (via `{{NAME}}` / article `{{A.NAME}}` placeholders in SKILL.md) and the consolidation pass
 all read these constants, so a prompt can never promise a limit the validator does not enforce (audit §8, §13).
+What each change field means (default impact, head or not, page specific) is change_proposals/change_field_meanings.py.
 """
 
 from __future__ import annotations
@@ -57,32 +58,6 @@ def render_article_limits(text):
         text = text.replace('{{A.' + name + '}}', f'{low}-{high}')
     return text
 
-
-# ------------------------------------------------------------------ priorities (real field names, audit §10 bug)
-HIGH_FIELDS = ('head.title', 'head.description', 'headings.h1', 'content.direct_answer', 'technical.canonical',
-               'technical.robots', 'technical.prerender', 'platform.prerender', 'platform.per_route_head',
-               'platform.redirect', 'platform.soft_404', 'links.broken')
-MEDIUM_FIELDS = ('headings.', 'content.', 'head.json_ld', 'images.', 'links.anchor', 'links.new', 'technical.',
-                 'platform.', 'site.')
-LOW_FIELDS = ('head.og', 'head.twitter', 'head.social', 'links.accessible_name', 'links.verify', 'freshness.')
-
-
-def priority_for(field):
-    if field in HIGH_FIELDS or any(field.startswith(f + '[') for f in HIGH_FIELDS):
-        return 'high'
-    if field.startswith(LOW_FIELDS):
-        return 'low'
-    if field.startswith(MEDIUM_FIELDS):
-        return 'medium'
-    return 'low'
-
-
-IMPACT_RANK = {'high': 0, 'medium': 1, 'low': 2}
-
-# Fields that belong to the document <head> (or are page-identity signals that must be per route).
-HEAD_FIELDS = ('head.', 'technical.canonical', 'technical.robots', 'technical.lang')
-# Fields that must never be placed in a shared shell/layout (they are page specific).
-PAGE_SPECIFIC = HEAD_FIELDS + ('headings.h1', 'content.', 'links.new', 'freshness.')
 
 # Personal / portfolio pages do not get a mandatory author box or "Last updated" line (audit §8).
 CONTENT_SITE_TYPES = {'personal', 'business', 'ecommerce', 'publisher', 'docs', 'other'}

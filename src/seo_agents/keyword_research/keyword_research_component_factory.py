@@ -6,7 +6,7 @@
     create_keyword_to_page_assigner(judge)
                                  KeywordToPageAssigner (site-wide map; reads SEO_KEYWORD_* thresholds when created)
 
-KeywordResearchWorkflow asks this factory only for components that were not injected, and only on first use, so
+KeywordResearchComponents asks this factory only for components that were not injected, and only on first use, so
 importing the workflow does not import providers, models or Jev.
 """
 
@@ -29,7 +29,7 @@ class KeywordResearchComponentFactory:
         return JevKeywordJudge.from_env(evidence_dir=evidence_dir)
 
     def create_keyword_to_page_assigner(self, judge):
-        """Built by KeywordToPageMappingNode when the map step runs (not earlier): its env thresholds and the lazily built judge are
-        read at that moment, exactly as before."""
+        """Built when the map step runs (KeywordResearchComponents.create_keyword_to_page_assigner()), not earlier: its
+        env thresholds and the lazily built judge are read at that moment."""
         from seo_agents.keyword_research.keyword_page_assignment.keyword_to_page_assigner import KeywordToPageAssigner
         return KeywordToPageAssigner(judge)

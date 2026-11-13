@@ -14,13 +14,13 @@ from dataclasses import dataclass
 import re
 
 from seo_agents.codebase_exploration.site_model.site_model_assembly.page_edit_pointers import page_edits
+from seo_agents.shared.exploration_contract.page_field_record import DATA_FILE_EDIT_KINDS
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
 
 APP_SHELL_OR_ROOT_LAYOUT_FILE = re.compile(r'(?:^|/)(?:index\.html?|app\.html|_document\.[jt]sx?|_app\.[jt]sx?|app\.vue|theme\.liquid|'
                                            r'header\.php|footer\.php|baseof\.html|_layouts/default\.html|layouts/default\.(?:vue|html|njk|hbs)|'
                                            r'default\.hbs|base\.html|layout\.(?:html|njk|liquid|pug|ejs)|_layout\.cshtml|application\.html\.erb|'
                                            r'app\.blade\.php|\+layout\.svelte|layout\.[jt]sx?|root\.[jt]sx?|Layout\.astro|BaseLayout\.astro|Base\.astro)$')
-DATA_FILE_EDIT_KINDS = {'json', 'yaml', 'toml', 'markdown'}
 
 
 def is_spa(fingerprint):

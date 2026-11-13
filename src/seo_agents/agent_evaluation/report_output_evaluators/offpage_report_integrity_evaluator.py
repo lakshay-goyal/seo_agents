@@ -45,7 +45,8 @@ class OffpageReportIntegrityEvaluator(ReportOutputEvaluator):
     pipeline_step = STEP_OFFPAGE
     output_folder = OFFPAGE_FOLDER
     how_to_fix = ('The off-page reports are written by OffPageReportWriter from the opportunities the nodes produced. '
-                  'Start at the node that fills the value named in the finding (off_page_seo/off_page_nodes/).')
+                  'Start at the step that fills the value named in the finding (one method per node in '
+                  'off_page_seo/off_page_seo_workflow.py).')
     description = ('The off-page opportunities are deduplicated, scored inside their ranges, backed by evidence, never '
                    'the client\'s own site or a competitor, and consistent with the summary, the drafts and the ledger.')
 
@@ -128,7 +129,7 @@ class OffpageReportIntegrityEvaluator(ReportOutputEvaluator):
                               'prospect': opportunity.get('prospect_url') or opportunity.get('prospect_domain'),
                               'action': action},
                     suggestion='Look at the node that fills the value named in the finding (evaluate / prioritize / '
-                               'discover in off_page_seo/off_page_nodes/).')
+                               'discover in off_page_seo/off_page_seo_workflow.py).')
 
     @staticmethod
     def value_problems(opportunity, evaluation):

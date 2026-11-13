@@ -8,8 +8,10 @@ Never invents a `line: 1` location.
 from __future__ import annotations
 
 from seo_agents.codebase_exploration.site_model.source_lens.edit_insertion_points import CMS_FAMILIES
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import value_field_record
 from seo_agents.codebase_exploration.site_model.value_attribution.comparable_values import casefolded_unescaped_text_or_empty
+from seo_agents.shared.exploration_contract.page_field_record import (EDIT_KIND_ADD, EDIT_KIND_CMS, EDIT_KIND_COMPUTED,
+                                                                       UNLOCATED_EDIT_KINDS, field_record,
+                                                                       platform_managed_edit_reference)
 
 
 class AttributionDecider:
@@ -26,29 +28,27 @@ class AttributionDecider:
     def unresolved(self, page, pointer, value, method, context=None, fallback=None):
         """No location matched: keep a real expression location (heuristic) or emit edit=None + gap."""
         if self.cms:
-            edit = {'kind': 'cms', 'platform': self.ctx.fingerprint.get('primary'), 'verify': 'heuristic',
-                    'via': 'served value has no literal source; managed in the platform admin'}
-            if page.get('template'):
-                edit['file'] = page['template']
-            return value_field_record(value, method, edit, 0.35, lens_agreement=False)
+            edit = platform_managed_edit_reference(self.ctx.fingerprint.get('primary'), page.get('template'),
+                                                   via='served value has no literal source; managed in the platform admin')
+            return field_record(value, method, edit, 0.35, lens_agreement=False)
         candidates = self.candidate_finder.expression_candidates(self.current_composition, self.current_page_files, self.current_attr,
                                                                  head=pointer.startswith('/head/'))
         if len(candidates) == 1:
             chosen = {k: v for k, v in candidates[0].items() if k not in {'tier', 'el'}}
             chosen.update(verify='heuristic', via='only expression in the page files; literal value not in source')
-            return value_field_record(value, method, chosen, 0.4, lens_agreement=False)
+            return field_record(value, method, chosen, 0.4, lens_agreement=False)
         if candidates:
             options = [{'id': 'c' + str(index + 1), **{k: v for k, v in c.items() if k != 'tier'}, 'snippet': self.candidate_finder.snippet(c['file'], c['line'])}
                        for index, c in enumerate(candidates)]
             self.gaps.append({'task': 'attribute_value', 'page_id': page['id'], 'url': page['url'], 'field': pointer,
                               'observed': value, 'candidates': options, 'template': page.get('template'), **(context or {})})
-            return value_field_record(value, method, None, 0.2, candidates=options, gap='no-literal-source', lens_agreement=False)
-        return value_field_record(value, method, None, 0.0, gap='no-source-match', lens_agreement=False)
+            return field_record(value, method, None, 0.2, candidates=options, gap='no-literal-source', lens_agreement=False)
+        return field_record(value, method, None, 0.0, gap='no-source-match', lens_agreement=False)
 
     def decide(self, page, pointer, value, candidates, fallback=None, method='rendered', context=None):
         """Pick an edit; queue a gap when the best tier is ambiguous. Never invents a line-1 location."""
         if not candidates:
-            if value and (fallback is None or not fallback.get('edit') or fallback['edit'].get('kind') in {'computed', 'cms', 'add'}):
+            if value and (fallback is None or not fallback.get('edit') or fallback['edit'].get('kind') in UNLOCATED_EDIT_KINDS):
                 composed = self.candidate_finder.composed(value, self.current_composition, self.current_page_files,
                                                           attr=self.current_attr)
                 if composed is not None:
@@ -57,21 +57,21 @@ class AttributionDecider:
                     and fallback['edit']['line'] > 0:
                 edit = dict(fallback['edit'])
                 if edit.get('kind') == 'literal' and casefolded_unescaped_text_or_empty(fallback.get('value')) != casefolded_unescaped_text_or_empty(value):
-                    edit['kind'] = 'cms' if self.cms else 'computed'
+                    edit['kind'] = EDIT_KIND_CMS if self.cms else EDIT_KIND_COMPUTED
                     edit['via'] = 'source literal differs from served value: ' + str(fallback.get('value'))[:80]
                 edit['verify'] = 'heuristic'
-                return value_field_record(value, method, edit, 0.5, lens_agreement=False)
-            if fallback and (fallback.get('edit') or {}).get('kind') == 'cms':
-                return value_field_record(value, method, {**fallback['edit'], 'verify': 'heuristic'}, 0.4, lens_agreement=False)
+                return field_record(value, method, edit, 0.5, lens_agreement=False)
+            if fallback and (fallback.get('edit') or {}).get('kind') == EDIT_KIND_CMS:
+                return field_record(value, method, {**fallback['edit'], 'verify': 'heuristic'}, 0.4, lens_agreement=False)
             result = self.unresolved(page, pointer, value, method, context)
-            if fallback and (fallback.get('edit') or {}).get('kind') == 'add':
+            if fallback and (fallback.get('edit') or {}).get('kind') == EDIT_KIND_ADD:
                 result['add_target'] = fallback['edit']  # where a NEW value would go; not where this one comes from
             return result
         best = [c for c in candidates if c['tier'] == candidates[0]['tier']]
         chosen = {k: v for k, v in best[0].items() if k not in {'tier', 'el'}}
         if len(best) == 1:
             chosen.setdefault('verify', 'grounded')
-            return value_field_record(value, method, chosen, 0.9 if best[0]['tier'] <= 1 else 0.75, el=best[0].get('el'))
+            return field_record(value, method, chosen, 0.9 if best[0]['tier'] <= 1 else 0.75, el=best[0].get('el'))
         options = []
         for index, c in enumerate(candidates):
             option = {'id': 'c' + str(index + 1), **{k: v for k, v in c.items() if k != 'tier'}, 'snippet': self.candidate_finder.snippet(c['file'], c['line'])}
@@ -82,4 +82,4 @@ class AttributionDecider:
         self.gaps.append({'task': 'attribute_value', 'page_id': page['id'], 'url': page['url'], 'field': pointer,
                           'observed': value, 'candidates': options, 'template': page.get('template'), **(context or {})})
         chosen['verify'] = 'heuristic'
-        return value_field_record(value, method, chosen, 0.45, candidates=options, gap='attribution-ambiguous')
+        return field_record(value, method, chosen, 0.45, candidates=options, gap='attribution-ambiguous')

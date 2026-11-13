@@ -1,9 +1,11 @@
 """Check 11 (deterministic): after content is generated, verify every proposed claim against the page facts, check
 helpfulness (intent + questions answered, competitor gaps closed) and freshness, and record a per-page quality verdict.
 
-Unsupported claims (numbers or names not in the facts, or sentences whose content words are mostly absent from the
-facts) are flagged and the change is `blocked` until the owner confirms them. `[VERIFY: ...]` placeholders stay
-`needs_input`.
+Each model-written change gets a verdict (page_change_proposals.fact_check_verdict), returned under
+FACT_CHECK_VERDICTS of this check's result; PageChangeProposals applies them in the QA check. An unsupported claim
+(numbers or names not in the facts, or sentences whose content words are mostly absent from the facts) blocks the change
+until the owner confirms it; a `[VERIFY: ...]` placeholder makes it `needs_input`. This check never edits another
+check's result.
 """
 
 from __future__ import annotations
@@ -11,25 +13,21 @@ from __future__ import annotations
 import re
 
 from seo_agents.seo_optimization.change_proposals import change_operations
+from seo_agents.seo_optimization.change_proposals import page_change_proposals
+from seo_agents.seo_optimization.change_proposals.change_field_meanings import makes_claims_about_the_client
 from seo_agents.seo_optimization.content_validation import keyword_coverage_checks
 from seo_agents.seo_optimization.content_validation import number_grounding
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
 from seo_agents.seo_optimization.content_validation.number_grounding import FOUR_DIGIT_YEAR_IN_TEXT
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import (brand, intent_check_data,
-                                                                                        keywords_of, names_of, plan_of)
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import first_main_edit
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import numbers_allowed
-from seo_agents.seo_optimization.seo_check_framework.page_type_classification import page_type
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result, strings_in
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.content_validation.text_tokenization import strings_in
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
 # ====================================================================== 11. fact-check + freshness (deterministic)
 FRESH_CONTEXT = re.compile(r'(?i)(©|copyright|updated|as of|latest|since|in (19|20)\d\d|current|new|this year)')
 SKIP_STRING_KEYS = {'@id', '@type', 'url', 'src', 'href', '@context', 'image', 'logo', 'item', 'sameAs', 'dateModified', 'email',
                     'isPartOf', 'mainEntityOfPage', 'inLanguage'}
-# Fields whose text is a claim about the client (alts describe an image, anchors name a link target).
-CLAIM_FIELDS = ('head.title', 'head.description', 'headings.', 'content.')
 MIN_CLAIM_TOKENS = 5
 
 
@@ -37,11 +35,11 @@ def sentences_of(texts):
     return [x.strip() for t in texts for x in re.split(r'(?<=[.!?:])\s+', number_grounding.VERIFY.sub(' ', text_tokenization.strip_markup(t))) if x.strip()]
 
 
-def keyword_tokens(ctx, prior):
+def keyword_tokens(ctx):
     """Words a sentence may use without counting as a new claim: the target keywords, brand and entities."""
-    kw, intent = keywords_of(prior), intent_check_data(prior)
+    kw, intent = ctx.target_keywords(), ctx.intent()
     phrases = [kw['primary'] or ''] + kw['secondary'] + kw['questions'] + kw['conversational'] + kw['short_tail']
-    phrases += [brand(ctx, prior) or ''] + list(intent.get('entities') or [])
+    phrases += [ctx.brand_name() or ''] + list(intent.get('entities') or [])
     return set().union(*(text_tokenization.content_tokens(p) for p in phrases)) if phrases else set()
 
 
@@ -58,7 +56,7 @@ def verify_change(change, ctx, corpus_words, corpus_tokens, allowed_tokens, allo
     capitalised = [w for s in sentences for w in re.findall(r'\b[A-Z][A-Za-z0-9]{2,}\b', s.split(' ', 1)[-1] if ' ' in s else '')]
     terms = sorted({t for t in capitalised if t.lower() not in corpus_words and t.lower() not in text_tokenization.CONTENT_CHECK_STOPWORDS})
     unsupported = []
-    if change['field'].startswith(CLAIM_FIELDS):
+    if makes_claims_about_the_client(change['field']):
         for sentence in sentences:
             if len(text_tokenization.content_tokens(sentence)) < MIN_CLAIM_TOKENS:
                 continue
@@ -69,10 +67,10 @@ def verify_change(change, ctx, corpus_words, corpus_tokens, allowed_tokens, allo
             'placeholders': number_grounding.VERIFY.findall(joined)}
 
 
-def helpfulness(ctx, prior, proposed_text):
+def helpfulness(ctx, proposed_text):
     """Does the proposed content answer the primary intent and each question, and close the competitors' gaps?"""
-    kw, plan = keywords_of(prior), plan_of(prior)
-    current = (prior.get('keyword_plan') or {}).get('data') or {}
+    kw, plan = ctx.target_keywords(), ctx.page_plan()
+    current = ctx.keyword_placement_measurements()
     answer = plan.get('direct_answer') or ''
     primary = kw['primary']
     wanted = text_tokenization.content_tokens(primary or '')
@@ -84,7 +82,7 @@ def helpfulness(ctx, prior, proposed_text):
     for q in kw['questions']:
         if (current.get('questions_current') or {}).get(q, {}).get('answered'):
             questions[q] = 'answered (current page)'
-        elif q in (plan.get('questions_covered') or {}) or any(keyword_coverage_checks.covers_question(q, h, ignore=names_of(ctx, prior)) for h in headings):
+        elif q in (plan.get('questions_covered') or {}) or any(keyword_coverage_checks.covers_question(q, h, ignore=ctx.brand_and_entity_names()) for h in headings):
             questions[q] = 'answered (proposed)'
         elif q in unanswerable:
             questions[q] = 'needs owner facts'
@@ -131,28 +129,26 @@ def checks_written_by_model():
     return {check_class.name for check_class in SeoCheckFactory().check_classes_in_run_order() if check_class.uses_model}
 
 
-def verify_model_written_changes(ctx, prior):
-    """MUTATES the model-written changes in `prior`: each gets evidence.fact_check; an unsupported claim blocks it and
-    asks the owner to confirm, a `[VERIFY: ...]` placeholder makes it needs_input.
-    Returns (claims report, client inputs, blocked change ids, every proposed text)."""
+def verify_model_written_changes(ctx):
+    """A verdict for every model-written change of the earlier checks (evidence: needs_verification,
+    unverified_terms, unsupported_claims, placeholders) plus the client inputs they need.
+    Returns (verdicts, claims report, client inputs, blocked change ids, every proposed text)."""
     corpus = ctx['corpus']
     corpus_words = set(re.findall(r'[a-z0-9]+', corpus.lower()))
     corpus_tokens = text_tokenization.content_tokens(corpus)
-    allowed_tokens = keyword_tokens(ctx, prior)
-    allowed = numbers_allowed(ctx)
-    report, inputs, blocked, proposed_texts = [], [], [], []
+    allowed_tokens = keyword_tokens(ctx)
+    allowed = ctx.numbers_allowed_without_source()
+    verdicts, report, inputs, blocked, proposed_texts = [], [], [], [], []
     written_by_model = checks_written_by_model()
-    for check, res in prior.items():
+    for check, res in ctx.earlier_results.items():
         if check not in written_by_model:
             continue
-        for change in (res or {}).get('changes') or []:
+        for index, change in enumerate((res or {}).get('changes') or []):
             found = verify_change(change, ctx, corpus_words, corpus_tokens, allowed_tokens, allowed)
-            change['evidence']['fact_check'] = found
             proposed_texts += list(strings_in(change.get('value'), SKIP_STRING_KEYS))
             if found['needs_verification'] or found['unverified_terms'] or found['unsupported_claims']:
                 # Unsupported claim: flagged and the change is blocked until the owner confirms it.
-                change['status'] = 'blocked'
-                change['blocked_by'] = 'fact_check'
+                outcome = page_change_proposals.CLAIM_UNSUPPORTED
                 blocked.append(change['id'])
                 report.append({'change': change['id'], 'field': change['field'], 'numbers': found['needs_verification'],
                                'terms': found['unverified_terms'], 'unsupported': found['unsupported_claims']})
@@ -160,9 +156,12 @@ def verify_model_written_changes(ctx, prior):
                     found['needs_verification'] + found['unverified_terms']
                     + [u['sentence'][:80] for u in found['unsupported_claims']])[:300], change=change['id'], field=change['field']))
             elif found['placeholders']:
-                change['status'] = 'needs_input'
+                outcome = page_change_proposals.CLAIM_HAS_PLACEHOLDER
+            else:
+                outcome = page_change_proposals.CLAIM_SUPPORTED
+            verdicts.append(page_change_proposals.fact_check_verdict(check, index, change, found, outcome))
             inputs += [change_operations.client_input(ctx, p, change=change['id'], field=change['field']) for p in found['placeholders']]
-    return report, inputs, blocked, proposed_texts
+    return verdicts, report, inputs, blocked, proposed_texts
 
 
 def future_years(proposed_texts, run_year):
@@ -183,13 +182,13 @@ def freshness_advice(ctx, run_year, stale, stale_proposed, future):
     return advice
 
 
-def publication_date_changes(ctx, prior):
+def publication_date_changes(ctx):
     """An article without an observed date gets a `[VERIFY: publication date]` <time> under its title and a client input.
     Returns (changes, client inputs); both empty for other pages (personal/home pages do not get a "Last updated" line)."""
     changes, inputs = [], []
     has_date = any(s.get('signal') == 'dates' and s.get('status') == 'observed' for s in ctx['eeat_observed'])
-    if page_type(ctx, prior) == 'article' and not has_date:
-        anchor = first_main_edit(ctx, heading=True)
+    if ctx.page_type() == 'article' and not has_date:
+        anchor = ctx.first_page_specific_edit(heading=True)
         changes.append(change_operations.make_change(ctx, 'fact_check', 'freshness.published', None, '[VERIFY: publication date]',
                                        target=change_operations.target_of(anchor, placement='under the post title') if anchor else None, op='insert_node',
                                        confidence=0.6, html='<time datetime="[VERIFY]">[VERIFY: publication date]</time>',
@@ -199,27 +198,30 @@ def publication_date_changes(ctx, prior):
 
 
 def check_fact_check(ctx, prior, writer=None):
-    report, inputs, blocked, proposed_texts = verify_model_written_changes(ctx, prior)
+    ctx = PageContext.of(ctx, prior)
+    verdicts, report, inputs, blocked, proposed_texts = verify_model_written_changes(ctx)
     run_year = int(ctx['run_date'][:4])
     stale = stale_years(ctx['copy'], run_year)
     stale_proposed = stale_years(proposed_texts, run_year)
     future = future_years(proposed_texts, run_year)
     advice = freshness_advice(ctx, run_year, stale, stale_proposed, future)
-    changes, date_inputs = publication_date_changes(ctx, prior)
+    changes, date_inputs = publication_date_changes(ctx)
     inputs += date_inputs
-    help_ = helpfulness(ctx, prior, ' '.join(proposed_texts))
+    help_ = helpfulness(ctx, ' '.join(proposed_texts))
     if help_['content_gaps_open']:
         advice.append(change_operations.advice(ctx, 'fact_check', 'content.depth', 'Topics competitors cover that the page and the proposal do not',
                                  impact='medium', evidence=help_['content_gaps_open']))
-    plan_done = (prior.get('page_plan') or {}).get('status') == 'done'
+    plan_done = ctx.page_plan_finished()
     quality = {**verdict(blocked, help_, stale + stale_proposed + [{'year': y} for y in future], plan_done),
-               'blocked_changes': blocked, 'helpfulness': help_, 'keyword_source': keywords_of(prior)['source']}
-    return check_result(data={'claims_report': report, 'stale': stale, 'stale_proposed': stale_proposed, 'future_years': future,
+               'blocked_changes': blocked, 'helpfulness': help_, 'keyword_source': ctx.target_keywords()['source']}
+    result = check_result(data={'claims_report': report, 'stale': stale, 'stale_proposed': stale_proposed, 'future_years': future,
                         'quality': quality,
                         'policy': 'numbers (digits and spelled-out) and names must appear in the visible text/data JSON, and each '
                                   'proposed sentence needs most of its content words in the page facts; otherwise the change is '
                                   'blocked and the owner confirms it (client_inputs)'},
                   changes=changes, advice=advice, client_inputs=inputs)
+    result[page_change_proposals.FACT_CHECK_VERDICTS] = verdicts
+    return result
 
 
 class FactCheckFreshnessCheck(BaseSeoCheck):

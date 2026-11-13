@@ -19,6 +19,7 @@ from seo_agents.seo_optimization.new_article_generation.competitor_fetcher impor
 from seo_agents.seo_optimization.new_article_generation.serp_source import SerpSource
 from seo_agents.seo_optimization.new_article_generation.html_content_extractor import extract
 from seo_agents.seo_optimization.content_validation import number_grounding
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.shared.workflow_support.url_host_names import url_netloc_without_www
 
 PASSAGE_WORDS = (12, 70)
@@ -101,7 +102,7 @@ class CompetitorResearch:
         }
 
     def for_page(self, ctx, market=None):
-        plan = ctx.get('keyword_plan') or {}
+        plan = PageContext.of(ctx).keyword_research_plan()
         urls = list(plan.get('competitor_urls') or [])
         serp = None
         if plan.get('primary'):

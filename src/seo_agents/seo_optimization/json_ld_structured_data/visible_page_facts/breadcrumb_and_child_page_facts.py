@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 from seo_agents.seo_optimization.json_ld_structured_data.visible_page_facts.page_text_facts import clean_label, title_head
 
 
+@lru_cache(maxsize=8192)
 def _path(url):
     path = urlsplit(url or '/').path or '/'
     return path if path == '/' else path.rstrip('/')
+
+
+@lru_cache(maxsize=4096)
+def page_name_from_title(title):
+    """The page name a breadcrumb shows for a page title: its first segment, cleaned (computed once per title)."""
+    return clean_label(title_head(title))
 
 
 def known_pages(ctx):
@@ -21,7 +29,7 @@ def known_pages(ctx):
         info = pages.get(row.get('url')) or pages.get(path) or {}
         if info.get('noindex') or info.get('redirects_to') or (info.get('http_status') or 200) >= 400:
             continue
-        out[path] = clean_label(title_head(row.get('title'))) if row.get('title') else None
+        out[path] = page_name_from_title(row.get('title')) if row.get('title') else None
     return out
 
 

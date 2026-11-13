@@ -1051,5 +1051,52 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertIn('organic_visibility', opportunity.evaluation.missing_data)
 
 
+class WorkflowStepTests(unittest.TestCase):
+    """Each step method of OffPageSeoWorkflow runs on its own with the state keys it reads (no graph needed)."""
+
+    class BrokenStrategy:
+        name = 'broken'
+
+        def discover(self, profile, competitors, context):
+            raise RuntimeError('provider down')
+
+    class OneOpportunityStrategy:
+        name = 'one'
+
+        def discover(self, profile, competitors, context):
+            return [Opportunity(type=OpportunityType.RESOURCE_PAGE, prospect_domain='pub.example',
+                                prospect_url='https://pub.example/resources', title='R', rationale='r', sources=['one'])]
+
+    class RaisingMatcher:
+        def match(self, opportunity, profile):
+            raise ValueError('no pages')
+
+    def test_discover_records_a_failing_strategy_and_runs_the_others(self):
+        workflow = OffPageSeoWorkflow(component_factory=object(),
+                                      strategies=[self.BrokenStrategy(), self.OneOpportunityStrategy()])
+        update = workflow.discover_opportunities({'profile': target_profile(), 'competitors': [], 'context': None,
+                                                  'errors': ['earlier error']})
+        self.assertEqual([o.prospect_domain for o in update['opportunities']], ['pub.example'])
+        self.assertEqual(update['errors'], ['earlier error', 'broken: RuntimeError: provider down'])
+
+    def test_prioritize_sends_an_opportunity_that_cannot_be_matched_to_manual_review(self):
+        workflow = OffPageSeoWorkflow(component_factory=object(), settings=OffPageSettings())
+        workflow.matcher = self.RaisingMatcher()
+        opportunity = self.OneOpportunityStrategy().discover(None, [], None)[0]
+        update = workflow.prioritize_opportunities({'profile': target_profile(), 'opportunities': [opportunity]})
+        self.assertEqual(opportunity.action, ActionCategory.MANUAL_REVIEW)
+        self.assertEqual(opportunity.action_reasons, ['could not be prioritised: ValueError: no pages'])
+        self.assertEqual(update['errors'], ['prioritize ' + opportunity.id + ': ValueError: no pages'])
+
+    def test_discovery_report_lists_searches_unavailable_sources_and_budgets_used(self):
+        context = context_for(search=FakeSearch({'resources': ['https://pub.example/resources']}))
+        context.search('web performance resources')
+        context.mark_unavailable('competitor_backlink_gap', 'no backlinks subscription')
+        report = context.discovery_report()
+        self.assertEqual([(s['query'], s['results']) for s in report['searches']], [('web performance resources', 1)])
+        self.assertEqual(report['unavailable'], {'competitor_backlink_gap': 'no backlinks subscription'})
+        self.assertEqual(report['budgets_used'], {'search_queries': 1, 'page_fetches': 0, 'link_checks': 0})
+
+
 if __name__ == '__main__':
     unittest.main()

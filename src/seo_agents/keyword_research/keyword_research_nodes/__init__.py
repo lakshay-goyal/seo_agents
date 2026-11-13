@@ -1,13 +1,15 @@
-"""The LangGraph nodes of keyword research: one module per node class, built by KeywordResearchNodeFactory.
+"""The LangGraph nodes of keyword research that have their own logic: one module per node class.
 
 Outer graph (once per site):   LoadPageBriefsNode -> BusinessProfileNode -> CompetitorDiscoveryNode
-                               -> ResearchLoopNode -> KeywordToPageMappingNode -> WriteKeywordReportsNode
+                               -> ResearchLoopNode -> 'map' -> 'write'
 Page loop (one run per page):  GenerateKeywordCandidatesNode -> ExpandKeywordCandidatesNode -> EnrichKeywordMetricsNode
                                -> JudgeKeywordCandidatesNode -> (GenerateKeywordCandidatesNode | FinishPageLoopNode)
 
-The graph wiring (edges, the should_continue conditional edge) is in ../keyword_research_workflow.py.
-Files in reading order (class, its graph node `name` in brackets):
-    keyword_research_node_factory.py      KeywordResearchNodeFactory: both node registries in graph order + collaborators
+The graph wiring (node names, the collaborators each node receives, edges, the should_continue conditional edge) is
+in build_graph() / build_page_loop() of ../keyword_research_workflow.py; 'map' and 'write' are two short methods
+there. A node receives only what it uses: KeywordResearchComponents (lazy toolkit / generator / judge), the
+SiteAcceptedKeywords store, the PageBriefSelector, the compiled page loop or an SEO_KEYWORD_* limit.
+Files in reading order (class, its graph node name in brackets):
     load_page_briefs_node.py              LoadPageBriefsNode ('load'): exploration JSON -> PageBriefs, providers, Jev mode
     business_profile_node.py              BusinessProfileNode ('business_profile'): one business profile per site
     competitor_discovery_node.py          CompetitorDiscoveryNode ('competitor_discovery'): competitor + GSC keywords
@@ -22,9 +24,6 @@ Files in reading order (class, its graph node `name` in brackets):
                                           candidate
     finish_page_loop_node.py              FinishPageLoopNode ('finish'): stop reason; unjudged pool items become
                                           `unevaluated`
-    keyword_to_page_mapping_node.py       KeywordToPageMappingNode ('map'): KeywordToPageAssigner -> the site-wide
-                                          keyword map
-    write_keyword_reports_node.py         WriteKeywordReportsNode ('write'): KeywordReportWriter -> seo_reports/keywords/
     site_accepted_keywords.py             SiteAcceptedKeywords: every page's accepts, shared by the page threads
     page_candidate_pool.py                admit(), relevance_order(): the per-page candidate pool helpers
 """

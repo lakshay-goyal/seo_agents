@@ -9,14 +9,10 @@ from seo_agents.codebase_exploration.site_model.site_model_stages.crawl_url_sele
 
 
 class MeasurePageStage:
-    """Stage D (one per URL, via Send): raw + rendered lenses and the internal links found on the page."""
+    """Stage D (one per URL, via Send): raw + rendered lenses and the internal links found on the page.
 
-    name = 'measure_page'
-
-    def __init__(self, page_renderer=None):
-        """page_renderer fetches and renders one URL (default: a PageRenderer, created on first use because importing
-        live_site_measurement/page_renderer.py registers the browser-pool exit hook)."""
-        self.page_renderer = page_renderer
+    Tool: PageRenderer, imported on use (importing live_site_measurement/page_renderer.py registers the browser-pool
+    exit hook)."""
 
     def __call__(self, item):
         from seo_agents.codebase_exploration.live_site_measurement.page_renderer import PageRenderer
@@ -24,7 +20,7 @@ class MeasurePageStage:
         from seo_agents.codebase_exploration.site_model.site_model_assembly.page_assembly import best_summary
         from seo_agents.codebase_exploration.site_model.url_manifest import normalize_path
         base = item['base_url']
-        result = (self.page_renderer or PageRenderer()).measure(item['url'], render=item['render'], timeout=item['timeout'])
+        result = PageRenderer().measure(item['url'], render=item['render'], timeout=item['timeout'])
         found = []
         raw = (result.get('lenses') or {}).get('raw') or {}
         if raw.get('status') not in {'success', None}:

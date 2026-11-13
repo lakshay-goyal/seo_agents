@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import re
 
 from seo_agents.shared.config import framework_head_tag_recipes
+from seo_agents.shared.exploration_contract.page_field_record import field_edit, head_field
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
 
 # family/primary -> recipe. `per_route` = the stack can give each route its own head without extra tooling.
@@ -158,8 +159,7 @@ def measured_page_head_scope(fingerprint, page=None, site=None):
             return found
     except Exception:  # noqa: BLE001
         pass
-    title = ((page.get('head') or {}).get('title') or {})
-    edit = title.get('edit') if isinstance(title, dict) else None
+    edit = field_edit(head_field(page, 'title'))
     file = (edit or {}).get('file')
     key = recipe_key(fingerprint)
     shared_by = (edit or {}).get('shared_by') or []

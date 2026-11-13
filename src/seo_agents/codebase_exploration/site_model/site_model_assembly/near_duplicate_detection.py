@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import re
 
 
 def simhash(text, bits=64):
+    """SimHash of the text's word 3-grams (None under 8 words); a 3-gram that repeats is hashed once and counted
+    as many times as it occurs."""
     tokens = re.findall(r'\w+', (text or '').casefold())
     if len(tokens) < 8:
         return None
     vector = [0] * bits
-    for gram in zip(tokens, tokens[1:], tokens[2:]):
-        digest = int(hashlib.md5(' '.join(gram).encode()).hexdigest()[:16], 16)
+    for gram, count in Counter(' '.join(gram) for gram in zip(tokens, tokens[1:], tokens[2:])).items():
+        digest = int(hashlib.md5(gram.encode()).hexdigest()[:16], 16)
         for bit in range(bits):
-            vector[bit] += 1 if digest >> bit & 1 else -1
+            vector[bit] += count if digest >> bit & 1 else -count
     return sum(1 << bit for bit in range(bits) if vector[bit] > 0)
 
 

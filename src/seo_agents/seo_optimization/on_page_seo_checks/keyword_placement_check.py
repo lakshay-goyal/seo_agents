@@ -12,10 +12,8 @@ from seo_agents.seo_optimization.content_validation import keyword_coverage_chec
 from seo_agents.seo_optimization.content_validation import keyword_density
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import (brand, intent_check_data,
-                                                                                        keywords_of, names_of)
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
 PLACEMENTS_REQUIRED = ['title', 'h1', 'first_100_words', 'meta_description']
 SELF_START = ('it ', 'this ', 'these ', 'they ', 'he ', 'she ', 'we ', 'here ', 'that ')
@@ -72,8 +70,9 @@ def stuffing(copy, queries):
 
 
 def check_keyword_plan(ctx, prior, writer=None):
-    intent = intent_check_data(prior)
-    kw = keywords_of(prior)
+    ctx = PageContext.of(ctx, prior)
+    intent = ctx.intent()
+    kw = ctx.target_keywords()
     primary = kw['primary']
     copy = ' '.join(ctx['copy'])
     first_100 = ' '.join(text_tokenization.lowercase_words_without_markup(copy)[:100])
@@ -81,9 +80,9 @@ def check_keyword_plan(ctx, prior, writer=None):
     h2 = [h['text'] for h in ctx['headings'] if h['level'] == 2]
     primary_places = placements(ctx, primary, copy, first_100, h1, h2)
     secondary_places = {q: placements(ctx, q, copy, first_100, h1, h2) for q in kw['secondary']}
-    names = names_of(ctx, prior)
+    names = ctx.brand_and_entity_names()
     questions = {q: question_coverage(ctx, q, names) for q in kw['questions']}
-    entities = [brand(ctx, prior)] + list(intent.get('entities') or [])
+    entities = [ctx.brand_name()] + list(intent.get('entities') or [])
     prompts = {p: quotable_passage(ctx, p, entities) for p in kw['conversational']}
     dens = keyword_density.density(copy)
     queries = [primary] + kw['secondary']

@@ -5,8 +5,10 @@ Entry point: `KeywordResearchWorkflow` / `run_keyword_research()` in keyword_res
 Imports are lazy so the sub-packages can import keyword_domain_models without pulling in LangGraph.
 
 Files and folders, in reading order:
-    keyword_research_workflow.py           KeywordResearchWorkflow: outer graph + per-page loop subgraph wiring
-    keyword_research_nodes/                one module per LangGraph node + KeywordResearchNodeFactory
+    keyword_research_workflow.py           KeywordResearchWorkflow: outer graph + per-page loop subgraph wiring, and the
+                                           two short steps 'map' and 'write'
+    keyword_research_nodes/                one module per LangGraph node that has its own logic
+    keyword_research_components.py         KeywordResearchComponents: lazy toolkit / generator / judge + optional features
     keyword_research_state.py              the two state types, node names, needs_for / stop_reason / should_continue
     keyword_research_settings.py           market, targets and SEO_KEYWORD_* limits from CLI / env
     keyword_research_component_factory.py  KeywordResearchComponentFactory: default toolkit / generator / judge

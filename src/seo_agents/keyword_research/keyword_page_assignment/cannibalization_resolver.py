@@ -35,17 +35,22 @@ class CannibalizationResolver:
 
     def candidate_pairs(self, accepted):
         """[(similarity, left, right)] across different pages, identical keywords first."""
+        # (normalized keyword, content tokens, top-10 SERP URLs) of every record, computed once for all the pairs
+        features = [(normalize(r.candidate.keyword), stemmed_content_token_set(r.candidate.keyword), serp_urls(r))
+                    for r in accepted]
         pairs = []
         for i, left in enumerate(accepted):
-            left_tokens, left_serp = stemmed_content_token_set(left.candidate.keyword), serp_urls(left)
-            for right in accepted[i + 1:]:
+            left_keyword, left_tokens, left_serp = features[i]
+            for j in range(i + 1, len(accepted)):
+                right = accepted[j]
                 if left.candidate.page_id == right.candidate.page_id:
                     continue
-                if normalize(left.candidate.keyword) == normalize(right.candidate.keyword):
+                right_keyword, right_tokens, right_serp = features[j]
+                if left_keyword == right_keyword:
                     pairs.append((2.0, left, right))
                     continue
-                similarity = set_jaccard(left_tokens, stemmed_content_token_set(right.candidate.keyword))
-                shared_serp = len(left_serp & serp_urls(right))
+                similarity = set_jaccard(left_tokens, right_tokens)
+                shared_serp = len(left_serp & right_serp)
                 if similarity >= self.overlap_threshold or (shared_serp and shared_serp >= self.serp_overlap):
                     pairs.append((max(similarity, shared_serp / 10), left, right))
         pairs.sort(key=lambda p: -p[0])

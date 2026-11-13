@@ -10,7 +10,8 @@ import re
 
 from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_record_fields import norm_text
 from seo_agents.codebase_exploration.site_model.source_lens.template_blocks import BLOCK_USE, template_blocks
-from seo_agents.codebase_exploration.site_model.source_lens.value_field_records import SPAN_KEYS, edit_of, value_field_record, instance_edit
+from seo_agents.codebase_exploration.site_model.source_lens.element_edit_references import SPAN_KEYS, edit_of, instance_edit
+from seo_agents.shared.exploration_contract.page_field_record import field_record
 
 CMS_EXPR = re.compile(r'\b(?:page_title|page_description|shop\.name|product\.|collection\.|article\.|blog\.|settings\.|section\.settings|'
                       r'block\.settings|the_title|the_content|the_excerpt|wp_title|get_the_title|bloginfo|the_post_thumbnail|'
@@ -57,13 +58,13 @@ class PageExpressionResolver:
             field = resolver(self, expr, source, element, attr)
             if field is not None:
                 return field
-        return value_field_record(None, 'source-expression', edit_of(element, 'computed', via=source[:160]), 0.3)
+        return field_record(None, 'source-expression', edit_of(element, 'computed', via=source[:160]), 0.3)
 
     def _resolve_loop_instances(self, expr, source, element, attr):
         """Looped template (`items.map(item => ...)`, v-for, {#each}): one value per data row."""
         instances = expr.get('instances') or []
         if instances:
-            return value_field_record(None, 'source-expression', edit_of(element, 'computed', attr=attr, via=source[:120]), 0.3,
+            return field_record(None, 'source-expression', edit_of(element, 'computed', attr=attr, via=source[:120]), 0.3,
                                       candidates=[{'value': i['value'], **instance_edit(i, element)} for i in instances], loop_ref=expr.get('loop_ref'))
         return None
 
@@ -71,7 +72,7 @@ class PageExpressionResolver:
         """A value read from a data file (JSON / YAML pointer)."""
         if expr.get('data_ref'):
             ref = expr['data_ref']
-            return value_field_record(ref['value'], 'source-literal', {'kind': 'json', 'file': ref['file'], 'line': ref.get('line'),
+            return field_record(ref['value'], 'source-literal', {'kind': 'json', 'file': ref['file'], 'line': ref.get('line'),
                                       'pointer': ref['pointer'], 'via': source[:120]}, 0.9)
         return None
 
@@ -80,7 +81,7 @@ class PageExpressionResolver:
         for key in expr.get('i18n_keys') or []:
             entry = self.ctx.i18n(key)
             if entry:
-                return value_field_record(entry['value'], 'source-i18n', {'kind': 'i18n', 'file': entry['file'], 'line': entry['line'],
+                return field_record(entry['value'], 'source-i18n', {'kind': 'i18n', 'file': entry['file'], 'line': entry['line'],
                                           'i18n_key': key, 'pointer': entry.get('pointer'), 'via': source[:120]}, 0.9)
         return None
 
@@ -88,7 +89,7 @@ class PageExpressionResolver:
         """gettext style: the literal msgid is the visible default-language copy."""
         for key in expr.get('i18n_keys') or []:
             if ' ' in key or not re.fullmatch(r'[\w.\-:]+', key):
-                return value_field_record(key, 'source-literal', edit_of(element, 'i18n', i18n_key=key, via='gettext msgid'), 0.85)
+                return field_record(key, 'source-literal', edit_of(element, 'i18n', i18n_key=key, via='gettext msgid'), 0.85)
         return None
 
     def _resolve_ternary(self, expr, source, element, attr):
@@ -96,7 +97,7 @@ class PageExpressionResolver:
         branches = TERNARY.match(source)
         if branches:
             edit = edit_of(element, 'literal', attr=attr) if attr else edit_of(element, 'computed')
-            return value_field_record(None, 'source-expression', edit | {'via': source[:120]}, 0.4, conditional=True,
+            return field_record(None, 'source-expression', edit | {'via': source[:120]}, 0.4, conditional=True,
                                       candidates=[{'value': branches.group(2), 'branch': 'then', **edit}, {'value': branches.group(4), 'branch': 'else', **edit}])
         return None
 
@@ -108,10 +109,10 @@ class PageExpressionResolver:
             if name in self.blocks:
                 literal, file, line = self.blocks[name]
                 if literal is not None:
-                    return value_field_record(literal, 'source-literal', {'kind': 'literal', 'file': file, 'line': line, 'via': 'template block ' + name}, 0.9)
-                return value_field_record(None, 'source-expression', {'kind': 'computed', 'file': file, 'line': line, 'via': 'template block ' + name}, 0.4)
+                    return field_record(literal, 'source-literal', {'kind': 'literal', 'file': file, 'line': line, 'via': 'template block ' + name}, 0.9)
+                return field_record(None, 'source-expression', {'kind': 'computed', 'file': file, 'line': line, 'via': 'template block ' + name}, 0.4)
             if block.group(3) is not None:
-                return value_field_record(block.group(3), 'source-literal', edit_of(element, 'literal', via='@yield default'), 0.8)
+                return field_record(block.group(3), 'source-literal', edit_of(element, 'literal', via='@yield default'), 0.8)
         return None
 
     def _resolve_component_prop(self, expr, source, element, attr):
@@ -138,9 +139,9 @@ class PageExpressionResolver:
             edit = call_site(usage)
             if len(values) > 1:
                 edit['also_at'] = [{'file': u['file'], 'line': u['line']} for _, u in values[1:10]]
-            return value_field_record(value, 'source-literal', edit, 0.9)
+            return field_record(value, 'source-literal', edit, 0.9)
         if len(values) > 1:
-            return value_field_record(None, 'source-expression', edit_of(element, 'prop', prop=name), 0.3,
+            return field_record(None, 'source-expression', edit_of(element, 'prop', prop=name), 0.3,
                                       candidates=[{'value': v, **call_site(u)} for v, u in values[:10]])
         return None
 
@@ -151,31 +152,31 @@ class PageExpressionResolver:
             scope, key = fm
             if scope == 'page' and key in self.front:
                 value, line = self.front[key]
-                return value_field_record(value, 'front-matter', {'kind': 'markdown', 'file': self.page['template'], 'line': line, 'pointer': '/' + key}, 0.9)
+                return field_record(value, 'front-matter', {'kind': 'markdown', 'file': self.page['template'], 'line': line, 'pointer': '/' + key}, 0.9)
             if scope == 'site' and key in self.ctx.site_config:
                 entry = self.ctx.site_config[key]
-                return value_field_record(entry['value'], 'front-matter', {'kind': 'yaml' if entry['file'].endswith(('.yml', '.yaml')) else 'toml',
+                return field_record(entry['value'], 'front-matter', {'kind': 'yaml' if entry['file'].endswith(('.yml', '.yaml')) else 'toml',
                                           'file': entry['file'], 'line': entry['line'], 'pointer': '/' + key}, 0.85)
         return None
 
     def _resolve_cms_expression(self, expr, source, element, attr):
         """A CMS template expression (WordPress, Shopify, Ghost, Hugo .Content, ...): edited in the CMS."""
         if CMS_EXPR.search(source):
-            return value_field_record(None, 'source-expression', edit_of(element, 'cms', via=source[:120]), 0.5)
+            return field_record(None, 'source-expression', edit_of(element, 'cms', via=source[:120]), 0.5)
         return None
 
     def _resolve_static_url(self, expr, source, element, attr):
         """url()/asset()/static/relative_url helpers and named routes in a URL-valued attribute."""
         url = static_url(source, self.ctx)
         if url is not None and attr in {'href', 'src', 'to', 'action', 'content'}:
-            return value_field_record(url, 'source-literal', edit_of(element, 'literal', via=source[:120]), 0.85)
+            return field_record(url, 'source-literal', edit_of(element, 'literal', via=source[:120]), 0.85)
         return None
 
     def _resolve_imported_asset(self, expr, source, element, attr):
         """`{heroImage}` / `{logo.src}` bound to an imported image file."""
         imported = imported_asset(source, element, self.ctx)
         if imported:
-            return value_field_record(imported, 'source-literal', {'kind': 'literal', 'file': imported, 'line': 1, 'via': 'imported asset'}, 0.8)
+            return field_record(imported, 'source-literal', {'kind': 'literal', 'file': imported, 'line': 1, 'via': 'imported asset'}, 0.8)
         return None
 
     # Chain of Responsibility: the resolvers resolve_expr tries, first match wins (the order of the former if-chain).
@@ -196,7 +197,7 @@ class PageExpressionResolver:
     def text_field(self, element, _depth=0):
         parts = element.get('text', [])
         if element.get('text_literal') and not any('expr' in part or part.get('via') == 'const' for part in parts):
-            return value_field_record(element['text_literal'], 'source-literal', edit_of(element), 0.95 if element.get('contiguous', True) else 0.85)
+            return field_record(element['text_literal'], 'source-literal', edit_of(element), 0.95 if element.get('contiguous', True) else 0.85)
         if not parts and not element.get('text_literal') and _depth < 6:
             # `<a><span>{item.label}</span></a>`: the visible text lives in exactly one descendant.
             bearing = [c for c in self.ctx.children.get(element['id'], []) if c.get('text') or c.get('text_literal')
@@ -217,7 +218,7 @@ class PageExpressionResolver:
             if 'literal' in part and part.get('via') == 'const':
                 const = part.get('const') or {}
                 resolved.append(part['literal'])
-                edits.append(value_field_record(part['literal'], 'source-literal',
+                edits.append(field_record(part['literal'], 'source-literal',
                                                 {'kind': 'literal', 'file': const.get('file', element['file']), 'pointer': const.get('pointer'),
                                     'via': 'const ' + const.get('name', ''), **{k: part[k] for k in SPAN_KEYS if k in part}}, 0.9))
             elif 'literal' in part:
@@ -233,27 +234,27 @@ class PageExpressionResolver:
                 elif not re.fullmatch(r'\s*(?:\{%-?\s*(?:end\w*|else|block\s+\w+|endblock)\b.*|@(?:end)?\w+.*)', part.get('expr', '')):
                     unresolved.append(result)
         if not parts and element.get('text_literal'):
-            return value_field_record(element['text_literal'], 'source-literal', edit_of(element), 0.8, via='descendant text')
+            return field_record(element['text_literal'], 'source-literal', edit_of(element), 0.8, via='descendant text')
         if resolved and not unresolved:
             value = norm_text(' '.join(resolved))
             if len(edits) == 1 and not any('literal' in p and p.get('via') != 'const' for p in parts):
                 return edits[0] | {'value': value}
-            return value_field_record(value, 'source-literal', (edits[0]['edit'] if edits else edit_of(element)), 0.8 if edits else 0.95,
+            return field_record(value, 'source-literal', (edits[0]['edit'] if edits else edit_of(element)), 0.8 if edits else 0.95,
                                       **({'composed_from': [e['edit'] for e in edits]} if edits else {}))
         if unresolved:
             primary = next((u for u in unresolved if u['edit']['kind'] in {'markdown', 'prop', 'cms'}), unresolved[0])
             partial = norm_text(' '.join(resolved)) or None
             return primary | ({'partial_literal': partial} if partial else {})
-        return value_field_record(element.get('text_literal'), 'source-literal' if element.get('text_literal') else 'none', edit_of(element), 0.5)
+        return field_record(element.get('text_literal'), 'source-literal' if element.get('text_literal') else 'none', edit_of(element), 0.5)
 
     def attr_field(self, element, name):
         value = element['attrs'].get(name)
         if value is None:
             return None
         if 'literal' in value:
-            return value_field_record(value['literal'], 'source-literal', edit_of(element, attr=name), 0.95)
+            return field_record(value['literal'], 'source-literal', edit_of(element, attr=name), 0.95)
         if value.get('flag'):
-            return value_field_record('', 'source-literal', edit_of(element, attr=name), 0.9)
+            return field_record('', 'source-literal', edit_of(element, attr=name), 0.9)
         return self.resolve_expr(value, element, attr=name)
 
 

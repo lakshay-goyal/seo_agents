@@ -12,11 +12,11 @@ from urllib.parse import urlsplit
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.exploration_report_reader.hosting_config_locations import (REDIRECT_CONFIG_LOCATION_BY_HOSTING,
                                                                      response_header_config_location)
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import owns_site_items, page_headers
 from seo_agents.shared.workflow_support.url_host_names import host_without_www
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import platform_change
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.change_proposals.change_operations import platform_change
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
+from seo_agents.shared.exploration_contract import exploration_signals
 
 SECURITY_CHECK_NAME = 'security'
 HSTS_VALUE = 'Strict-Transport-Security: max-age=31536000; includeSubDomains'
@@ -28,7 +28,7 @@ SECURITY_HEADERS = (('x-content-type-options', 'X-Content-Type-Options: nosniff'
 
 def served_header(ctx, name):
     """Response header from this page's fetch, else from the site home probe."""
-    found = page_headers(ctx).get(name)
+    found = ctx.response_headers().get(name)
     if found:
         return found
     served = ctx.get('site_served') or {}
@@ -60,7 +60,7 @@ def site_or_advice(ctx, local, site_changes, advice, topic, text, change):
 def transport_findings(ctx, local, https, advice, site_changes):
     hosting = ctx.get('hosting')
     served = ctx.get('site_served') or {}
-    gaps = (ctx.get('site_gaps') or {}).get('https_security_headers') or []
+    gaps = ctx.exploration_gap_codes(exploration_signals.HTTPS_SECURITY_HEADERS_COLLECTOR)
     if not https:
         site_or_advice(ctx, local, site_changes, advice, 'security.https', 'The site is served over http://; serve it over HTTPS',
                        platform_change('platform.https', ctx.get('origin'), 'Serve every URL over HTTPS with a valid certificate',
@@ -69,7 +69,7 @@ def transport_findings(ctx, local, https, advice, site_changes):
                                        rationale='HTTPS is a ranking signal; browsers mark http pages "Not secure"'))
         return
     hsts_fact = served.get('hsts') if isinstance(served.get('hsts'), dict) else {}
-    home_ok = bool(page_headers(ctx)) or hsts_fact.get('status') == 'measured'  # the home fetch answered
+    home_ok = bool(ctx.response_headers()) or hsts_fact.get('status') == 'measured'  # the home fetch answered
     redirect = served.get('http_to_https') if isinstance(served.get('http_to_https'), dict) else None
     measured = bool(redirect) and redirect.get('status') != 'failed' and \
         (redirect.get('status') == 'measured' or redirect.get('value') is not None)
@@ -87,7 +87,7 @@ def transport_findings(ctx, local, https, advice, site_changes):
                                            rationale='Without a permanent http->https redirect both versions can be crawled and '
                                                      'signals split between them'))
     hsts = served_header(ctx, 'strict-transport-security') or hsts_fact.get('value')
-    hsts_measured = bool(page_headers(ctx)) or (hsts_fact.get('status') == 'measured')
+    hsts_measured = bool(ctx.response_headers()) or (hsts_fact.get('status') == 'measured')
     # The repo-analysis 'no-hsts' gap is only a fallback when no response headers were measured, and never on a local origin.
     gap_only = not hsts_measured and 'no-hsts' in gaps and not ctx.get('origin_is_local')
     if not hsts and (hsts_measured or gap_only):
@@ -107,13 +107,13 @@ def security_header_findings(ctx, local, advice):
     if local:
         return
     probe = (ctx.get('site_served') or {}).get('security_headers')
-    if not page_headers(ctx) and not (isinstance(probe, dict) and any(probe.values())):
+    if not ctx.response_headers() and not (isinstance(probe, dict) and any(probe.values())):
         return  # nothing measured (the probe stores None for every header when the home fetch failed)
     missing = [label for name, label in SECURITY_HEADERS if not served_header(ctx, name)]
     csp = str(served_header(ctx, 'content-security-policy') or '')
     if not served_header(ctx, 'x-frame-options') and 'frame-ancestors' not in csp.lower():
         missing.append("X-Frame-Options: SAMEORIGIN (or CSP frame-ancestors 'self')")
-    if missing and owns_site_items(ctx):  # site-wide headers: reported once
+    if missing and ctx.reports_site_wide_items():  # site-wide headers: reported once
         advice.append(change_operations.advice(ctx, SECURITY_CHECK_NAME, 'security.headers', 'Missing security headers (trust/hygiene, not a ranking factor): '
                                  + '; '.join(missing) + f'. Set them in {response_header_config_location(ctx.get("hosting"))}.', impact='low',
                                  evidence={'missing': missing}))
@@ -153,6 +153,7 @@ def mixed_content_findings(ctx, origin_host, advice, changes):
 
 
 def check_security(ctx, prior=None, writer=None):
+    ctx = PageContext.of(ctx, prior or {})
     changes, advice, site_changes = [], [], []
     origin = ctx.get('origin')
     local = bool(ctx.get('origin_is_local')) or not origin

@@ -16,7 +16,7 @@ from seo_agents.seo_optimization.seo_check_framework.seo_check_factory import Se
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_prompts import TASK_SKILL
 from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.repository_toolset import RepositoryToolset
 from seo_agents.codebase_exploration.seo_signal_collectors.seo_signal_collector_factory import SeoSignalCollectorFactory
-from seo_agents.codebase_exploration.site_model.site_model_stages.site_model_stage_factory import SiteModelStageFactory
+from seo_agents.codebase_exploration.site_model.site_model_workflow import SiteModelWorkflow
 
 
 class ToolMappingTests(unittest.TestCase):
@@ -34,8 +34,10 @@ class ToolMappingTests(unittest.TestCase):
             self.assertIn(collector.name, AGENT_TOOLS, collector)
         for check in SeoCheckFactory().create_all_in_run_order():
             self.assertIn('onpage.' + check.name, AGENT_TOOLS, check)
-        for stage in SiteModelStageFactory().create_all_in_run_order():
-            self.assertIn('site_model.' + stage.name, AGENT_TOOLS, stage)
+        site_model_nodes = [n for n in SiteModelWorkflow({}).build_graph().get_graph().nodes if not n.startswith('__')]
+        self.assertEqual(len(site_model_nodes), 8)
+        for node in site_model_nodes:
+            self.assertIn('site_model.' + node, AGENT_TOOLS, node)
         for skill in TASK_SKILL.values():
             self.assertIn('gap_worker.' + skill, AGENT_TOOLS, skill)
 

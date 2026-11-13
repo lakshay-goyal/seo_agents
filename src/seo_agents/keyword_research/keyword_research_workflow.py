@@ -35,69 +35,63 @@ Page loop (a compiled per-page subgraph with a real conditional edge, invoked on
 Why a per-page subgraph rather than one big batch state: pages are independent until mapping, each page stops at a
 different iteration, and a subgraph keeps the loop a plain LangGraph conditional edge over one page's state while
 the outer graph stays linear. The research_loop node fans the pages out over a ThreadPoolExecutor exactly like the
-SEO optimization SeoCheckNode does. Components (toolkit, generator, judge) are injected or built lazily by
-KeywordResearchComponentFactory, so importing this module does not load them. Tools: shared/config/agent_tool_registry.py.
+SEO optimization SeoCheckNode does. Tools: shared/config/agent_tool_registry.py.
 
-Files of this workflow: keyword_research_settings.py (market, targets, env limits), keyword_research_state.py (state
-types, node names, stop rule, should_continue), keyword_research_nodes/ (one module per node, built by
-KeywordResearchNodeFactory in graph order), keyword_research_component_factory.py.
-
-Optional component features (Interface Segregation): the keyword_research_protocols.py Protocols ResearchToolkit /
-KeywordGenerator / KeywordJudge are all a component must implement. Every extra feature is its own small Protocol
-(KeywordGeneratorWithResearchContext in keyword_research_protocols.py, the Reports* ones in
-keyword_report_metadata_types.py), and the workflow checks for it by name before using it:
-    generator_extras()  KeywordGeneratorWithResearchContext  pass competitor_evidence / site_pages to generate() only
-                                                             when the generator lists them in optional_generate_arguments
-    jev_mode()          ReportsJevMode                       the judge's `mode`        (else None)
-    judge_filters()     ReportsJudgeFilters                  the judge's `filters`     (else {}; only a dict is kept)
-    costs()             ReportsCosts                         each component's `usage`  (else left out)
-GenerateKeywordCandidatesNode does the same for ReportsGenerationMetadata (the generator's `last_meta`). The test fakes implement
-only the three base contracts, which is exactly why these features are optional.
+Where things are: build_graph() and build_page_loop() below wire both graphs (node names, the collaborators each
+node receives, edges). The nodes with their own logic are classes in keyword_research_nodes/ (one module each);
+'map' and 'write' are the two short methods map_keywords_to_pages() and write_keyword_reports() of this class.
+Nodes receive KeywordResearchComponents (keyword_research_components.py: toolkit / generator / judge, injected or
+built on first use, and the readers of their optional features), never this workflow. Other files:
+keyword_research_settings.py (market, targets, env limits), keyword_research_state.py (state types, node names, stop
+rule, should_continue).
 """
 
 from __future__ import annotations
 
 from langgraph.graph import END, START, StateGraph
 
-from seo_agents.keyword_research.keyword_research_protocols import KeywordGeneratorWithResearchContext
-from seo_agents.keyword_research.keyword_report_metadata_types import ReportsCosts, ReportsJevMode, ReportsJudgeFilters
 from seo_agents.keyword_research.keyword_report_output.keyword_report_writer import KeywordReportWriter
-from seo_agents.keyword_research.keyword_research_component_factory import KeywordResearchComponentFactory
-from seo_agents.keyword_research.keyword_research_nodes.keyword_research_node_factory import KeywordResearchNodeFactory
+from seo_agents.keyword_research.keyword_research_components import KeywordResearchComponents
+from seo_agents.keyword_research.keyword_research_nodes.business_profile_node import BusinessProfileNode
+from seo_agents.keyword_research.keyword_research_nodes.competitor_discovery_node import CompetitorDiscoveryNode
+from seo_agents.keyword_research.keyword_research_nodes.enrich_keyword_metrics_node import EnrichKeywordMetricsNode
+from seo_agents.keyword_research.keyword_research_nodes.expand_keyword_candidates_node import ExpandKeywordCandidatesNode
+from seo_agents.keyword_research.keyword_research_nodes.finish_page_loop_node import FinishPageLoopNode
+from seo_agents.keyword_research.keyword_research_nodes.generate_keyword_candidates_node import GenerateKeywordCandidatesNode
+from seo_agents.keyword_research.keyword_research_nodes.judge_keyword_candidates_node import JudgeKeywordCandidatesNode
+from seo_agents.keyword_research.keyword_research_nodes.load_page_briefs_node import LoadPageBriefsNode
+from seo_agents.keyword_research.keyword_research_nodes.research_loop_node import ResearchLoopNode
 from seo_agents.keyword_research.keyword_research_nodes.site_accepted_keywords import SiteAcceptedKeywords
 from seo_agents.keyword_research.keyword_research_settings import (MISSING_MODEL_KEY_FOR_KEYWORDS_MESSAGE, KeywordResearchConfigError, env_int,
                                                                    market_from, targets_from)
 from seo_agents.keyword_research.keyword_research_state import KeywordResearchState, PageLoopState, should_continue
 from seo_agents.keyword_research.page_brief_selector import PageBriefSelector
 from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
-from seo_agents.shared.workflow_support.step_logger import done, start
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.shared.workflow_support.utc_timestamp import utc_now_iso_with_offset
 
 
 class KeywordResearchWorkflow:
     """load -> business_profile -> competitor_discovery -> research_loop (page subgraph) -> map -> write.
 
-    toolkit / generator / judge implement keyword_research_protocols.ResearchToolkit / KeywordGenerator / KeywordJudge; when omitted
-    the provider / LLM / Jev implementations are built on first use by `component_factory`
-    (KeywordResearchComponentFactory by default). page_brief_selector (reads the exploration JSON) and
-    keyword_report_writer (writes seo_reports/keywords/) default to PageBriefSelector and KeywordReportWriter.
-    The graph nodes are built by KeywordResearchNodeFactory, which hands every node this workflow,
-    GenerateKeywordCandidatesNode and JudgeKeywordCandidatesNode the run's SiteAcceptedKeywords, LoadPageBriefsNode the
-    page_brief_selector and WriteKeywordReportsNode the keyword_report_writer.
-    Both are injectable: site_accepted_keywords (default: a new SiteAcceptedKeywords) and node_factory_class (default:
-    KeywordResearchNodeFactory, called as node_factory_class(workflow, site_accepted_keywords, page_brief_selector,
-    keyword_report_writer)). verifier (default EnvironmentVerifier) checks OPENROUTER_API_KEY in run() when no generator
-    was injected.
+    toolkit / generator / judge implement keyword_research_protocols.ResearchToolkit / KeywordGenerator / KeywordJudge; when
+    omitted the provider / LLM / Jev implementations are built on first use by `component_factory`
+    (KeywordResearchComponentFactory by default). They are held by `self.components` (KeywordResearchComponents).
+    page_brief_selector (reads the exploration JSON) and keyword_report_writer (writes seo_reports/keywords/) default
+    to PageBriefSelector and KeywordReportWriter; site_accepted_keywords (shared by the parallel page loops) defaults
+    to a new SiteAcceptedKeywords. verifier (default EnvironmentVerifier) checks OPENROUTER_API_KEY in run() when no
+    generator was injected.
     """
 
     def __init__(self, toolkit=None, generator=None, judge=None, *, targets=None, concurrency=None,
                  component_factory=None, page_brief_selector=None, keyword_report_writer=None,
-                 site_accepted_keywords=None, node_factory_class=None, verifier=None):
-        self._toolkit, self._generator, self._judge = toolkit, generator, judge
+                 site_accepted_keywords=None, verifier=None):
+        self.components = KeywordResearchComponents(toolkit, generator, judge, component_factory=component_factory)
         self.verifier = verifier or EnvironmentVerifier()
-        self.component_factory = component_factory or KeywordResearchComponentFactory()
         self.page_brief_selector = page_brief_selector or PageBriefSelector()
         self.keyword_report_writer = keyword_report_writer or KeywordReportWriter()
+        self.site_accepted_keywords = site_accepted_keywords or SiteAcceptedKeywords()
         self.targets = targets
         self.concurrency = max(1, concurrency or env_int('SEO_KEYWORD_CONCURRENCY', 3))
         self.competitor_urls = env_int('SEO_KEYWORD_COMPETITOR_URLS', 3)
@@ -105,81 +99,42 @@ class KeywordResearchWorkflow:
         self.expand_limit = env_int('SEO_KEYWORD_EXPAND_LIMIT', 50)
         self.question_limit = env_int('SEO_KEYWORD_QUESTION_LIMIT', 30)
         self.competitor_enrich = env_int('SEO_KEYWORD_COMPETITOR_ENRICH', 30)
-        self.judge_evidence_dir = None
-        self.site_accepted_keywords = site_accepted_keywords or SiteAcceptedKeywords()
-        self.node_factory = (node_factory_class or KeywordResearchNodeFactory)(self, self.site_accepted_keywords,
-                                                                               self.page_brief_selector,
-                                                                               self.keyword_report_writer)
 
-    def set_judge_evidence_dir(self, evidence_dir):
-        """Where the default Jev judge logs its payloads (<out_dir>/jev/). LoadPageBriefsNode sets it before the first use of
-        `judge`; it only matters when the judge is not injected and not built yet."""
-        self.judge_evidence_dir = evidence_dir
+    # ------------------------------------------------------------ the two short outer-graph steps
+    def map_keywords_to_pages(self, state):
+        """'map': the site-wide keyword-to-page map. The KeywordToPageAssigner uses the judge's same_intent() to guard
+        against cannibalization, keeps one primary per page and builds one PageKeywordPlan per page."""
+        begun = start('keyword research: map keywords to pages')
+        assigner = self.components.create_keyword_to_page_assigner()
+        mapping = assigner.map(state['pages'], state.get('page_results') or {}, business=state.get('business'),
+                               targets=state['targets'])
+        done('keyword research: map keywords to pages', begun)
+        return {'mapping': mapping}
 
-    def generator_extras(self, **extras):
-        """The optional generate() kwargs (competitor_evidence, site_pages) that the generator in use declares in
-        `optional_generate_arguments` (keyword_research_protocols.KeywordGeneratorWithResearchContext); none for a plain generator."""
-        generator = self.generator
-        accepted = (generator.optional_generate_arguments if isinstance(generator, KeywordGeneratorWithResearchContext)
-                    else frozenset())
-        return {name: value for name, value in extras.items() if name in accepted}
-
-    # ------------------------------------------------------------ components (lazy, built by the component factory)
-    @property
-    def toolkit(self):
-        if self._toolkit is None:
-            self._toolkit = self.component_factory.create_toolkit()
-        return self._toolkit
-
-    @property
-    def generator(self):
-        if self._generator is None:
-            self._generator = self.component_factory.create_generator()
-        return self._generator
-
-    @property
-    def judge(self):
-        if self._judge is None:
-            self._judge = self.component_factory.create_judge(self.judge_evidence_dir)
-        return self._judge
-
-    # ------------------------------------------------------------ optional capabilities (keyword_report_metadata_types.Reports*)
-    @staticmethod
-    def read_capability_value(member):
-        """A capability member may be a plain value or a zero-argument method: return the value either way."""
-        return member() if callable(member) else member
-
-    def jev_mode(self):
-        """The judge's mode (keyword_report_metadata_types.ReportsJevMode), or None when the judge does not report one."""
-        judge = self.judge
-        return self.read_capability_value(judge.mode) if isinstance(judge, ReportsJevMode) else None
-
-    def judge_filters(self):
-        """The judge's filters (keyword_report_metadata_types.ReportsJudgeFilters) when they are a dict, else {}."""
-        judge = self.judge
-        filters = self.read_capability_value(judge.filters) if isinstance(judge, ReportsJudgeFilters) else None
-        return filters if isinstance(filters, dict) else {}
-
-    def costs(self):
-        """{'toolkit'|'generator'|'judge': usage} from the already built components that report costs
-        (keyword_report_metadata_types.ReportsCosts). Components that were never built are not built here."""
-        out = {}
-        for name, component in (('toolkit', self._toolkit), ('generator', self._generator), ('judge', self._judge)):
-            usage = component.usage if isinstance(component, ReportsCosts) else None
-            try:
-                usage = self.read_capability_value(usage)
-            except Exception:  # noqa: BLE001 - cost reporting is best effort
-                usage = None
-            if usage:
-                out[name] = usage
-        return out
+    def write_keyword_reports(self, state):
+        """'write': seo_reports/keywords/ with the run's costs and the judge's filters (optional component features
+        that contribute nothing when a component lacks them) and the generation timestamp."""
+        state = {**state, 'costs': self.components.costs(), 'judge_filters': self.components.judge_filters(),
+                 'generated_at': utc_now_iso_with_offset()}
+        written = self.keyword_report_writer.write(state['out_dir'], state)
+        log('keyword research: wrote ' + str(len(written['files'])) + ' files to ' + written['out_dir'])
+        return {'written': written, 'costs': state['costs'], 'judge_filters': state['judge_filters'],
+                'generated_at': state['generated_at']}
 
     # ------------------------------------------------------------ graphs
     def build_page_loop(self):
+        """The compiled per-page subgraph: generate -> expand -> enrich -> judge -> (generate | finish)."""
+        components = self.components
+        nodes = (('generate', GenerateKeywordCandidatesNode(components, self.site_accepted_keywords)),
+                 ('expand', ExpandKeywordCandidatesNode(components, expand_limit=self.expand_limit,
+                                                        question_limit=self.question_limit)),
+                 ('enrich', EnrichKeywordMetricsNode(components)),
+                 ('judge', JudgeKeywordCandidatesNode(components, self.site_accepted_keywords)),
+                 ('finish', FinishPageLoopNode()))
         graph = StateGraph(PageLoopState)
-        for node in self.node_factory.create_page_loop_nodes_in_graph_order():
+        for node_name, node in nodes:
             # Every node runs inside a 'workflow_node' span of the agent run log ('keyword_research.page_loop.generate').
-            graph.add_node(node.name, logged_workflow_node('keyword_research.page_loop', node.name, node))
+            graph.add_node(node_name, logged_workflow_node('keyword_research.page_loop', node_name, node))
         graph.add_edge(START, 'generate')
         graph.add_edge('generate', 'expand')
         graph.add_edge('expand', 'enrich')
@@ -189,20 +144,32 @@ class KeywordResearchWorkflow:
         return graph.compile()
 
     def build_graph(self):
+        """The compiled outer graph, one straight line: load -> business_profile -> competitor_discovery ->
+        research_loop -> map -> write."""
+        components = self.components
+        nodes = (('load', LoadPageBriefsNode(self.page_brief_selector, components)),
+                 ('business_profile', BusinessProfileNode(components)),
+                 ('competitor_discovery', CompetitorDiscoveryNode(components, concurrency=self.concurrency,
+                                                                  competitor_url_limit=self.competitor_urls,
+                                                                  competitor_keyword_limit=self.competitor_keyword_limit,
+                                                                  competitor_enrich_limit=self.competitor_enrich)),
+                 ('research_loop', ResearchLoopNode(self.build_page_loop(), concurrency=self.concurrency)),
+                 ('map', self.map_keywords_to_pages),
+                 ('write', self.write_keyword_reports))
         graph = StateGraph(KeywordResearchState)
         previous = START
-        for node in self.node_factory.create_site_nodes_in_graph_order():
+        for node_name, node in nodes:
             # Every node runs inside a 'workflow_node' span of the agent run log ('keyword_research.load').
-            graph.add_node(node.name, logged_workflow_node('keyword_research', node.name, node))
-            graph.add_edge(previous, node.name)
-            previous = node.name
+            graph.add_node(node_name, logged_workflow_node('keyword_research', node_name, node))
+            graph.add_edge(previous, node_name)
+            previous = node_name
         graph.add_edge(previous, END)
         return graph.compile()
 
     def run(self, reports_dir, *, out_dir=None, site_url=None, only_pages=None, competitors=None, market=None,
             max_iterations=None):
         self.site_accepted_keywords.clear()
-        if self._generator is None:  # an injected generator needs no OpenRouter key
+        if not self.components.generator_is_available:  # an injected generator needs no OpenRouter key
             self.verifier.require('OPENROUTER_API_KEY', MISSING_MODEL_KEY_FOR_KEYWORDS_MESSAGE, error=KeywordResearchConfigError)
         begun = start('keyword research workflow')
         state = self.build_graph().invoke({

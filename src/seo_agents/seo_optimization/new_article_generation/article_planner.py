@@ -11,7 +11,7 @@ Topic pool (every item has an id the plan must cite, so each article traces back
 
 from __future__ import annotations
 
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import intent_check_data
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.seo_optimization.new_article_generation.article_rules import JSON_STR, JSON_STRS, check_slug
 from seo_agents.seo_optimization.content_validation import answer_shape_checks
 from seo_agents.seo_optimization.content_validation import text_tokenization
@@ -39,8 +39,8 @@ def topic_pool(contexts, results, insights, business):
         pool.append({'id': f't{len(pool) + 1}', 'text': text, 'kind': kind, 'page': page})
 
     for pid, ctx in contexts.items():
-        plan = ctx.get('keyword_plan') or {}
-        intent = intent_check_data((results or {}).get(pid) or {})
+        page = PageContext.of(ctx, (results or {}).get(pid) or {})
+        plan, intent = page.keyword_research_plan(), page.intent()
         for gap in plan.get('content_gaps') or intent.get('content_gaps') or []:
             add(gap, 'gap', ctx['url'])
         for q in plan.get('questions') or intent.get('user_questions') or []:
@@ -60,9 +60,8 @@ def topic_pool(contexts, results, insights, business):
 def existing_pages(contexts, results):
     rows = []
     for pid, ctx in contexts.items():
-        intent = intent_check_data((results or {}).get(pid) or {})
-        rows.append({'url': ctx['url'], 'title': ctx.get('title'),
-                     'primary': (ctx.get('keyword_plan') or {}).get('primary') or intent.get('primary_query')})
+        page = PageContext.of(ctx, (results or {}).get(pid) or {})
+        rows.append({'url': ctx['url'], 'title': ctx.get('title'), 'primary': page.primary_keyword_research_first()})
     return rows
 
 

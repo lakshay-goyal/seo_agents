@@ -10,7 +10,7 @@ their own rules, so each keeps its own labels and order:
     link_attributor.classify_href_by_own_hosts        unresolved | ACTION_SCHEME_RULE | FRAGMENT_RULE
                                                        | http(s)-or-protocol-relative -> own host internal, else absolute
                                                        | internal
-    image_and_link_shards.link_kind                   js-only | anchor (is_fragment_href) | contact (is_contact_href)
+    ExplorationShardBuilder.link_kind                 js-only | anchor (is_fragment_href) | contact (is_contact_href)
                                                        | internal | own host -> internal, else external
 
     ACTION_SCHEMES / CONTACT_SCHEMES   href prefixes that start an action (mail, phone, SMS, script) / a contact

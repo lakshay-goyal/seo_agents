@@ -5,7 +5,7 @@ The generator receives the accept/reject feedback of earlier iterations: the rej
 reasons) and the accepted records of this page plus every other page so far (SiteAcceptedKeywords).
 
 Two optional generator features, each a named Protocol (keyword_research_protocols.py / keyword_report_metadata_types.py):
-  * KeywordGeneratorWithResearchContext: `workflow.generator_extras()` passes the optional `competitor_evidence` /
+  * KeywordGeneratorWithResearchContext: `components.generator_extras()` passes the optional `competitor_evidence` /
     `site_pages` arguments only when the generator lists them in `optional_generate_arguments`, so a plain
     keyword_research_protocols.KeywordGenerator (like the test generators) keeps working without them.
   * ReportsGenerationMetadata: LlmKeywordGenerator keeps the last call's attempts/errors in `last_meta`; an empty
@@ -26,11 +26,10 @@ from seo_agents.shared.workflow_support.step_logger import log
 class GenerateKeywordCandidatesNode:
     """Page loop: ask the generator for candidates that fill the remaining needs, with accept/reject feedback."""
 
-    name = 'generate'
-
-    def __init__(self, workflow, site_accepted_keywords):
-        """workflow: gives the (lazily built) generator and generator_extras(); site_accepted_keywords: shared accepts."""
-        self.workflow = workflow
+    def __init__(self, components, site_accepted_keywords):
+        """components: KeywordResearchComponents, gives the (lazily built) generator and generator_extras();
+        site_accepted_keywords: the accepts shared by every page loop."""
+        self.components = components
         self.site_accepted_keywords = site_accepted_keywords
 
     def __call__(self, state):
@@ -42,10 +41,10 @@ class GenerateKeywordCandidatesNode:
         seen, errors = set(state.get('seen') or ()), list(state.get('errors') or [])
         competitor_keywords = (state.get('competitor_keywords') or [])[:60]
         evidence = state.get('evidence') or {}
-        extra = self.workflow.generator_extras(
+        extra = self.components.generator_extras(
             competitor_evidence={c.keyword: evidence[c.keyword] for c in competitor_keywords if c.keyword in evidence},
             site_pages=state.get('site_pages') or [])
-        generator = self.workflow.generator
+        generator = self.components.generator
         try:
             generated = generator.generate(page, state['business'], needs=needs, competitor_keywords=competitor_keywords,
                                            accepted=accepted, rejected=rejected, iteration=iteration,

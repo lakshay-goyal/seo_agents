@@ -8,13 +8,16 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from seo_agents.keyword_research.keyword_domain_models import (KEYWORD_RESEARCH_SCHEMA_VERSION, BusinessProfile,
                                                                Decision, Intent, JudgeVerdict, KeywordCandidate,
-                                                               KeywordEvidence, KeywordKind, Metric, Provenance,
-                                                               RejectionCode, ResearchTargets, Source, Tail)
+                                                               KeywordEvidence, KeywordKind, Metric, PageBrief,
+                                                               Provenance, RejectionCode, ResearchTargets, Source, Tail)
+from seo_agents.keyword_research.keyword_research_nodes.expand_keyword_candidates_node import ExpandKeywordCandidatesNode
+from seo_agents.keyword_research.keyword_research_nodes.finish_page_loop_node import FinishPageLoopNode
 from seo_agents.keyword_research.keyword_research_settings import KeywordResearchConfigError
 from seo_agents.keyword_research.keyword_research_state import needs_for
 from seo_agents.keyword_research.keyword_research_workflow import KeywordResearchWorkflow
@@ -253,10 +256,10 @@ class EndToEndTests(unittest.TestCase):
     def test_optional_capabilities_of_plain_components(self):
         workflow = KeywordResearchWorkflow(FakeToolkit(), ScriptedGenerator(), RuleJudge())
         # ScriptedGenerator is a plain KeywordGenerator: no research context, no last_meta, no costs
-        self.assertEqual(workflow.generator_extras(competitor_evidence={}, site_pages=[]), {})
-        self.assertEqual(workflow.jev_mode(), 'heuristic-no-jev')   # RuleJudge.mode (ReportsJevMode)
-        self.assertEqual(workflow.judge_filters(), {})
-        self.assertEqual(workflow.costs(), {})
+        self.assertEqual(workflow.components.generator_extras(competitor_evidence={}, site_pages=[]), {})
+        self.assertEqual(workflow.components.jev_mode(), 'heuristic-no-jev')   # RuleJudge.mode (ReportsJevMode)
+        self.assertEqual(workflow.components.judge_filters(), {})
+        self.assertEqual(workflow.components.costs(), {})
 
     def test_degraded_mode_without_providers(self):
         generator = ScriptedGenerator({1: [cand('software engineer portfolio', KeywordKind.PRIMARY)]})
@@ -332,6 +335,48 @@ class ProviderErrorTests(unittest.TestCase):
         discovery = ['competitor_urls: ValueError: serp down', 'page_queries: ConnectionError: gsc down']
         self.assertEqual(competitor, discovery)
         self.assertEqual(page, discovery + loop + loop[:2])
+
+
+class ExpandingToolkit(FakeToolkit):
+    def expand(self, seeds, market, *, limit=50):
+        self.expand_call = (list(seeds), limit)
+        return [cand('cooking recipes'), cand('react portfolio projects')]
+
+
+class NodeTests(unittest.TestCase):
+    """Nodes run on their own: each receives only its collaborators, so no workflow or graph is needed."""
+
+    PAGE = PageBrief(page_id='p1', url='/portfolio', absolute_url='https://example.com/portfolio', page_type='home',
+                     title='Software engineer portfolio', description=None, headings=['React projects'], copy=[], images=[])
+
+    def test_wiring_both_graphs_builds_no_component(self):
+        class FactoryThatMustNotBeUsed:
+            def __getattr__(self, name):
+                raise AssertionError('a component was built while wiring the graphs: ' + name)
+        workflow = KeywordResearchWorkflow(component_factory=FactoryThatMustNotBeUsed())
+        workflow.build_graph()
+        workflow.build_page_loop()
+
+    def test_expand_fills_the_batch_with_the_most_relevant_pool_items(self):
+        toolkit = ExpandingToolkit()
+        node = ExpandKeywordCandidatesNode(SimpleNamespace(toolkit=toolkit), expand_limit=7, question_limit=3)
+        targets = ResearchTargets(primary=1, secondary=1, question=0, conversational=0, short_tail=0, max_iterations=5,
+                                  candidates_per_iteration=1)
+        update = node({'page': self.PAGE, 'market': None, 'needs': needs_for(targets, []), 'iteration': 2,
+                       'targets': targets, 'seeds': ['software engineer portfolio'], 'batch': [], 'pool': [], 'seen': set(),
+                       'fresh_accepts': []})
+        self.assertEqual(toolkit.expand_call, (['software engineer portfolio'], 7))
+        self.assertEqual([(c.keyword, c.page_id, c.iteration) for c in update['batch']],
+                         [('react portfolio projects', 'p1', 2)])
+        self.assertEqual([c.keyword for c in update['pool']], ['cooking recipes'])
+
+    def test_finish_records_never_judged_pool_items_as_unevaluated(self):
+        update = FinishPageLoopNode()({'targets': SMALL, 'records': [], 'iteration': 1, 'batch': [],
+                                       'pool': [cand('react developer portfolio site')]})
+        self.assertEqual(update['stop_reason'], 'no_new_candidates')
+        self.assertEqual(update['pool'], [])
+        self.assertEqual([(r.candidate.keyword, r.final_status) for r in update['records']],
+                         [('react developer portfolio site', 'unevaluated')])
 
 
 if __name__ == '__main__':

@@ -57,8 +57,9 @@ quotes below) is the result key in the output JSON, so it never changes when a c
 
 - On-page: the content and HTML a writer edits (title, headings, copy, links, images, social tags).
 - Technical: how search engines fetch, render, index and trust the page (canonical, robots, JSON-LD, HTTPS, speed).
-- Quality assurance: checks of the proposals themselves. `fact_check` verifies claims written by the model checks.
-  `qa` gates scope, removes duplicates across all checks and builds the before/after checklist.
+- Quality assurance: checks of the proposals themselves. `fact_check` verifies claims written by the model checks
+  and returns a verdict per change. `qa` hands every check's proposals and those verdicts to `PageChangeProposals`,
+  which gates scope, removes duplicates across all checks and builds the before/after checklist.
 
 There is no off-page check here. Off-page signals (brand/entity mentions, local business presence, shareable link
 assets) are only collected during exploration (`codebase_exploration/seo_signal_collectors/off_page_seo_signals/`).
@@ -66,12 +67,15 @@ This stage does not propose off-page work such as link building.
 
 ## Folders
 
-- `seo_check_framework/`: `BaseSeoCheck`, `SeoCheckFactory` (registry and run order), `check_result()` (the result shape),
-  readers for earlier results / the page context, `page_type()` and where a change goes (`check_change_targets.py`).
+- `seo_check_framework/`: `BaseSeoCheck` and `check_result()` (the result shape), `SeoCheckFactory` (registry and run
+  order), `PageContext` (one page's facts + earlier check results, and the questions every check asks about them).
 - `on_page_seo_checks/`: the 10 on-page checks.
 - `technical_seo_checks/`: the 9 technical checks.
 - `quality_assurance_checks/`: the fact check and the final consolidation check.
-- `change_proposals/`: the change schema and scope gate, the expected-page HTML preview, site-wide changes.
+- `change_proposals/`: `PageChangeProposals` (a change's whole life: first status, fact-check verdicts, scope gate,
+  dedup, default view, before/after checklist, cross-page duplicates; the only place `status` changes), the change
+  field table (`change_field_meanings.py`), edit targets (`change_operations.py`), the expected-page HTML preview and
+  site-wide changes.
 - `content_validation/`: numeric limits (`content_policy.PAGE_CONTENT_LIMITS`) and validators that every generated text must pass,
   one module per concern (tokenisation, answer shape, number grounding, keyword density / coverage, links, content blocks)
   behind the `ContentValidators` Tool wrapper.

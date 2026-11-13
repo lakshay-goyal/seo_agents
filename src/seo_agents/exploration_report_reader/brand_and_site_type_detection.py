@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import re
 
 from seo_agents.exploration_report_reader import page_field_accessors
+from seo_agents.shared.exploration_contract.page_field_record import field_value, social_tag_fields
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
 
 TITLE_SPLIT = re.compile(r'\s+[|—–-]\s+|\s*\|\s*')
@@ -24,9 +25,9 @@ LOGOISH = re.compile(r'(?i)(?:logo|favicon|icon|sprite|badge|avatar-placeholder)
 def brand_candidates(reports):
     names = []
     for page in reports.pages.values():
-        og = page_field_accessors.head_field(page, 'og') or {}
-        if page_field_accessors.whitespace_collapsed_text_or_none(page_field_accessors.field_value(og.get('site_name'))):
-            names.append(page_field_accessors.whitespace_collapsed_text_or_none(page_field_accessors.field_value(og.get('site_name'))))
+        site_name = page_field_accessors.whitespace_collapsed_text_or_none(field_value(social_tag_fields(page, 'og').get('site_name')))
+        if site_name:
+            names.append(site_name)
         title = page_field_accessors.page_title(page)
         if title:
             parts = [p.strip() for p in TITLE_SPLIT.split(title) if p.strip()]

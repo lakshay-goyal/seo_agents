@@ -3,8 +3,9 @@
 Files, in reading order:
     exploration_reports_loader.py      ExplorationReportsLoader: seo_reports/ -> ExplorationReports (site_model/,
                                        exploration/, repo_context.json, keywords/keyword_map.json)
-    page_field_accessors.py            field_value(), field_edit_reference(), head_field(), page_title(), headings(),
-                                       current_sections(), visible_strings(), ...: readers for one page record
+    page_field_accessors.py            page_title(), headings(), current_sections(), visible_strings(), ...: readers
+                                       for one page record (a head value is a FIELD RECORD, read with
+                                       shared/exploration_contract/page_field_record.py: field_value(), head_field(), ...)
     exploration_report_lookups.py      keyword_plan(), exploration_site(), route_record(), site_assets(), site_urls(),
                                        measured_site_origin(): lookups that need the whole ExplorationReports
     page_selection.py                  selectable(), select_page_ids(): the pages steps 4 and 5 work on

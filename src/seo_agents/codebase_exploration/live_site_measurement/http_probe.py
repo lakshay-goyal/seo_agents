@@ -1,8 +1,14 @@
-"""Stdlib HTTP baseline worker; one URL, no browser, cookies or inherited secrets."""
+"""Stdlib HTTP baseline worker; one URL per request, no browser, cookies or inherited secrets.
+
+    probe()                   one URL: status, headers, redirect chain (same host only), timing, bounded HTML body
+    fetch_baseline()          probe() run in an isolated worker process (http_probe_worker_pool.py)
+    answer_probe_requests()   the worker's loop when this file runs as `python -I http_probe.py`: one JSON request
+                              line in, one JSON result line out, until stdin closes or stays idle
+"""
 
 import json
-from pathlib import Path
-import subprocess
+import os
+import select
 import sys
 import time
 from urllib.error import HTTPError, URLError
@@ -85,25 +91,30 @@ class HttpProbe:
 
 
 def fetch_baseline(url, *, timeout=12, max_body_bytes=512_000):
-    """Run this module as an isolated `python -I` worker for one URL and return its JSON result."""
-    worker = Path(__file__)
-    try:
-        response = subprocess.run([sys.executable, '-I', '-B', str(worker)],
-            input=json.dumps({'url': url, 'timeout': timeout, 'max_body_bytes': max_body_bytes}),
-            text=True, capture_output=True, env={}, timeout=timeout + 1)
-    except subprocess.TimeoutExpired:
-        return {'status': 'timeout', 'error': 'Whole URL observation exceeded wall time budget'}
-    if response.returncode:
-        return {'status': 'failed', 'error': 'HTTP worker failed'}
-    try:
-        return json.loads(response.stdout)
-    except ValueError:
-        return {'status': 'failed', 'error': 'HTTP worker returned invalid JSON'}
+    """probe() for one URL in an isolated `python -I` worker (empty environment; see http_probe_worker_pool.py),
+    within a wall-time budget of timeout + 1 seconds; returns its JSON result."""
+    from seo_agents.codebase_exploration.live_site_measurement.http_probe_worker_pool import PROCESS_HTTP_PROBE_WORKER_POOL
+    return PROCESS_HTTP_PROBE_WORKER_POOL.probe({'url': url, 'timeout': timeout, 'max_body_bytes': max_body_bytes},
+                                                wall_time_seconds=timeout + 1)
 
 
-if __name__ == '__main__':
-    try:
-        result = probe(json.loads(sys.stdin.read()))
-    except Exception as error:
-        result = {'status': 'failed', 'error': type(error).__name__}
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+def answer_probe_requests(requests, results, idle_exit_seconds):
+    """Worker loop: probe each JSON request line and write its JSON result line; return when `requests` closes or
+    no request arrives for idle_exit_seconds. A result that cannot be serialised ends the worker (the pool then
+    reports 'HTTP worker failed')."""
+    while True:
+        if os.name == 'posix' and not select.select([requests], [], [], idle_exit_seconds)[0]:
+            return
+        line = requests.readline()
+        if not line:
+            return
+        try:
+            result = probe(json.loads(line))
+        except Exception as error:
+            result = {'status': 'failed', 'error': type(error).__name__}
+        results.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + '\n')
+        results.flush()
+
+
+if __name__ == '__main__':   # python -I -B http_probe.py <idle exit seconds>
+    answer_probe_requests(sys.stdin, sys.stdout, idle_exit_seconds=float(sys.argv[1]))

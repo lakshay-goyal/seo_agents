@@ -15,8 +15,6 @@ MAX_WAVES = 40  # crawl waves; each costs two supersteps (measure_page, discover
 class CrawlDiscoveryStage:
     """Stage D crawl expansion: links seen on measured pages that are not measured yet (BFS waves)."""
 
-    name = 'discover'
-
     def __call__(self, state):
         config = state['config']
         measured = state.get('measured', {})

@@ -5,13 +5,17 @@
     corpus_numbers(corpus)           every number the page facts contain
     ungrounded_numbers(text, corpus) numbers of the text that the facts do not contain
     require_numbers_grounded(...)    raise ValueError when a number is not grounded (no invented facts)
+
+The numbers of a corpus are read once per corpus text (numbers_in_corpus, cached): every check and validator of a page
+grounds against the same page corpus many times.
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 
-from seo_agents.seo_optimization.content_validation.text_tokenization import lowercase_words_without_markup, strip_markup
+from seo_agents.seo_optimization.content_validation.text_tokenization import lowercase_word_set, strip_markup
 
 VERIFY = re.compile(r'\[VERIFY:[^\]]*\]')
 NUMBER = re.compile(r'(?<![\w/#.-])(?:[$€£₹]\s?)?\d[\d,]*(?:\.\d+)?\s?(?:%|\+|k|m|x)?(?![\w])', re.I)
@@ -47,15 +51,22 @@ def spelled_numbers(text):
     return found
 
 
+@lru_cache(maxsize=512)
+def numbers_in_corpus(corpus):
+    """Every number the corpus contains (digits and spelled out, as digits), as a frozenset."""
+    digits = set(re.sub(r'[^\d.]', '', m.group(0)).strip('.') for m in NUMBER.finditer(corpus))
+    return frozenset(digits | {d for _, d in spelled_numbers(corpus)})
+
+
 def corpus_numbers(corpus):
-    digits = set(re.sub(r'[^\d.]', '', m.group(0)).strip('.') for m in NUMBER.finditer(corpus or ''))
-    return digits | {d for _, d in spelled_numbers(corpus or '')}
+    """Every number (digits and spelled out, as digits) the corpus contains."""
+    return set(numbers_in_corpus(corpus or ''))
 
 
 def ungrounded_numbers(text, corpus, allowed=()):
     """Digits AND spelled-out numbers must appear in the visible-text corpus (audit §10: "two years" passed before)."""
-    known = corpus_numbers(corpus) | {str(a) for a in allowed}
-    corpus_words = set(lowercase_words_without_markup(corpus))
+    known = numbers_in_corpus(corpus or '') | {str(a) for a in allowed}
+    corpus_words = lowercase_word_set(corpus)
     bad = [token for token, digits in extract_numbers(text) if digits not in known]
     bad += [token for token, digits in spelled_numbers(text)
             if digits not in known and token.lower() not in corpus_words]

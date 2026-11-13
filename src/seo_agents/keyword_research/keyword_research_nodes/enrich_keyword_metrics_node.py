@@ -41,14 +41,12 @@ def merge_trends(evidence, data, market):
 class EnrichKeywordMetricsNode:
     """Page loop: metrics for the batch (toolkit.enrich) + trend comparisons in groups of 5."""
 
-    name = 'enrich'
-
-    def __init__(self, workflow):
-        """workflow: gives the (lazily built) toolkit."""
-        self.workflow = workflow
+    def __init__(self, components):
+        """components: KeywordResearchComponents, gives the (lazily built) toolkit."""
+        self.components = components
 
     def __call__(self, state):
-        page, market, toolkit = state['page'], state['market'], self.workflow.toolkit
+        page, market, toolkit = state['page'], state['market'], self.components.toolkit
         evidence, errors = dict(state.get('evidence') or {}), list(state.get('errors') or [])
         batch = [c.keyword for c in state.get('batch') or []]
         keywords = [k for k in batch if k not in evidence]   # competitor keywords may be enriched already

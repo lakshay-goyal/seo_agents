@@ -34,10 +34,15 @@ used up, or no new candidates appear. Then `finish` runs.
 
 ## Files and folders
 
-- `keyword_research_workflow.py`: wires both graphs. It gets its toolkit, generator and judge from the constructor or
-  from `KeywordResearchComponentFactory`, and its nodes from `KeywordResearchNodeFactory`.
-- `keyword_research_nodes/`: one module per node class (`load_page_briefs_node.py` ... `write_keyword_reports_node.py`,
-  `generate_keyword_candidates_node.py` ... `finish_page_loop_node.py`). `KeywordResearchNodeFactory` builds them in graph order from two explicit registries.
+- `keyword_research_workflow.py`: wires both graphs in `build_graph()` and `build_page_loop()`: each node name next to
+  the node and the collaborators it receives. The two short steps `map` and `write` are its methods
+  `map_keywords_to_pages()` and `write_keyword_reports()`.
+- `keyword_research_components.py`: `KeywordResearchComponents` holds the toolkit, generator and judge (from the
+  constructor, or built on first use by `KeywordResearchComponentFactory`) and reads their optional features. Nodes
+  receive this object, not the workflow.
+- `keyword_research_nodes/`: one module per node class with its own logic (`load_page_briefs_node.py`,
+  `business_profile_node.py`, `competitor_discovery_node.py`, `research_loop_node.py`,
+  `generate_keyword_candidates_node.py` ... `finish_page_loop_node.py`).
   `SiteAcceptedKeywords` shares each page's accepted keywords between the parallel page loops.
 - `keyword_research_state.py`: the state types, node names, loop stop rule and `should_continue` edge.
 - `keyword_research_settings.py`: market, targets and `SEO_KEYWORD_*` limits.
@@ -68,8 +73,8 @@ The workflow needs three components, each described by a Protocol in `keyword_re
 `KeywordDataAggregator`), a `KeywordGenerator` (default `LlmKeywordGenerator`) and a `KeywordJudge` (default
 `JevKeywordJudge`). Tests inject small fakes that implement only these three.
 
-Extra features are optional, and each one is its own small Protocol (Interface Segregation). The workflow checks for
-a feature with `isinstance(component, Protocol)` before it uses it:
+Extra features are optional, and each one is its own small Protocol (Interface Segregation).
+`KeywordResearchComponents` checks for a feature with `isinstance(component, Protocol)` before it uses it:
 
 | Protocol | Member | Who has it | Used for |
 | --- | --- | --- | --- |
@@ -81,9 +86,9 @@ a feature with `isinstance(component, Protocol)` before it uses it:
 
 `isinstance()` on these Protocols only checks that the member exists. It does not check its type or value.
 
-`LoadPageBriefsNode` and `WriteKeywordReportsNode` also get their collaborators injected: the workflow constructor takes
-`page_brief_selector` (default `PageBriefSelector`) and `keyword_report_writer` (default `KeywordReportWriter`), and
-`KeywordResearchNodeFactory` hands them to the two nodes.
+The reader and the writer are injectable too: the workflow constructor takes `page_brief_selector` (default
+`PageBriefSelector`, handed to `LoadPageBriefsNode`) and `keyword_report_writer` (default `KeywordReportWriter`, used by
+the `write` step).
 
 ## What it writes (`seo_reports/keywords/`)
 

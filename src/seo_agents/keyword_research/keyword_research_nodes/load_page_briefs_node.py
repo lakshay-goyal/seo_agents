@@ -2,8 +2,8 @@
 providers.
 
 The injected PageBriefSelector picks at most SEO_KEYWORD_MAX_PAGES pages. The output folder defaults to <seo_reports>/keywords.
-Before anything asks for the judge, LoadPageBriefsNode tells the workflow where the Jev judge logs its payloads
-(workflow.set_judge_evidence_dir(out_dir)): the default judge is built lazily on first use, and jev_mode() below is
+Before anything asks for the judge, LoadPageBriefsNode tells the components where the Jev judge logs its payloads
+(components.set_judge_evidence_dir(out_dir)): the default judge is built lazily on first use, and jev_mode() below is
 that first use. No configured provider is not an error: the run is DEGRADED and keywords that need data go to REVIEW.
 """
 
@@ -18,13 +18,11 @@ from seo_agents.shared.workflow_support.step_logger import done, log, start
 class LoadPageBriefsNode:
     """Node: exploration JSON -> PageBrief per selectable page (SEO_KEYWORD_MAX_PAGES), own domain, providers."""
 
-    name = 'load'
-
-    def __init__(self, workflow, page_brief_selector):
-        """workflow: gives the toolkit, jev_mode() and set_judge_evidence_dir();
-        page_brief_selector: the PageBriefSelector that turns the exploration JSON into page briefs."""
-        self.workflow = workflow
+    def __init__(self, page_brief_selector, components):
+        """page_brief_selector: the PageBriefSelector that turns the exploration JSON into page briefs;
+        components: KeywordResearchComponents, gives the toolkit, jev_mode() and set_judge_evidence_dir()."""
         self.page_brief_selector = page_brief_selector
+        self.components = components
 
     def __call__(self, state):
         begun = start('keyword research: load exploration JSON')
@@ -33,10 +31,10 @@ class LoadPageBriefsNode:
                                                                          only=state.get('only_pages'), limit=limit,
                                                                          site_url=state.get('site_url'))
         out_dir = state.get('out_dir') or str(reports.root / 'keywords')
-        self.workflow.set_judge_evidence_dir(out_dir)   # the Jev judge logs its payloads under <out_dir>/jev/
+        self.components.set_judge_evidence_dir(out_dir)   # the Jev judge logs its payloads under <out_dir>/jev/
         warnings = []
         try:
-            providers = list(self.workflow.toolkit.available_providers() or [])
+            providers = list(self.components.toolkit.available_providers() or [])
         except Exception as error:  # noqa: BLE001
             providers = []
             warnings.append(labelled_error('provider discovery failed', error))
@@ -48,5 +46,5 @@ class LoadPageBriefsNode:
         log(f'keyword research: {len(pages)} pages, origin={origin}, providers={providers or "none"}')
         done('keyword research: load exploration JSON', begun)
         return {'pages': pages, 'origin': origin, 'own_domain': host_without_www_or_none(origin), 'site_packet': packet,
-                'providers': providers, 'warnings': warnings, 'jev_mode': self.workflow.jev_mode(),
+                'providers': providers, 'warnings': warnings, 'jev_mode': self.components.jev_mode(),
                 'out_dir': out_dir}

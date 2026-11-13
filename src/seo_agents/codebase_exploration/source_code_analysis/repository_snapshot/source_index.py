@@ -7,11 +7,12 @@ together with the exact source lines and a small surrounding context window.
 
 from bisect import bisect_right
 import fnmatch
+from functools import lru_cache
 import hashlib
 from pathlib import PurePosixPath
 import re
 
-from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import file_roles
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import file_roles, file_roles_of_path
 from seo_agents.codebase_exploration.source_code_analysis.source_text_scanning.bracket_block_end_scanner import BracketBlockEndScanner
 
 LANGUAGES = {
@@ -62,11 +63,13 @@ def resolve_pointer(document, pointer):
     return value
 
 
+@lru_cache(maxsize=262144)
 def glob_match(path, pattern):
     """Match a glob against the full relative path or just the file name."""
     return fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(PurePosixPath(path).name, pattern)
 
 
+@lru_cache(maxsize=65536)
 def language_of(path):
     name = PurePosixPath(path).name.lower()
     if name in {'dockerfile', 'makefile', 'gemfile', 'procfile'}:
@@ -96,7 +99,7 @@ class SourceIndex:
         if self._roles is None:
             self._roles = {row['path']: row.get('roles') or [] for row in self.snapshot.get('inventory', [])
                            if isinstance(row, dict) and row.get('path')}
-        if 'doc' in self._roles.get(path, ()) or 'doc' in file_roles(path):
+        if 'doc' in self._roles.get(path, ()) or 'doc' in file_roles_of_path(path):
             return True
         if DOC_NAMES.search(path):
             return True
@@ -110,7 +113,7 @@ class SourceIndex:
         """Captured paths matching any glob (all paths when none given)."""
         result = []
         for path in sorted(self.files):
-            if exclude_tests and 'tests-fixtures' in file_roles(path):
+            if exclude_tests and 'tests-fixtures' in file_roles_of_path(path):
                 continue
             if exclude_docs and self.is_doc(path):
                 continue

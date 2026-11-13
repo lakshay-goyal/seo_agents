@@ -8,17 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.content_validation import text_tokenization
-from seo_agents.exploration_report_reader.page_field_accessors import field_value
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import (brand, keywords_of,
-                                                                                        researched_plan)
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import owns_site_items
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
 
 # ====================================================================== 12. head hygiene (deterministic)
@@ -69,9 +66,17 @@ def whitespace_collapsed_text_or_empty(text):
     return re.sub(r'\s+', ' ', text).strip() if isinstance(text, str) else ''
 
 
+@lru_cache(maxsize=8192)
+def words_without_stopwords(text):
+    """The text's lowercase words minus CONTENT_CHECK_STOPWORDS (computed once per text: every page compares its
+    title with every other page's title)."""
+    return frozenset(w for w in text_tokenization.lowercase_words_without_markup(text) if w not in text_tokenization.CONTENT_CHECK_STOPWORDS)
+
+
 def content_word_set(text, drop=()):
-    """Set of content_validators.lowercase_words_without_markup words that are not stopwords and not in drop."""
-    return {w for w in text_tokenization.lowercase_words_without_markup(text) if w not in text_tokenization.CONTENT_CHECK_STOPWORDS and w not in drop}
+    """Set of text_tokenization.lowercase_words_without_markup words that are not stopwords and not in drop."""
+    words = words_without_stopwords(text) if isinstance(text, str) else text_tokenization.lowercase_words_without_markup(text)
+    return {w for w in words if w not in text_tokenization.CONTENT_CHECK_STOPWORDS and w not in drop}
 
 
 def content_word_jaccard(a, b, drop=()):
@@ -119,7 +124,7 @@ def has_charset(ctx, meta_tags):
     return False
 
 
-def title_findings(ctx, prior, note, title, description, name, *, brand_words, title_px, owner, report_title, shell_report,
+def title_findings(ctx, note, title, description, name, *, brand_words, title_px, owner, report_title, shell_report,
                    shell_suffix):
     """Current <title>: missing, length/pixel width, placeholder, brand-only/brand suffix, equals description, duplicates,
     primary keyword position."""
@@ -157,7 +162,7 @@ def title_findings(ctx, prior, note, title, description, name, *, brand_words, t
                  'page(s); each URL needs a unique title or search engines rewrite/fold them.' + shell_suffix,
                  'high' if exact else 'medium',
                  {'title': title, 'exact': exact[:5], 'near': near[:5]})
-        primary = keywords_of(prior).get('primary') or (researched_plan(ctx) or {}).get('primary')
+        primary = ctx.primary_keyword_intent_first()
         if isinstance(primary, str) and primary.strip():
             position = title.lower().find(primary.strip().lower())
             if position > PRIMARY_MAX_POSITION:
@@ -188,14 +193,13 @@ def description_findings(ctx, note, description, *, brand_words, description_px,
                  {'description': description, 'exact': exact[:5], 'near': near[:5]})
 
 
-def meta_tag_findings(ctx, head, note, changes):
+def meta_tag_findings(ctx, note, changes):
     """Meta keywords (a remove change), meta refresh and charset. Returns (keywords, refresh) for the result data."""
     # ---- meta keywords (ignored by Google, leaks targeting to competitors)
-    keywords_field = head.get('keywords')
-    keywords = field_value(keywords_field)
+    keywords = ctx.head_field_value('keywords')
     if isinstance(keywords, str) and keywords.strip():
         changes.append(change_operations.make_change(ctx, 'head_hygiene', 'head.meta_keywords', keywords, None,
-                                       target=change_operations.target_of(keywords_field), op='remove', confidence=0.8, impact='low',
+                                       target=ctx.head_field_change_target('keywords'), op='remove', confidence=0.8, impact='low',
                                        rationale='<meta name="keywords"> is ignored by Google and publishes your keyword targeting'))
 
     # ---- raw meta tags (only when exploration persisted them)
@@ -212,12 +216,11 @@ def meta_tag_findings(ctx, head, note, changes):
 
 
 def check_head_hygiene(ctx, prior=None, writer=None):
-    prior = prior or {}
+    ctx = PageContext.of(ctx, prior or {})
     changes, advice = [], []
-    head = ctx.get('head') or {}
-    title = whitespace_collapsed_text_or_empty(ctx.get('title') or field_value(head.get('title')))
-    description = whitespace_collapsed_text_or_empty(ctx.get('description') or field_value(head.get('description')))
-    name = whitespace_collapsed_text_or_empty(brand(ctx, prior) or '')
+    title = whitespace_collapsed_text_or_empty(ctx.get('title') or ctx.head_field_value('title'))
+    description = whitespace_collapsed_text_or_empty(ctx.get('description') or ctx.head_field_value('description'))
+    name = whitespace_collapsed_text_or_empty(ctx.brand_name() or '')
     brand_words = set(text_tokenization.lowercase_words_without_markup(name))
     title_px = px_width(title, 20)
     description_px = px_width(description, 14)
@@ -226,20 +229,20 @@ def check_head_hygiene(ctx, prior=None, writer=None):
     # A shared shell serves one <head> to every route: duplicate/placeholder titles are a symptom of the missing prerender
     # (technical check owns that change), so report them once on the home page instead of on every route.
     shell = ctx.get('head_scope') == 'shared-shell'
-    owner = owns_site_items(ctx)
+    owner = ctx.reports_site_wide_items()
     shell_report = not shell or bool(owner)
     # page_plan already proposes a new title/description when the current one is missing or out of range: no second report
-    planned = {c.get('field') for c in ((prior or {}).get('page_plan') or {}).get('changes') or [] if isinstance(c, dict)}
+    planned = ctx.fields_changed_by('page_plan')
     report_title = shell_report and 'head.title' not in planned
     report_description = shell_report and 'head.description' not in planned
     shell_note = ' (Shared shell: every route serves this same <head>; the root fix is prerendering / per-route heads.)'
     shell_suffix = shell_note if shell else ''
 
-    title_findings(ctx, prior, note, title, description, name, brand_words=brand_words, title_px=title_px, owner=owner,
+    title_findings(ctx, note, title, description, name, brand_words=brand_words, title_px=title_px, owner=owner,
                    report_title=report_title, shell_report=shell_report, shell_suffix=shell_suffix)
     description_findings(ctx, note, description, brand_words=brand_words, description_px=description_px,
                          report_description=report_description, shell_report=shell_report, shell_suffix=shell_suffix)
-    keywords, refresh = meta_tag_findings(ctx, head, note, changes)
+    keywords, refresh = meta_tag_findings(ctx, note, changes)
 
     data = {'title': title or None, 'title_chars': len(title), 'title_px': title_px, 'description_chars': len(description),
             'description_px': description_px, 'meta_keywords': bool(isinstance(keywords, str) and keywords.strip()),

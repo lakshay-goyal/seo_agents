@@ -11,5 +11,6 @@ Files in reading order:
     metadata_api_application.py     apply_metadata(): map those parsed objects onto head fields
     edit_insertion_points.py        add_location() / body_add_location(): where to ADD a missing head tag or body content
     element_tree_queries.py         literal_attr(), ancestor_tag(), inside_tag(): small questions about element records
-    value_field_records.py          value_field_record() / edit_of() / instance_edit(): the value-field and edit-location dicts
+    element_edit_references.py      edit_of() / instance_edit(): the edit reference of an element-index record (field
+                                    records themselves: shared/exploration_contract/page_field_record.py)
 """

@@ -3,60 +3,15 @@ or duplicate headings."""
 
 from __future__ import annotations
 
-import re
-
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.change_proposals import expected_page_preview_renderer
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext, heading_text, skipped_levels
 
 # ====================================================================== 13. heading structure (deterministic)
 NO_H2_WORDS = 300
-
-
-def heading_text(record):
-    text = record.get('text')
-    return re.sub(r'\s+', ' ', text).strip() if isinstance(text, str) else ''
-
-
-def outline(ctx):
-    """Heading records in document order with an integer level 1-6."""
-    return [h for h in ctx.get('heading_records') or [] if isinstance(h, dict) and isinstance(h.get('level'), int)
-            and 1 <= h['level'] <= 6]
-
-
-def skipped_levels(records):
-    """[(from, to)] where the outline jumps more than one level down (H2 -> H4)."""
-    jumps, previous = [], None
-    for record in records:
-        level = record['level']
-        if previous is not None and level > previous + 1:
-            jumps.append((previous, level))
-        previous = level
-    return jumps
-
-
-def structural(records):
-    """Headings that belong to the route's own outline: in main content (in_main None counts as main) and not data-driven."""
-    return [h for h in records if h.get('in_main') is not False and not h.get('data_driven')]
-
-
-def pick_primary(h1s):
-    """The H1 to keep: the first visible, non-empty, non-data-driven one inside main content, else the first non-empty,
-    else the first."""
-    for test in (lambda h: heading_text(h) and h.get('in_main') and h.get('visible') is not False and not h.get('data_driven'),
-                 lambda h: heading_text(h), lambda h: True):
-        found = next((h for h in h1s if test(h)), None)
-        if found is not None:
-            return found
-    return None
-
-
-def primary_h1(ctx):
-    """The page's primary H1 record (shared by heading_structure and page_plan so both act on the same element), or None."""
-    return pick_primary([h for h in outline(ctx) if h['level'] == 1])
 
 
 def demote_extra_h1s(ctx, h1s, keep, changes, note):
@@ -150,18 +105,19 @@ def note_long_page_without_h2(ctx, records, note):
 
 def check_heading_structure(ctx, prior=None, writer=None):
     """Runs the heading steps in order: extra H1s, H1 placement, empty, outline order, duplicates/length, missing H2."""
+    ctx = PageContext.of(ctx, prior or {})
     changes, advice = [], []
-    records = outline(ctx)
+    records = ctx.heading_outline()
     note = lambda topic, text, impact='medium', evidence=None: advice.append(  # noqa: E731
         change_operations.advice(ctx, 'heading_structure', topic, text, impact=impact, evidence=evidence))
     data_only = bool(records) and all(h.get('data_driven') for h in records)
     h1s = [h for h in records if h['level'] == 1]
-    keep = pick_primary(h1s)
+    keep = ctx.primary_h1()
     demote_extra_h1s(ctx, h1s, keep, changes, note)
     note_h1_placement_and_visibility(h1s, note)
     empty = note_empty_headings(records, note)
     # skipped levels / order / duplicates: only the route's own outline (main content, not data-driven)
-    own = structural(records)
+    own = ctx.own_heading_outline()
     jumps = note_outline_order(own, data_only, note)
     note_duplicate_and_long_headings(own, records, note)
     note_long_page_without_h2(ctx, records, note)

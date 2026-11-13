@@ -21,33 +21,26 @@ from seo_agents.seo_optimization.content_validation import number_grounding
 from seo_agents.seo_optimization.content_validation import text_tokenization
 from seo_agents.exploration_report_reader.page_brief_and_facts import numbered_page_facts
 from seo_agents.seo_optimization.content_validation.content_policy import PAGE_CONTENT_LIMITS
-from seo_agents.seo_optimization.seo_check_framework.prior_check_result_readers import (RESEARCHED, brand,
-                                                                                        intent_check_data, keywords_of,
-                                                                                        site_type)
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import add_target, first_main_edit
-from seo_agents.seo_optimization.seo_check_framework.page_context_readers import numbers_allowed, site_url_set
-from seo_agents.seo_optimization.seo_check_framework.page_type_classification import page_type
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.on_page_seo_checks.heading_structure_check import primary_h1
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import RESEARCHED, PageContext
 
 # ====================================================================== 3. page plan (mid, one call)
 PAGE_PLAN_SCHEMA = {'type': 'object', 'required': ['title', 'description', 'h1', 'outline', 'direct_answer', 'sections', 'faq', 'fact_slots']}
 
 
-def faq_allowed(ctx, prior):
-    intent = intent_check_data(prior).get('intent')
-    if intent == 'navigational' or site_type(ctx, prior) == 'personal':
+def faq_allowed(ctx):
+    intent = ctx.intent().get('intent')
+    if intent == 'navigational' or ctx.site_type() == 'personal':
         return PAGE_CONTENT_LIMITS['FAQ_ITEMS_NAVIGATIONAL'][1]
     return PAGE_CONTENT_LIMITS['FAQ_ITEMS'][1]
 
 
-def keyword_packet(ctx, prior, intent, urls):
+def keyword_packet(ctx, intent, urls):
     """What the writer must target when keywords were researched (None for model hypotheses)."""
     if intent.get('query_source') != RESEARCHED:
         return None
-    kw = keywords_of(prior)
-    current = (prior.get('keyword_plan') or {}).get('data') or {}
+    kw = ctx.target_keywords()
+    current = ctx.keyword_placement_measurements()
     titles = {u['url']: u['title'] for u in ctx['site_urls']}
     cluster = intent.get('cluster') or {}
     linked = [u for u in [cluster.get('pillar_url')] + list(cluster.get('related_urls') or []) if u and u in urls and u != ctx['url']]
@@ -165,7 +158,7 @@ def validate_outline(a, ctx, by_hid, primary):
 
 def validate_direct_answer(a, ctx, urls):
     answer_shape_checks.check_word_count_in_range(a['direct_answer'], *PAGE_CONTENT_LIMITS['DIRECT_ANSWER_WORDS'], 'direct_answer')
-    number_grounding.require_numbers_grounded(a['direct_answer'], ctx['corpus'], 'direct_answer', numbers_allowed(ctx))
+    number_grounding.require_numbers_grounded(a['direct_answer'], ctx['corpus'], 'direct_answer', ctx.numbers_allowed_without_source())
     link_and_anchor_checks.check_inline_links_and_markup(a['direct_answer'], urls, 'direct_answer')
     keyword_density.keeps_client_terms(a['direct_answer'], ctx['corpus'], 'direct_answer')
 
@@ -187,7 +180,7 @@ def validate_sections(a, ctx, by_sid, assets, urls):
         s['heading'] = answer_shape_checks.text_length(s.get('heading'), *PAGE_CONTENT_LIMITS['HEADING_CHARS'], f'sections[{i}].heading')
         for j, b in enumerate(s['blocks']):
             content_block_checks.check_block(b, assets=assets, urls=urls, corpus=ctx['corpus'], name=f'sections[{i}].blocks[{j}]',
-                          allowed_numbers=numbers_allowed(ctx))
+                          allowed_numbers=ctx.numbers_allowed_without_source())
         text = ' '.join(t for b in s['blocks'] for t in content_block_checks.block_texts(b))
         keyword_density.keeps_client_terms(text, ctx['corpus'], f'sections[{i}]')
         units.append((f'sections[{i}]', text))
@@ -213,7 +206,7 @@ def validate_faq(a, ctx, max_faq, current_h2, h2, urls):
         answer_shape_checks.check_word_count_in_range(q.get('answer') or '', *PAGE_CONTENT_LIMITS['FAQ_ANSWER_WORDS'], f'faq[{i}].answer')
         if answer_shape_checks.SELF_REFERENCE.search(q['answer']):
             raise ValueError(f'faq[{i}].answer must be self-contained')
-        number_grounding.require_numbers_grounded(q['answer'], ctx['corpus'], f'faq[{i}].answer', numbers_allowed(ctx))
+        number_grounding.require_numbers_grounded(q['answer'], ctx['corpus'], f'faq[{i}].answer', ctx.numbers_allowed_without_source())
         link_and_anchor_checks.check_inline_links_and_markup(q['answer'], urls, f'faq[{i}].answer')
         units.append((f'faq[{i}]', q['answer']))
     return units
@@ -261,10 +254,10 @@ class PagePlanInputs:
     keyword_variants: list       # researched secondary + short-tail keywords
 
 
-def page_plan_inputs(ctx, prior):
-    intent = intent_check_data(prior)
+def page_plan_inputs(ctx):
+    intent = ctx.intent()
     primary = intent.get('primary_query')
-    name = brand(ctx, prior)
+    name = ctx.brand_name()
     others = [t for t in ctx['other_titles'] if t]
     headings = [{'id': f'h{i + 1}', 'level': h['level'], 'text': h['text'], 'editable': not h['data_driven'] and bool(h['edit'])}
                 for i, h in enumerate(ctx['heading_records']) if h['text']]
@@ -275,12 +268,12 @@ def page_plan_inputs(ctx, prior):
     by_sid = {s['id']: ctx['sections'][int(s['id'][1:]) - 1] for s in sections}
     fact_rows = numbered_page_facts(ctx)
     fact_ids = {f['id'] for f in fact_rows}
-    max_faq = faq_allowed(ctx, prior)
-    urls = site_url_set(ctx)
+    max_faq = faq_allowed(ctx)
+    urls = ctx.known_site_paths()
     assets = {a['src'] for a in ctx['assets']}
     current_h2 = [h['text'] for h in ctx['headings'] if h['level'] == 2]
     protected = [name or ''] + list(intent.get('entities') or []) + [h['text'] for h in ctx['headings']]
-    keywords = keyword_packet(ctx, prior, intent, urls)
+    keywords = keyword_packet(ctx, intent, urls)
     variants = (keywords['secondary'] + keywords['short_tail']) if keywords else []
     if keywords:
         protected += [keywords['primary']] + variants
@@ -291,13 +284,13 @@ def page_plan_inputs(ctx, prior):
                           keyword_variants=variants)
 
 
-def page_plan_packet(ctx, prior, inputs):
+def page_plan_packet(ctx, inputs):
     """What the model sees: page, intent, brand, headings, sections, facts, assets, links, FAQ limit, stack
     (+ researched keywords and competitor patterns when present)."""
     intent = inputs.intent
     packet = {
         'page': {'url': ctx['url'], 'lang': ctx['lang'], 'is_home': ctx['is_home'], 'title': ctx['title'], 'description': ctx['description'],
-                 'site_type': site_type(ctx, prior), 'page_type': page_type(ctx, prior)},
+                 'site_type': ctx.site_type(), 'page_type': ctx.page_type()},
         'intent': {k: intent.get(k) for k in ('primary_query', 'secondary_queries', 'user_questions', 'entities', 'intent', 'journey_stage')},
         'brand': inputs.brand_name, 'other_titles': inputs.other_titles, 'headings': inputs.headings, 'sections': inputs.sections,
         'facts': inputs.fact_rows,
@@ -344,8 +337,9 @@ def unanswerable_question_inputs(ctx, answer):
 
 
 def check_page_plan(ctx, prior, writer):
-    inputs = page_plan_inputs(ctx, prior)
-    packet = page_plan_packet(ctx, prior, inputs)
+    ctx = PageContext.of(ctx, prior)
+    inputs = page_plan_inputs(ctx)
+    packet = page_plan_packet(ctx, inputs)
 
     def validate(a):
         return validate_page_plan_answer(a, ctx, inputs)
@@ -355,7 +349,7 @@ def check_page_plan(ctx, prior, writer):
     if inputs.keywords:
         answer['keyword_source'] = RESEARCHED
         client_inputs = unanswerable_question_inputs(ctx, answer)
-    return check_result(data=answer, changes=plan_changes(ctx, prior, answer, inputs.headings_by_id, inputs.sections_by_id), meta=meta,
+    return check_result(data=answer, changes=plan_changes(ctx, answer, inputs.headings_by_id, inputs.sections_by_id), meta=meta,
                   client_inputs=client_inputs)
 
 
@@ -366,22 +360,21 @@ def check_cta(cta, urls, ctx):
     if not isinstance(cta, dict) or cta.get('href') not in urls or cta.get('href') == ctx['url']:
         raise ValueError('cta must be {"text", "href"} with href one of links[].url (another page), or null')
     link_and_anchor_checks.check_anchor(cta.get('text') or '', 'cta.text')
-    number_grounding.require_numbers_grounded(cta['text'], ctx['corpus'], 'cta.text', numbers_allowed(ctx))
+    number_grounding.require_numbers_grounded(cta['text'], ctx['corpus'], 'cta.text', ctx.numbers_allowed_without_source())
     return {'text': cta['text'].strip(), 'href': cta['href']}
 
 
 def title_and_description_changes(ctx, a):
     """head.title and head.description when the plan's text differs from the current one."""
-    head = ctx['head']
     changes = []
     same = lambda a_, b_: ' '.join(str(a_ or '').split()) == ' '.join(str(b_ or '').split())  # noqa: E731
     if not same(ctx['title'], a['title']):
-        title_target = change_operations.target_of(head.get('title')) or add_target(ctx, 'head.title')
+        title_target = ctx.head_field_change_target('title') or ctx.head_insertion_target('head.title')
         changes.append(change_operations.make_change(ctx, 'page_plan', 'head.title', ctx['title'], a['title'], target=title_target,
                                        op='set_text' if ctx['title'] else 'insert_node', confidence=0.85,
                                        html=f'<title>{expected_page_preview_renderer.escaped_html_keeping_inline_tags(a["title"])}</title>', rationale='Unique, intent-matching title'))
     if not same(ctx['description'], a['description']):
-        desc_target = change_operations.target_of(head.get('description'), attr='content') or add_target(ctx, 'head.description')
+        desc_target = ctx.head_field_change_target('description', attr='content') or ctx.head_insertion_target('head.description')
         changes.append(change_operations.make_change(ctx, 'page_plan', 'head.description', ctx['description'], a['description'], target=desc_target,
                                        op='set_attr' if ctx['description'] else 'insert_node', confidence=0.85,
                                        html=f'<meta name="description" content="{expected_page_preview_renderer.escaped_html_keeping_inline_tags(a["description"])}">',
@@ -392,13 +385,13 @@ def title_and_description_changes(ctx, a):
 def h1_change(ctx, a):
     """headings.h1: replace the kept H1 (or insert one before the main content). Returns (changes, the H1 target)."""
     changes = []
-    current_h1 = primary_h1(ctx)  # the same H1 heading_structure keeps (extra H1s are demoted there)
+    current_h1 = ctx.primary_h1()  # the same H1 heading_structure keeps (extra H1s are demoted there)
     if current_h1 is not None and not (isinstance(current_h1.get('text'), str) and current_h1['text'].strip()):
         current_h1 = None
     if current_h1:
         h1_target, h1_op = change_operations.target_of(current_h1.get('edit'), confidence=current_h1.get('confidence')), 'set_text'
     else:
-        anchor = first_main_edit(ctx, heading=True) or first_main_edit(ctx)
+        anchor = ctx.first_page_specific_edit(heading=True) or ctx.first_page_specific_edit()
         h1_target, h1_op = change_operations.target_of(anchor, placement='before'), 'insert_node'
     if not current_h1 or text_tokenization.lowercase_ascii_words_without_markup(current_h1['text']) != text_tokenization.lowercase_ascii_words_without_markup(a['h1']):
         changes.append(change_operations.make_change(ctx, 'page_plan', 'headings.h1', current_h1['text'] if current_h1 else None, a['h1'],
@@ -469,7 +462,7 @@ def main_content_changes(ctx, a, by_sid, h1_target):
     return changes
 
 
-def plan_changes(ctx, prior, a, by_hid, by_sid):
+def plan_changes(ctx, a, by_hid, by_sid):
     """Every page plan change, in page order: title, description, H1, outline headings, main content."""
     changes = title_and_description_changes(ctx, a)
     h1_changes, h1_target = h1_change(ctx, a)

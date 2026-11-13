@@ -13,12 +13,12 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 from seo_agents.seo_optimization.change_proposals import change_operations
-from seo_agents.exploration_report_reader.page_field_accessors import field_value
 from seo_agents.exploration_report_reader.hosting_config_locations import response_header_config_location
+from seo_agents.shared.exploration_contract.page_field_record import field_value
 from seo_agents.shared.workflow_support.url_host_names import host_without_www
-from seo_agents.seo_optimization.seo_check_framework.check_change_targets import platform_change
-from seo_agents.seo_optimization.seo_check_framework.check_result_shape import check_result
-from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck
+from seo_agents.seo_optimization.change_proposals.change_operations import platform_change
+from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.seo_optimization.technical_seo_checks.robots_txt_parsing import robots_txt_allows_path
 
 # URLs that are normally noindexed on purpose: never force `index` on them.
@@ -81,7 +81,7 @@ def header_robots_text(ctx):
 
 def meta_robots_text(ctx, agent='googlebot'):
     """head.robots plus `<meta name="googlebot">` from the raw meta list."""
-    parts = [field_value((ctx.get('head') or {}).get('robots')) or '']
+    parts = [ctx.head_field_value('robots') or '']
     for meta in ctx.get('meta_tags') or []:
         if isinstance(meta, dict) and str(meta.get('name') or '').lower() in (agent, 'robots') and meta.get('content'):
             if str(meta.get('name')).lower() == agent or not parts[0]:
@@ -265,9 +265,9 @@ def robots_meta_and_header_findings(ctx, url, advice, changes, site_changes, dat
     return meta, header, noindex, intentional
 
 
-def duplicate_canonical_findings(ctx, head, advice):
+def duplicate_canonical_findings(ctx, advice):
     """More than one rel=canonical tag on the page."""
-    count = head.get('canonical_count')
+    count = (ctx.get('head') or {}).get('canonical_count')
     if isinstance(count, int) and count > 1:
         hrefs = [l.get('href') for l in ctx.get('head_links') or [] if isinstance(l, dict)
                  and str(l.get('rel') or '').strip().lower() == 'canonical']
@@ -323,9 +323,9 @@ def canonical_target_findings(ctx, url, noindex, canonical, absolute, origin_par
     return target_path
 
 
-def other_canonical_signal_findings(ctx, head, canonical, absolute, target_path, advice):
+def other_canonical_signal_findings(ctx, canonical, absolute, target_path, advice):
     """og:url and the HTTP Link rel=canonical header must agree with the HTML canonical."""
-    og_url = field_value(((head.get('og') or {}).get('url')) if isinstance(head.get('og'), dict) else None)
+    og_url = field_value(ctx.social_tag_fields('og').get('url'))
     if isinstance(og_url, str) and og_url.strip() and absolute and norm_url(og_url) and norm_url(og_url)[1:3] != absolute[1:3]:
         advice.append(change_operations.advice(ctx, INDEXABILITY_CHECK_NAME, 'indexability.canonical_og_url', 'og:url differs from the canonical; keep them identical '
                                  'so shares consolidate on one URL.', impact='low', evidence={'canonical': canonical, 'og:url': og_url}))
@@ -337,18 +337,17 @@ def other_canonical_signal_findings(ctx, head, canonical, absolute, target_path,
 
 def canonical_findings(ctx, url, noindex, advice, changes, data):
     """Every canonical edge case, in report order; records data['canonical'] when the page has one."""
-    head = ctx.get('head') or {}
-    canonical = field_value(head.get('canonical'))
+    canonical = ctx.head_field_value('canonical')
     canonical = canonical.strip() if isinstance(canonical, str) else None
     origin = ctx.get('origin')
     origin_parts = norm_url(origin) if origin else None
-    duplicate_canonical_findings(ctx, head, advice)
+    duplicate_canonical_findings(ctx, advice)
     if not canonical:
         return
     absolute = norm_url(canonical)
     canonical_form_findings(ctx, canonical, absolute, origin, origin_parts, advice)
     target_path = canonical_target_findings(ctx, url, noindex, canonical, absolute, origin_parts, advice)
-    other_canonical_signal_findings(ctx, head, canonical, absolute, target_path, advice)
+    other_canonical_signal_findings(ctx, canonical, absolute, target_path, advice)
     data['canonical'] = canonical
 
 
@@ -394,6 +393,7 @@ def page_redirect_findings(ctx, advice, data):
 
 
 def check_indexability(ctx, prior=None, writer=None):
+    ctx = PageContext.of(ctx, prior)
     changes, advice, site_changes, data = [], [], [], {}
     url = ctx.get('url') or '/'
     _meta, _header, noindex, _intentional = robots_meta_and_header_findings(ctx, url, advice, changes, site_changes, data)

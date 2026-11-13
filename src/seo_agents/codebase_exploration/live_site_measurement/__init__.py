@@ -3,6 +3,7 @@
     site_build_and_serve/       SiteBuilderAndServer: site_url | pre-built HTML | install + build + serve | source-only,
                                 one serving strategy class each, tried in order by SiteServingStrategyFactory
     http_probe.py               HttpProbe: stdlib HTTP baseline for one URL (status, headers, redirects, timing)
+    http_probe_worker_pool.py   HttpProbeWorkerPool: reusable isolated `python -I` processes that run http_probe.py
     page_renderer.py            PageRenderer: raw HTML and Playwright-rendered DOM (desktop + mobile) per URL
     browser_web_vitals_probe.py in-page PerformanceObservers: LCP element, layout shifts + sources, long animation
                                 frames, synthetic disclosure-widget clicks (input delay / processing / presentation)

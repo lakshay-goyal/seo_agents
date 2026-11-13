@@ -19,7 +19,8 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 from seo_agents.off_page_seo.off_page_domain_models import OpportunityType, PageMatch
-from seo_agents.off_page_seo.opportunity_evaluation.topical_relevance import shared_terms, topical_similarity
+from seo_agents.off_page_seo.opportunity_evaluation.topical_relevance import (shared_terms, term_count_similarity,
+                                                                          topic_term_counts)
 
 ASSET_BONUS = 0.05
 ASSET_PREFERRED_TYPES = {OpportunityType.DIGITAL_PR, OpportunityType.RESOURCE_PAGE, OpportunityType.BROKEN_LINK}
@@ -52,9 +53,10 @@ class OpportunityMatcher:
         text = reference_text(opportunity)
         if not text.strip():
             return PageMatch(None, None, 0.0, ['nothing to compare: no anchor, title or page text'])
+        text_terms = topic_term_counts(text)   # compared with every client page
         scored = []
         for page in profile.pages:
-            similarity = topical_similarity(text, page.topic_text())
+            similarity = term_count_similarity(text_terms, topic_term_counts(page.topic_text()))
             if opportunity.type in ASSET_PREFERRED_TYPES and page.is_linkable_asset and similarity > 0:
                 similarity += ASSET_BONUS
             scored.append((round(min(1.0, similarity), 4), page))

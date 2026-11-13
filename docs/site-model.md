@@ -73,6 +73,13 @@ several data fields), `source_declared` (declared in source but absent when serv
 | `cms` | Runtime/CMS data (Shopify admin, WordPress post, API); code edits alone will not change it |
 | `add` | Missing: add it at `file` / `anchor` for this stack |
 
+The FIELD and EDIT shapes, their methods and edit kinds, and the compact FACT form the `exploration/` shards write
+(`conf` for `confidence`, `rendered@<host>` / `raw@<host>` / `source` for the method, edit kind `platform` for `cms`) are
+declared once, in `src/seo_agents/shared/exploration_contract/page_field_record.py`; exploration builds every field with
+`field_record()` and the report reader and the step-5 checks read them through it (`PageContext.head_field_value()`, ...).
+`site.json` `deterministic_signals` (the SEO signal collectors' summary) is built and read by
+`shared/exploration_contract/exploration_signals.py`.
+
 ## Guarantees and limits
 
 - Values with `method: rendered|raw-html` were observed on the served page; `source-*`
