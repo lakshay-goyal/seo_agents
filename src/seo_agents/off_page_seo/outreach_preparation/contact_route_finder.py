@@ -15,9 +15,9 @@ Returns {} when no public route exists: the opportunity then needs additional ve
 
 from __future__ import annotations
 
-from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import provider_env_flag
 from seo_agents.off_page_seo.off_page_domain_models import OpportunityType
 from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.utils.config import setting_flag
 
 ROLE_LOCAL_PARTS = ('editor', 'editors', 'editorial', 'press', 'media', 'news', 'newsroom', 'contact', 'hello', 'info',
                     'team', 'submissions', 'submit', 'contribute', 'contributors', 'pitches', 'tips', 'partners',
@@ -41,7 +41,7 @@ class ContactRouteFinder:
 
     def __init__(self, hunter=None, allow_personal=None):
         self.hunter = hunter
-        self.allow_personal = provider_env_flag('SEO_OFFPAGE_ALLOW_PERSONAL_CONTACTS', False) if allow_personal is None else allow_personal
+        self.allow_personal = setting_flag('SEO_OFFPAGE_ALLOW_PERSONAL_CONTACTS') if allow_personal is None else allow_personal
 
     def acceptable(self, address, domain):
         return same_site(address, domain) and (is_role_based(address) or self.allow_personal)

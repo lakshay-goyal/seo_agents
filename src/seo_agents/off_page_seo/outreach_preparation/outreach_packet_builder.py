@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
+
+from seo_agents.utils.config import setting_text
 
 OPT_OUT_SENTENCE = "If you'd prefer not to hear from me again, just reply and I won't contact you again."
 SENDER_NAME_PLACEHOLDER = '[Your name]'
@@ -52,8 +53,8 @@ class OutreachPacketBuilder:
             'specifics': specifics,
             'facts': [{'id': e.id, 'statement': e.statement, 'url': e.url} for e in opportunity.evidence[:8]],
             'personalisation': [p for p in personalisation if p],
-            'sender': {'name': os.getenv('SEO_OFFPAGE_SENDER_NAME') or SENDER_NAME_PLACEHOLDER,
-                       'organization': os.getenv('SEO_OFFPAGE_SENDER_ORGANIZATION') or profile.brand
+            'sender': {'name': setting_text('SEO_OFFPAGE_SENDER_NAME') or SENDER_NAME_PLACEHOLDER,
+                       'organization': setting_text('SEO_OFFPAGE_SENDER_ORGANIZATION') or profile.brand
                        or SENDER_ORGANIZATION_PLACEHOLDER},
             'opt_out_sentence': OPT_OUT_SENTENCE,
         }

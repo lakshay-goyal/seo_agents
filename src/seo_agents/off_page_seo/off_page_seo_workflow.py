@@ -35,7 +35,6 @@ are reused when their inputs did not change, and page fetches / provider calls a
 from __future__ import annotations
 
 from collections import Counter
-import os
 from pathlib import Path
 
 from langgraph.graph import END, START, StateGraph
@@ -63,6 +62,7 @@ from seo_agents.shared.errors.error_reporting import describe_error
 from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.shared.workflow_support.utc_timestamp import utc_now_iso_with_z_suffix
+from seo_agents.utils.config import setting_text
 
 _NOT_BUILT = object()
 
@@ -275,7 +275,7 @@ class OffPageSeoWorkflow:
 
     def run(self, reports_dir, *, out_dir=None, site_url=None, competitors=None, strategies=None, ledger_path=None):
         out_dir = str(out_dir or default_out_dir(reports_dir))
-        ledger_path = str(ledger_path or os.getenv('SEO_OFFPAGE_LEDGER') or Path(out_dir) / 'ledger.json')
+        ledger_path = str(ledger_path or setting_text('SEO_OFFPAGE_LEDGER') or Path(out_dir) / 'ledger.json')
         begun = start('off-page SEO workflow')
         state = self.build_graph().invoke({'reports_dir': str(reports_dir), 'out_dir': out_dir, 'site_url': site_url,
                                            'cli_competitors': list(competitors or []), 'strategies': list(strategies or []),
@@ -288,7 +288,7 @@ class OffPageSeoWorkflow:
         drafts). This is the repeatable check to schedule (cron, CI or a scheduled agent)."""
         out_dir = str(out_dir or default_out_dir(reports_dir))
         state = {'reports_dir': str(reports_dir), 'out_dir': out_dir, 'site_url': site_url,
-                 'ledger_path': str(ledger_path or os.getenv('SEO_OFFPAGE_LEDGER') or Path(out_dir) / 'ledger.json')}
+                 'ledger_path': str(ledger_path or setting_text('SEO_OFFPAGE_LEDGER') or Path(out_dir) / 'ledger.json')}
         for step in (self.load_target_site, self.monitor_placements, self.measure_performance):
             state.update(step(state))
         write_json(Path(out_dir) / 'monitoring.json', {'schema': OFFPAGE_REPORT_SCHEMA, 'events': state['monitoring_events']})

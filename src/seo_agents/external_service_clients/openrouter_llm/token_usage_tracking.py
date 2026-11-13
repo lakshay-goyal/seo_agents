@@ -1,7 +1,7 @@
 """Per-call token usage, cache reads/writes and cost: a TokenUsageLedger (one per process) plus an optional JSONL trace
 (SEO_TRACE).
 
-Environment:
+Settings (utils/config.py; an environment variable of the same name overrides each):
   SEO_TRACE           path of a JSONL trace file (one line per model call; no prompt or completion text)
   SEO_MODEL_PRICES    optional JSON {model: [usd_in, usd_out(, usd_cache_read_multiplier)]} per Mtok
 """
@@ -11,12 +11,12 @@ from __future__ import annotations
 from contextlib import contextmanager
 import copy
 import json
-import os
 import threading
 import time
 
 from seo_agents.shared.config.llm_model_settings import CACHE_MULTIPLIERS, PRICES
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_text
 
 TRACE_FILE_LOCK = threading.Lock()   # one writer at a time appends to the SEO_TRACE file
 
@@ -72,7 +72,7 @@ PROCESS_USAGE_LEDGER = TokenUsageLedger()   # the process-wide tally every model
 
 
 def price(model):
-    custom = os.getenv('SEO_MODEL_PRICES')
+    custom = setting_text('SEO_MODEL_PRICES')
     if custom:
         try:
             table = json.loads(custom)
@@ -116,7 +116,7 @@ def record_usage(model, tier, label, usage, seconds=None, finish_reason=None, le
             'cache_hit_rate': round(cached / input_tokens, 3) if input_tokens else None,
             'cost_usd': round(cost, 6) if cost is not None else None, 'seconds': seconds, 'finish_reason': finish_reason}
     log('model call: ' + json.dumps({k: v for k, v in line.items() if k != 'ts'}))
-    path = os.getenv('SEO_TRACE')
+    path = setting_text('SEO_TRACE')
     if path:
         with TRACE_FILE_LOCK, open(path, 'a', encoding='utf-8') as stream:
             stream.write(json.dumps(line) + '\n')

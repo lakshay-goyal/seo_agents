@@ -6,10 +6,10 @@ A temporary wrapper Vite config adds a pre-transform plugin for the build; the c
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve.package_managers import read_json
+from seo_agents.utils.config import setting_text
 
 INSTRUMENT_TAGS = ('a', 'img', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'li', 'title', 'meta', 'link', 'button',
                    'figcaption', 'blockquote', 'td', 'th', 'dt', 'dd', 'nav', 'main', 'header', 'footer', 'video', 'source')
@@ -49,7 +49,7 @@ WRAPPER_NAME = 'vite.seo-agents-instrument.config.mjs'
 
 
 def instrument_enabled():
-    return os.getenv('SEO_INSTRUMENT', '0').lower() in {'1', 'true', 'yes'}
+    return setting_text('SEO_INSTRUMENT').lower() in {'1', 'true', 'yes'}
 
 
 def instrumented_build(package_dir, fingerprint, log, limitations):

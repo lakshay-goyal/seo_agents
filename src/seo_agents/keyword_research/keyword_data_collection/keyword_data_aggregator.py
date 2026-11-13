@@ -33,12 +33,12 @@ from seo_agents.external_service_clients.keyword_data_apis.dataforseo_client imp
 )
 from seo_agents.external_service_clients.keyword_data_apis.google_ads_keyword_planner_client import GoogleAdsKeywordPlannerClient
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
-from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import provider_env_flag
 from seo_agents.external_service_clients.keyword_data_apis.google_autocomplete_questions_client import GoogleAutocompleteQuestionsClient, is_question
 from seo_agents.external_service_clients.keyword_data_apis.google_search_console_client import GoogleSearchConsoleClient
 from seo_agents.external_service_clients.keyword_data_apis.google_trends_client import BATCH as TRENDS_BATCH, GoogleTrendsClient
 from seo_agents.keyword_research.keyword_data_collection.keyword_data_provider_factory import KeywordDataProviderFactory
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_flag
 
 
 def tail_of(keyword: str) -> Tail:
@@ -69,7 +69,7 @@ class KeywordDataAggregator:
     def from_env(cls, transport: HttpTransport | None = None):
         """Every provider client built from env by KeywordDataProviderFactory (missing credentials = skipped)."""
         providers = KeywordDataProviderFactory(transport).create_all_from_env()
-        return cls(**providers, enrich_serp=provider_env_flag('SEO_KEYWORD_ENRICH_SERP', True))
+        return cls(**providers, enrich_serp=setting_flag('SEO_KEYWORD_ENRICH_SERP'))
 
     def _log_skipped(self):
         notes = {

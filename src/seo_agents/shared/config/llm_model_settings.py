@@ -1,6 +1,6 @@
-"""Which model every agent uses. Change a value here to move an agent to a cheaper or stronger model.
+"""Which model tier every agent uses. Change a value here to move an agent to a cheaper or stronger tier.
 
-Tiers (the runtime picks the model of a tier, an environment variable can override it):
+Tiers (the model of each tier is a setting in utils/config.py; an environment variable of the same name overrides it):
 
     default : OPENROUTER_MODEL          (legacy extractor agents; also the small tier when OPENROUTER_SMALL_MODEL is unset)
     small   : OPENROUTER_SMALL_MODEL    closed-set choices over a small packet
@@ -19,27 +19,23 @@ has no AGENT_MODELS entries (a second table would be a second place to change th
 from __future__ import annotations
 
 from seo_agents.shared.config.agent_model_settings import AgentModelSettings
+from seo_agents.utils import config
 
 # ---------------------------------------------------------------- tier -> model
-DEFAULT_OPENROUTER_MODEL = 'deepseek/deepseek-v4.1-flash'
-DEFAULT_HAIKU_MODEL = 'anthropic/claude-haiku-5.5'
-DEFAULT_MID_MODEL = 'anthropic/claude-sonnet-5.5'
-DEFAULT_LARGE_MODEL = 'anthropic/claude-opus-5.5'
+# The configured model of the default tier (OPENROUTER_MODEL in utils/config.py, without an environment override).
+DEFAULT_OPENROUTER_MODEL = config.OPENROUTER_MODEL
 
 MODEL_TIERS = ('small', 'haiku', 'mid', 'large')
 # Tiers a skill's `tier:` frontmatter may start on (keyword + on-page writers); anything else starts on 'mid'.
 SKILL_STARTING_TIERS = ('small', 'haiku', 'mid')
-# Environment variable that overrides each tier's model, and the model used when it is unset
-# (None = fall back to OPENROUTER_MODEL / DEFAULT_OPENROUTER_MODEL).
-TIER_MODEL_ENV = {
-    'small': ('OPENROUTER_SMALL_MODEL', None),
-    'haiku': ('OPENROUTER_HAIKU_MODEL', DEFAULT_HAIKU_MODEL),
-    'mid': ('OPENROUTER_MID_MODEL', DEFAULT_MID_MODEL),
-    'large': ('OPENROUTER_LARGE_MODEL', DEFAULT_LARGE_MODEL),
+# The setting (utils/config.py) that holds each tier's model; a setting that is None falls back to OPENROUTER_MODEL.
+TIER_MODEL_SETTING = {
+    'small': 'OPENROUTER_SMALL_MODEL',
+    'haiku': 'OPENROUTER_HAIKU_MODEL',
+    'mid': 'OPENROUTER_MID_MODEL',
+    'large': 'OPENROUTER_LARGE_MODEL',
 }
 
-OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
-DEFAULT_MAX_TOKENS = 32768           # OPENROUTER_MAX_TOKENS overrides
 DEFAULT_TIMEOUT_SECONDS = 90
 DEFAULT_TRANSPORT_RETRIES = 2
 
@@ -48,7 +44,7 @@ REASONING_EFFORTS = {'default', 'none', 'minimal', 'low', 'medium', 'high', 'xhi
 WEAK_REASONING_EFFORTS = {'none', 'minimal'}  # never applied to mid/large tiers or escalations
 
 # ---------------------------------------------------------------- pricing (cost accounting only)
-# Rough public list prices (USD per million tokens, input/output); override with SEO_MODEL_PRICES.
+# Rough public list prices (USD per million tokens, input/output); SEO_MODEL_PRICES (utils/config.py) overrides.
 PRICES = {
     'deepseek/deepseek-v4.1-flash': (0.10, 0.40),
     'anthropic/claude-haiku-5.5': (1.0, 5.0),
@@ -91,16 +87,11 @@ AGENT_MODELS = {
     'offpage.outreach-draft': AgentModelSettings(tier='small', ladder=('small', 'haiku', 'mid'), temperature=0.3),
 }
 
-# Output-token caps
+# Output-token caps. The writers' caps and mid-tier reasoning efforts are settings in utils/config.py:
+# SEO_ONPAGE_MAX_TOKENS, SEO_ARTICLE_MAX_TOKENS, SEO_KEYWORD_MAX_TOKENS, SEO_OFFPAGE_MAX_TOKENS and
+# SEO_ONPAGE_REASONING_EFFORT, SEO_KEYWORD_REASONING_EFFORT, SEO_OFFPAGE_REASONING_EFFORT.
 GAP_WORKER_MAX_TOKENS_BY_TIER = {'small': 1500}  # every other tier: GAP_WORKER_MAX_TOKENS
 GAP_WORKER_MAX_TOKENS = 6000
-ONPAGE_WRITER_MAX_TOKENS = 16000                  # SEO_ONPAGE_MAX_TOKENS overrides (reasoning + output)
-ARTICLE_WRITER_MAX_TOKENS = 24000                 # SEO_ARTICLE_MAX_TOKENS overrides (a full article is long)
-ONPAGE_MID_REASONING_EFFORT = 'low'               # SEO_ONPAGE_REASONING_EFFORT overrides; mid endpoints reject 'none'
-KEYWORD_WRITER_MAX_TOKENS = 12000                 # SEO_KEYWORD_MAX_TOKENS overrides (reasoning + output)
-KEYWORD_MID_REASONING_EFFORT = 'low'              # SEO_KEYWORD_REASONING_EFFORT overrides; mid endpoints reject 'none'
-OFFPAGE_WRITER_MAX_TOKENS = 4000                  # SEO_OFFPAGE_MAX_TOKENS overrides (a draft is short)
-OFFPAGE_MID_REASONING_EFFORT = 'low'              # SEO_OFFPAGE_REASONING_EFFORT overrides; mid endpoints reject 'none'
 EVAL_JUDGE_MAX_TOKENS = 8000                      # reasoning + output of one judge verdict / improvement plan
 EVAL_JUDGE_MID_REASONING_EFFORT = 'low'           # mid endpoints reject 'none'; other tiers use the tier default
 

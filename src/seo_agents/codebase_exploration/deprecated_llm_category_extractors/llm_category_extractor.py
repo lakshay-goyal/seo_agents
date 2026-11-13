@@ -124,9 +124,9 @@ class ExplorationAttemptLoop:
         self.toolset_factory = toolset_factory or RepositoryToolset
         input_verifier.verify_choice(category, REPORT_FILES, 'Unknown exploration category: ' + category, error=ValueError)
         environment.forbid_flag('SEO_NO_LLM', NO_LLM_MESSAGE, error=RuntimeError)
-        self.max_discovery_rounds = environment.bounded_int('SEO_MAX_DISCOVERY_ROUNDS', max_discovery_rounds, 12, 1, 100)
-        self.repair_rounds = environment.bounded_int('SEO_REPAIR_ROUNDS', repair_rounds, 4, 0, 50)
-        self.max_tool_calls = environment.bounded_int('SEO_MAX_TOOL_CALLS', None, 60, 1, 1000)
+        self.max_discovery_rounds = environment.bounded_int('SEO_MAX_DISCOVERY_ROUNDS', max_discovery_rounds, 1, 100)
+        self.repair_rounds = environment.bounded_int('SEO_REPAIR_ROUNDS', repair_rounds, 0, 50)
+        self.max_tool_calls = environment.bounded_int('SEO_MAX_TOOL_CALLS', None, 1, 1000)
         self.snapshot = snapshot if snapshot is not None else snapshot_repository(repo_path)
         input_verifier.verify_source_captured(self.snapshot)
         self.context = context if context is not None else build_source_context(self.snapshot)

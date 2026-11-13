@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -24,10 +23,13 @@ from pathlib import Path
 from typing import Protocol
 
 from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_text
+from seo_agents.utils.env_config import typesafe_api_key
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_JEV_MODEL = 'jev-latest'
+DEFAULT_JEV_MODEL = config.TYPESAFE_MODEL
 MAX_RETRIES = 3
 REQUEST_TIMEOUT_SECONDS = 30.0
 
@@ -118,10 +120,10 @@ class JevDecisionModelClient:
 
     @classmethod
     def from_env(cls, *, evidence_dir: str | Path | None = None) -> 'JevDecisionModelClient | None':
-        api_key = os.getenv('TYPESAFE_API_KEY', '').strip()
+        api_key = (typesafe_api_key() or '').strip()
         if not api_key:
             return None
-        return cls(api_key=api_key, model=os.getenv('TYPESAFE_MODEL', '').strip() or DEFAULT_JEV_MODEL,
+        return cls(api_key=api_key, model=(setting_text('TYPESAFE_MODEL') or '').strip() or DEFAULT_JEV_MODEL,
                    evidence_dir=evidence_dir)
 
     def ask(self, state: dict, questions: dict[str, dict]) -> JevResult:

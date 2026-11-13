@@ -9,7 +9,6 @@ total reaches the cap further calls raise ProviderError (recorded in KeywordEvid
 
 from __future__ import annotations
 
-import os
 
 import httpx
 
@@ -17,6 +16,7 @@ from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport
 from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import env_number
 from seo_agents.shared.workflow_support.step_logger import log
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.env_config import dataforseo_login, dataforseo_password
 
 DATAFORSEO_API_BASE_URL = 'https://api.dataforseo.com/v3'
 
@@ -59,8 +59,8 @@ class DataForSEOClient:
 
     @classmethod
     def from_env(cls, transport: HttpTransport):
-        spend = env_number('SEO_KEYWORD_MAX_SPEND', None)
-        return cls(os.getenv('DATAFORSEO_LOGIN'), os.getenv('DATAFORSEO_PASSWORD'), transport, max_spend=spend)
+        spend = env_number('SEO_KEYWORD_MAX_SPEND')
+        return cls(dataforseo_login(), dataforseo_password(), transport, max_spend=spend)
 
     @property
     def available(self) -> bool:

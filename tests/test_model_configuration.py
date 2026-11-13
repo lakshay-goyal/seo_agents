@@ -24,7 +24,9 @@ class ModelConfigurationTests(unittest.TestCase):
         self.assertEqual(constructor.call_args.kwargs['extra_body'], {'reasoning': {'effort': 'medium'}})
 
     def test_other_models_and_explicit_default_keep_provider_reasoning_defaults(self):
-        for settings in [{'OPENROUTER_MODEL': 'other/model'}, {'OPENROUTER_REASONING_EFFORT': 'default'}]:
+        # utils/config.py sets OPENROUTER_REASONING_EFFORT = 'none'; an empty override means "no global effort".
+        for settings in [{'OPENROUTER_MODEL': 'other/model', 'OPENROUTER_REASONING_EFFORT': ''},
+                         {'OPENROUTER_REASONING_EFFORT': 'default'}]:
             with self.subTest(settings=settings), patch.dict(os.environ, {'OPENROUTER_API_KEY': 'test', **settings}, clear=True), patch('langchain_openai.ChatOpenAI') as constructor:
                 get_chat_model()
                 self.assertNotIn('extra_body', constructor.call_args.kwargs)

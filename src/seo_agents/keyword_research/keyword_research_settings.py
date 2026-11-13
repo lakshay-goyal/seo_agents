@@ -1,17 +1,18 @@
-"""Keyword research settings: market, research targets and numeric limits read from CLI values or SEO_KEYWORD_* env.
+"""Keyword research settings: market and research targets from CLI values or the SEO_KEYWORD_* settings.
 
-    market_from(...)    Market (country, location code, language) - CLI value > SEO_KEYWORD_* env > US / 2840 / en
+    market_from(...)    Market (country, location code, language) - CLI value > SEO_KEYWORD_* setting (utils/config.py)
     targets_from(...)   ResearchTargets with max_iterations from the CLI or SEO_KEYWORD_MAX_ITERATIONS
-    env_int(name, d)    integer env var with a default (used for every SEO_KEYWORD_* limit)
+
+The numeric SEO_KEYWORD_* limits are read with setting_int(name, empty_means_default=True) (utils/config.py).
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
-import os
 
 from seo_agents.shared.errors.exceptions import ConfigurationError
 from seo_agents.keyword_research.keyword_domain_models import Market, ResearchTargets
+from seo_agents.utils.config import setting_int, setting_text
 
 LANGUAGE_NAMES = {'en': 'English', 'es': 'Spanish', 'fr': 'French', 'de': 'German', 'it': 'Italian', 'pt': 'Portuguese',
                   'nl': 'Dutch', 'hi': 'Hindi', 'ja': 'Japanese', 'ko': 'Korean', 'zh': 'Chinese', 'ar': 'Arabic',
@@ -24,21 +25,16 @@ class KeywordResearchConfigError(ConfigurationError):
     """The stage cannot run (e.g. no OPENROUTER_API_KEY for the generator)."""
 
 
-def env_int(name, default):
-    value = os.getenv(name)
-    return int(value) if value not in (None, '') else default
-
-
 def market_from(country=None, location_code=None, language=None):
-    language = (language or os.getenv('SEO_KEYWORD_LANGUAGE') or 'en').lower()
-    return Market(country=(country or os.getenv('SEO_KEYWORD_COUNTRY') or 'US').upper(),
-                  location_code=int(location_code or env_int('SEO_KEYWORD_LOCATION_CODE', 2840)),
+    language = (language or setting_text('SEO_KEYWORD_LANGUAGE', empty_means_default=True)).lower()
+    return Market(country=(country or setting_text('SEO_KEYWORD_COUNTRY', empty_means_default=True)).upper(),
+                  location_code=int(location_code or setting_int('SEO_KEYWORD_LOCATION_CODE', empty_means_default=True)),
                   language_code=language, language_name=LANGUAGE_NAMES.get(language, language))
 
 
 def targets_from(targets=None, max_iterations=None):
-    """Explicit max_iterations > explicit targets > SEO_KEYWORD_MAX_ITERATIONS > ResearchTargets default."""
+    """Explicit max_iterations > explicit targets > SEO_KEYWORD_MAX_ITERATIONS (0 = the ResearchTargets default)."""
     explicit = targets is not None
     targets = targets or ResearchTargets()
-    iterations = max_iterations or (0 if explicit else env_int('SEO_KEYWORD_MAX_ITERATIONS', 0))
+    iterations = max_iterations or (0 if explicit else setting_int('SEO_KEYWORD_MAX_ITERATIONS', empty_means_default=True))
     return replace(targets, max_iterations=iterations) if iterations else targets

@@ -79,8 +79,11 @@ src/seo_agents/
 ├── agent_observability/            AgentRunObservability: start / end the logging of one run; ToolCallInstrumentor
 ├── external_service_clients/       adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/,
 │                                   langfuse_tracing/ (self-hosted Langfuse: trace sink + score publisher)
+├── utils/                          settings, read by every layer (imports nothing from seo_agents)
+│   ├── config.py                   every non-credential setting with its value + readers (setting_text, setting_int, ...)
+│   └── env_config.py               the credentials from .env (one accessor each, read at call time) + .env loading
 └── shared/                         bottom layer used by everything
-    ├── config/                     model per agent, tool registry, prompts/, signal_profiles/, env loading
+    ├── config/                     model per agent, tool registry, prompts/, signal_profiles/
     ├── errors/                     exception types, exit codes, error reporting helpers
     ├── precondition_verifiers/     GitHub / environment / input checks (run before work starts)
     ├── observability/              structured run log: AgentRunEvent, AgentRunLogger, sinks, SecretRedactor
@@ -142,7 +145,13 @@ Requires Docker and `GITHUB_TOKEN` (classic PAT, `repo` scope) for the PR flow. 
 plain `https://github.com/<owner>/<repo>` URLs are accepted (anything else exits with code 2).
 `--render`/`--build` (or `SEO_RENDER=1`/`SEO_BUILD=1`) provision node, Playwright
 Chromium and Lighthouse in the sandbox on a best-effort basis; failures only reduce the
-available lenses, and the reason is recorded. See `.env.example` for every setting.
+available lenses, and the reason is recorded.
+
+Settings: `.env` holds only credentials (API keys, tokens, passwords, account ids; see `.env.example`). Every other
+setting, from model names and base URLs to limits, worker counts, caches and switches, is a constant with its value in
+[`src/seo_agents/utils/config.py`](src/seo_agents/utils/config.py), named like its environment variable. Change it
+there for every run, or set an environment variable of the same name for one run (`SEO_MAX_PAGES=50 seo-agents ...`);
+the host forwards such overrides into the sandbox.
 
 Security: each run uses a fresh, uniquely named `--rm` container with CPU/memory/pid limits
 and a fresh clone keyed by `owner/repo`; the analysed commit SHA is recorded and used as the
@@ -229,7 +238,8 @@ page (LCP element, layout-shift sources, long animation frames, safe synthetic c
 (field-url / field-origin / lab / browser probe), list root causes (LCP phases and discovery, CLS culprits,
 interaction phases), check budgets (`SEO_WEB_VITALS_BUDGETS`) and compare with the previous run through
 `seo_reports/exploration/performance_history.json` (always committed), which is how an applied fix is validated.
-INP comes only from field data. A local `.env` with an empty `SEO_LIGHTHOUSE=` turns Lighthouse off; set it to `1`.
+INP comes only from field data. `SEO_LIGHTHOUSE` (`utils/config.py`, default `auto`): `0` skips Lighthouse, `npx` uses
+`npx lighthouse`; an empty override (`SEO_LIGHTHOUSE=`) also turns it off.
 
 ### Competitor research and new articles (`seo_optimization/new_article_generation/`)
 
@@ -348,7 +358,8 @@ FAQ / direct answers (AEO), cover `conversational` prompts in the direct answer 
 Settings: `SEO_KEYWORD_COUNTRY`, `SEO_KEYWORD_LOCATION_CODE`, `SEO_KEYWORD_LANGUAGE`, `SEO_KEYWORD_MAX_ITERATIONS`,
 `SEO_KEYWORD_CONCURRENCY`, `SEO_KEYWORD_MAX_PAGES`, `SEO_KEYWORD_TIER`, `SEO_KEYWORD_REASONING_EFFORT`,
 `SEO_KEYWORD_CACHE*`, `SEO_KEYWORD_AUTOCOMPLETE*`, `SEO_KEYWORD_ENRICH_SERP`, `SEO_KEYWORD_MAX_SPEND`,
-`SEO_KEYWORD_COMPETITOR_*`, `SEO_KEYWORD_SAME_INTENT`, `KEYWORD_SITE_AUTHORITY` (see `.env.example`).
+`SEO_KEYWORD_COMPETITOR_*`, `SEO_KEYWORD_SAME_INTENT`, `KEYWORD_SITE_AUTHORITY` (values in `utils/config.py`).
+Provider credentials (`DATAFORSEO_*`, `GOOGLE_ADS_*`, `GSC_*`, `TYPESAFE_API_KEY`) go in `.env`.
 
 ## Model tiers
 
@@ -446,7 +457,7 @@ completeness or rendered-browser equivalence. Runtime API/CMS data and unsupport
 framework semantics must remain explicit gaps. Linux workers enforce a 512 MiB
 address-space limit; macOS local workers periodically check resident memory.
 
-Set `OPENROUTER_API_KEY` and a tool-calling `OPENROUTER_MODEL` in `.env`. Agent
+Set `OPENROUTER_API_KEY` in `.env` and a tool-calling `OPENROUTER_MODEL` in `utils/config.py`. Agent
 mode is the default (`SEO_EXPLORATION_MODE=agent`) and fails explicitly if the model
 is disabled or extraction cannot be verified. To use the previous deterministic
 React/Next.js extractor offline, set `SEO_EXPLORATION_MODE=static` (or pass
@@ -454,11 +465,11 @@ React/Next.js extractor offline, set `SEO_EXPLORATION_MODE=static` (or pass
 mode. No model key is required for static mode or JSON-only analysis.
 
 Model responses use a combined reasoning/output cap of 32,768 tokens by default
-(`OPENROUTER_MAX_TOKENS`). The default Flash model disables reasoning to
-leave room for the structured extractor; other models retain their provider's
-reasoning default. Override with `OPENROUTER_REASONING_EFFORT` (`low`, `medium`,
-another supported effort, or `default` to omit the override). These values are
-forwarded into Docker and included in resume identity. A `length` finish reason
+(`OPENROUTER_MAX_TOKENS`). `utils/config.py` sets `OPENROUTER_REASONING_EFFORT = 'none'`
+so the default Flash model leaves room for the structured extractor (a weak effort is never applied to the mid /
+large tiers or an escalation). Change it to `low`, `medium`, another supported effort, or `default` to omit the
+override (an empty override lets the Flash and small tiers use `none` and other models their provider's default).
+Overrides are forwarded into Docker and these values are included in resume identity. A `length` finish reason
 is reported with token usage when available; it does not become a valid report.
 `SEO_MAX_DISCOVERY_ROUNDS` defaults to 12 model rounds with repository tools per
 category. After that, the final structured-response tool remains available and

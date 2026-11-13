@@ -12,14 +12,18 @@ Env: GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET,
 
 from __future__ import annotations
 
-import os
 
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
 from seo_agents.external_service_clients.keyword_data_apis.google_oauth_token_refresher import refresh_access_token
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_text
+from seo_agents.utils.env_config import (google_ads_client_id, google_ads_client_secret, google_ads_customer_id,
+                                         google_ads_developer_token, google_ads_login_customer_id,
+                                         google_ads_refresh_token)
 
 GOOGLE_ADS_API_BASE_URL = 'https://googleads.googleapis.com'
-DEFAULT_VERSION = 'v26'
+DEFAULT_VERSION = config.GOOGLE_ADS_API_VERSION
 HISTORICAL_BATCH = 1000
 IDEA_SEED_LIMIT = 20
 
@@ -80,11 +84,11 @@ class GoogleAdsKeywordPlannerClient:
 
     @classmethod
     def from_env(cls, transport: HttpTransport):
-        return cls(transport, developer_token=os.getenv('GOOGLE_ADS_DEVELOPER_TOKEN'),
-                   client_id=os.getenv('GOOGLE_ADS_CLIENT_ID'), client_secret=os.getenv('GOOGLE_ADS_CLIENT_SECRET'),
-                   refresh_token=os.getenv('GOOGLE_ADS_REFRESH_TOKEN'), customer_id=os.getenv('GOOGLE_ADS_CUSTOMER_ID'),
-                   login_customer_id=os.getenv('GOOGLE_ADS_LOGIN_CUSTOMER_ID'),
-                   version=os.getenv('GOOGLE_ADS_API_VERSION') or DEFAULT_VERSION)
+        return cls(transport, developer_token=google_ads_developer_token(),
+                   client_id=google_ads_client_id(), client_secret=google_ads_client_secret(),
+                   refresh_token=google_ads_refresh_token(), customer_id=google_ads_customer_id(),
+                   login_customer_id=google_ads_login_customer_id(),
+                   version=setting_text('GOOGLE_ADS_API_VERSION', empty_means_default=True))
 
     @property
     def available(self) -> bool:

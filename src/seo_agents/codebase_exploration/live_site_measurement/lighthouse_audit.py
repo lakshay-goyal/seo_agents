@@ -32,6 +32,8 @@ from seo_agents.external_service_clients.web_performance_apis.chrome_ux_report_c
 from seo_agents.external_service_clients.web_performance_apis.pagespeed_insights_client import PageSpeedInsightsClient
 from seo_agents.external_service_clients.web_performance_apis.provider_failure_classification import failure_record
 from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.utils.config import setting_int, setting_text
+from seo_agents.utils.env_config import pagespeed_api_key
 
 DEVICES = ('mobile', 'desktop')
 
@@ -47,7 +49,7 @@ def lighthouse_npx_package():
 
 
 def lighthouse_command():
-    mode = os.getenv('SEO_LIGHTHOUSE', 'auto')
+    mode = setting_text('SEO_LIGHTHOUSE')
     if mode == '0':
         return None
     if shutil.which('lighthouse'):
@@ -192,7 +194,7 @@ def measure_lab(url, runs, timeout, psi_client=None):
 def measure_performance(url, *, field_url=None, runs=None, timeout=180, crux_client=None, psi_client=None):
     """Lab (both devices) + field data for one URL. `field_url` is the page's public production URL (defaults to `url`
     when that is public). Each part carries its own status; `status` summarizes the lab part."""
-    runs = runs or int(os.getenv('SEO_LIGHTHOUSE_RUNS', '3'))
+    runs = runs or setting_int('SEO_LIGHTHOUSE_RUNS')
     result = measure_lab(url, runs, timeout, psi_client)
     field_url = field_url or (url if public_url(url) else None)
     result['field_data'] = collect_field_data(field_url, crux_client)  # kept even when unavailable: the reason is the finding
@@ -222,7 +224,7 @@ def measure_many(urls, *, runs=None, timeout=180, concurrency=None):
     URLs or a {url: field_url} mapping. Each result carries `status` (success | partial | failed | unavailable |
     field-only)."""
     from concurrent.futures import ThreadPoolExecutor
-    concurrency = max(1, concurrency or int(os.getenv('SEO_LIGHTHOUSE_CONCURRENCY', '2')))
+    concurrency = max(1, concurrency or setting_int('SEO_LIGHTHOUSE_CONCURRENCY'))
     field_urls = dict(urls) if isinstance(urls, dict) else {url: None for url in dict.fromkeys(urls)}
 
     def one(url):
@@ -238,7 +240,7 @@ def performance_available(url, field_origin=None):
     if lighthouse_command():
         return True
     public = public_url(url)
-    if os.getenv('PAGESPEED_API_KEY') and public:
+    if pagespeed_api_key() and public:
         return True
     return ChromeUxReportClient.from_env().available and bool(public or field_origin)
 

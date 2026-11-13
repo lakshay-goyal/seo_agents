@@ -8,13 +8,13 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import shutil
 
 from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve.credential_free_environment import build_identity, hand_over
 from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve.package_managers import install_command, node_requirements, package_manager_spec, read_json, workspace_root
 from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve.repository_process_runner import run_in_process_group
+from seo_agents.utils.config import setting_text
 
 class InstalledDependencyDirectories:
     """Install directories whose dependencies were already installed in this process (by the orchestrator's install
@@ -56,7 +56,7 @@ def install_dependencies(repo_path, fingerprint, log, limitations, *, timeout=90
     identity = build_identity()
     if identity:
         hand_over(install_dir, identity)
-        log.append('install/build/preview run as unprivileged user ' + str(os.getenv('SEO_BUILD_USER')))
+        log.append('install/build/preview run as unprivileged user ' + str(setting_text('SEO_BUILD_USER')))
     if not (fingerprint.get('package_json') and manager):
         return True
     if installed_directories.contains(install_dir):

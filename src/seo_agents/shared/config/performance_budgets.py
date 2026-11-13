@@ -20,8 +20,8 @@ the run ranges do not overlap (every new run is worse than every old run).
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
+from seo_agents.utils.config import setting_text
 
 DEFAULT_PERFORMANCE_BUDGETS = {
     'mobile': {'lcp_ms': 2500, 'cls': 0.1, 'tbt_ms': 200, 'fcp_ms': 1800, 'script_bytes': 300_000, 'stylesheet_bytes': 100_000,
@@ -37,7 +37,7 @@ RESOURCE_TYPES = ('script', 'stylesheet', 'image', 'font', 'document', 'third-pa
 
 def load_performance_budgets(raw=None):
     """(budgets, source). `raw` defaults to SEO_WEB_VITALS_BUDGETS. A bad override keeps the defaults and says why."""
-    raw = os.getenv('SEO_WEB_VITALS_BUDGETS', '') if raw is None else raw
+    raw = (setting_text('SEO_WEB_VITALS_BUDGETS') or '') if raw is None else raw
     budgets = {device: dict(limits) for device, limits in DEFAULT_PERFORMANCE_BUDGETS.items()}
     if not raw.strip():
         return budgets, 'defaults (shared/config/performance_budgets.py)'

@@ -1,6 +1,7 @@
-"""Builds the five keyword data provider clients from environment variables, in a fixed order.
+"""Builds the five keyword data provider clients from their credentials and settings, in a fixed order.
 
-Every client reads its own credentials from env (DATAFORSEO_*, GOOGLE_ADS_*, GSC_*, SEO_KEYWORD_AUTOCOMPLETE) and
+Every client reads its own credentials (utils/env_config.py: DATAFORSEO_*, GOOGLE_ADS_*, GSC_*) or switch
+(utils/config.py: SEO_KEYWORD_AUTOCOMPLETE) and
 reports `available` = False when they are missing; KeywordDataAggregator then skips it. All clients share one cached
 HttpTransport. Google Trends has no credentials of its own: it runs through the DataForSEO client.
 """

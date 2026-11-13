@@ -1,55 +1,60 @@
 """Environment checks: required variables and credentials are set, numeric settings are in range, and env entries
 can be passed to `docker exec --env-file`."""
 
-import os
-
 from seo_agents.shared.errors.exceptions import ConfigurationError, InvalidInputError
+from seo_agents.utils.config import setting_text
+from seo_agents.utils.env_config import CREDENTIAL_ENV_NAMES, credential_value
 
 GITHUB_TOKEN_MISSING = "Set GITHUB_TOKEN in .env first (classic PAT with the `repo` scope)."
 
 
+def credential_or_setting_text(name):
+    """The value of credential `name` (utils/env_config.py) or of setting `name` as text (utils/config.py)."""
+    return credential_value(name) if name in CREDENTIAL_ENV_NAMES else setting_text(name)
+
+
 class EnvironmentVerifier:
-    """Reads os.environ at call time (so .env loading and test patches are seen)."""
+    """Reads credentials and settings at call time (so .env loading and test patches are seen)."""
 
     def require(self, name, message, error=ConfigurationError):
-        """The value of `name`; raises `error(message)` when it is unset or empty."""
-        value = os.environ.get(name)
+        """The value of credential or setting `name`; raises `error(message)` when it is unset or empty."""
+        value = credential_or_setting_text(name)
         if not value:
             raise error(message)
         return value
 
-    def positive_int(self, name, default, value=None):
-        """`value` when given, else int(env[name]) (`default` when unset); ValueError('<name> must be a positive
-        integer') when that is not an integer >= 1 (an empty value is not an integer).
+    def positive_int(self, name, value=None):
+        """`value` when given, else int(setting `name`); ValueError('<name> must be a positive integer') when that is
+        not an integer >= 1 (an empty override is not an integer).
         Plain ValueError on purpose: callers record its type name in error lists."""
         try:
-            value = value or int(os.environ.get(name, str(default)))
+            value = value or int(setting_text(name))
         except ValueError as error:
             raise ValueError(name + ' must be a positive integer') from error
         if value < 1:
             raise ValueError(name + ' must be a positive integer')
         return value
 
-    def bounded_int(self, name, value, default, low, high):
-        """`value` if given, else int(env[name] or default); ValueError outside [low, high]."""
-        value = int(os.getenv(name, str(default))) if value is None else value
+    def bounded_int(self, name, value, low, high):
+        """`value` if given, else int(setting `name`); ValueError outside [low, high]."""
+        value = int(setting_text(name)) if value is None else value
         if type(value) is not int or not low <= value <= high:
             raise ValueError(name + ' must be an integer from ' + str(low) + ' to ' + str(high))
         return value
 
     def forbid_flag(self, name, message, error=ConfigurationError):
-        """Raise `error(message)` when `name` is set to '1' (a switch that rules the operation out)."""
-        if os.getenv(name) == '1':
+        """Raise `error(message)` when setting `name` is '1' (a switch that rules the operation out)."""
+        if setting_text(name) == '1':
             raise error(message)
 
     def require_flag(self, name, message, error=ConfigurationError):
-        """Raise `error(message)` unless `name` is set to exactly '1' (an explicit opt-in switch)."""
-        if os.getenv(name) != '1':
+        """Raise `error(message)` unless setting `name` is exactly '1' (an explicit opt-in switch)."""
+        if setting_text(name) != '1':
             raise error(message)
 
     def verify_model_tier(self, tier, allow_large=False):
         """Tier 'large' only offline: allow_large=True or SEO_ALLOW_LARGE=1."""
-        if tier == 'large' and not (allow_large or os.getenv('SEO_ALLOW_LARGE') == '1'):
+        if tier == 'large' and not (allow_large or setting_text('SEO_ALLOW_LARGE') == '1'):
             raise ValueError('Tier large models are offline-only; not used in the runtime path (set SEO_ALLOW_LARGE=1 offline)')
 
     def verify_reasoning_effort(self, effort, allowed):

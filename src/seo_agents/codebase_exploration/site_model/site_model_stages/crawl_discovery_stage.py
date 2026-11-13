@@ -5,9 +5,9 @@ Pure Python. MAX_WAVES caps the number of crawl waves (the workflow also uses it
 
 from __future__ import annotations
 
-import os
 
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_int
 
 MAX_WAVES = 40  # crawl waves; each costs two supersteps (measure_page, discover)
 
@@ -28,7 +28,7 @@ class CrawlDiscoveryStage:
                     changed = True
         wave = state.get('wave', 0) + 1
         budget = config['max_pages'] - len(measured)
-        max_depth = int(os.getenv('SEO_MAX_CRAWL_DEPTH', '10'))
+        max_depth = setting_int('SEO_MAX_CRAWL_DEPTH')
         queued = {path for path, _, _ in state.get('frontier', [])}
         new, seen_new = [], set()
         for target, _, url in state.get('found', []):

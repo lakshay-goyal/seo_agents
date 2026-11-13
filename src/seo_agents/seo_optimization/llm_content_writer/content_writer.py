@@ -4,7 +4,7 @@ The system prompt holds only the principle sections a skill lists in its `princi
 _principles.md was ~19% of input and mostly irrelevant), with numeric limits rendered from `content_policy.PAGE_CONTENT_LIMITS` so the prompt
 and the validator can never disagree. The system block is marked cacheable when the model layer supports it.
 
-Environment:
+Settings (utils/config.py; an environment variable of the same name overrides each):
   SEO_ONPAGE_TIER      force the starting tier for every skill (default: the skill's `tier:`/`ladder:` frontmatter)
   SEO_ONPAGE_ATTEMPTS  validation attempts per task (default 3; escalation to `mid` only after two failures)
   SEO_ONPAGE_REASONING_EFFORT  reasoning effort for mid-tier writer calls (default `low`)
@@ -15,14 +15,13 @@ Environment:
 from __future__ import annotations
 
 from functools import lru_cache
-import os
 
-from seo_agents.shared.config.llm_model_settings import (ARTICLE_WRITER_MAX_TOKENS, ONPAGE_MID_REASONING_EFFORT, ONPAGE_WRITER_MAX_TOKENS,
-                                   SKILL_STARTING_TIERS, skill_model_meta)
+from seo_agents.shared.config.llm_model_settings import SKILL_STARTING_TIERS, skill_model_meta
 from seo_agents.shared.config.prompts import ONPAGE_PROMPTS_DIR
 from seo_agents.shared.config.prompts.prompt_file_parser import split_frontmatter
 from seo_agents.external_service_clients.openrouter_llm.validated_skill_writer import ValidatedSkillWriter, split_principle_sections
 from seo_agents.seo_optimization.content_validation.content_policy import render_article_limits, render_content_limit_placeholders
+from seo_agents.utils.config import setting_int, setting_text
 
 
 class WriterFailed(RuntimeError):
@@ -64,7 +63,7 @@ def onpage_skill_tier_ladder(name):
     """Tier per attempt: the skill's `tier:`/`ladder:` frontmatter (external_service_clients/openrouter_llm/model_tier_selection.ladder_for_skill),
     escalating to mid only after two validation failures. SEO_ONPAGE_TIER forces the starting tier for every skill."""
     meta = dict(load_onpage_skill_prompt(name)[1])
-    forced = os.getenv('SEO_ONPAGE_TIER')
+    forced = setting_text('SEO_ONPAGE_TIER')
     if forced:
         meta = {'tier': forced}
     try:
@@ -82,11 +81,11 @@ def create_onpage_chat_model(tier, label=None, temperature=0):
     """Chat model for on-page skills: article or on-page max-token cap, reasoning effort only on the mid tier."""
     from seo_agents.external_service_clients.openrouter_llm.chat_model_factory import get_chat_model
     # Mid-tier endpoints reject reasoning "none"; small tier answers short structured questions without reasoning.
-    effort = (os.getenv('SEO_ONPAGE_REASONING_EFFORT') or ONPAGE_MID_REASONING_EFFORT) if tier == 'mid' else None
+    effort = setting_text('SEO_ONPAGE_REASONING_EFFORT', empty_means_default=True) if tier == 'mid' else None
     if str(label or '').startswith('onpage:article-writer'):
-        max_tokens = int(os.getenv('SEO_ARTICLE_MAX_TOKENS', str(ARTICLE_WRITER_MAX_TOKENS)))
+        max_tokens = setting_int('SEO_ARTICLE_MAX_TOKENS')
     else:
-        max_tokens = int(os.getenv('SEO_ONPAGE_MAX_TOKENS', str(ONPAGE_WRITER_MAX_TOKENS)))
+        max_tokens = setting_int('SEO_ONPAGE_MAX_TOKENS')
     return get_chat_model(tier, max_tokens=max_tokens, label=label,
                           temperature=temperature, reasoning_effort=effort)
 

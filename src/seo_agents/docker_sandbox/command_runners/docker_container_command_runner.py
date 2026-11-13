@@ -23,11 +23,12 @@ from seo_agents.docker_sandbox.command_runners.command_result import CommandResu
 from seo_agents.docker_sandbox.command_runners.command_runner import CommandRunner
 from seo_agents.docker_sandbox.container_host_access import DOCKER_RUN_HOST_GATEWAY_FLAG
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.config import setting_text
 
 IMAGE = "python:3.14-slim"
 REUSABLE_CONTAINER_NAME = "seo-agents-sandbox"  # only used with SEO_SANDBOX_REUSE=1
+# `docker run` flag -> the setting with its limit (utils/config.py).
 CONTAINER_RESOURCE_LIMIT_ENV_VARS = {"cpus": "SEO_SANDBOX_CPUS", "memory": "SEO_SANDBOX_MEMORY", "pids-limit": "SEO_SANDBOX_PIDS"}
-DEFAULT_LIMITS = {"cpus": "4", "memory": "8g", "pids-limit": "4096"}
 
 
 def write_env_file(env):
@@ -126,10 +127,9 @@ def run_docker(args):
 
 def limit_flags(env=None):
     """`docker run` resource limits (SEO_SANDBOX_CPUS / _MEMORY / _PIDS, '0' = no limit) + no-new-privileges."""
-    env = os.environ if env is None else env
     flags = []
     for flag, variable in CONTAINER_RESOURCE_LIMIT_ENV_VARS.items():
-        value = env.get(variable) or DEFAULT_LIMITS[flag]
+        value = setting_text(variable, empty_means_default=True, environment=env)
         if value and value != "0":
             flags += ["--" + flag, value]
     return flags + ["--security-opt", "no-new-privileges"]

@@ -62,7 +62,7 @@ from seo_agents.keyword_research.keyword_research_nodes.judge_keyword_candidates
 from seo_agents.keyword_research.keyword_research_nodes.load_page_briefs_node import LoadPageBriefsNode
 from seo_agents.keyword_research.keyword_research_nodes.research_loop_node import ResearchLoopNode
 from seo_agents.keyword_research.keyword_research_nodes.site_accepted_keywords import SiteAcceptedKeywords
-from seo_agents.keyword_research.keyword_research_settings import (MISSING_MODEL_KEY_FOR_KEYWORDS_MESSAGE, KeywordResearchConfigError, env_int,
+from seo_agents.keyword_research.keyword_research_settings import (MISSING_MODEL_KEY_FOR_KEYWORDS_MESSAGE, KeywordResearchConfigError,
                                                                    market_from, targets_from)
 from seo_agents.keyword_research.keyword_research_state import KeywordResearchState, PageLoopState, should_continue
 from seo_agents.keyword_research.page_brief_selector import PageBriefSelector
@@ -70,6 +70,7 @@ from seo_agents.shared.observability.workflow_node_logging import logged_workflo
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.shared.workflow_support.utc_timestamp import utc_now_iso_with_offset
+from seo_agents.utils.config import setting_int
 
 
 class KeywordResearchWorkflow:
@@ -93,12 +94,12 @@ class KeywordResearchWorkflow:
         self.keyword_report_writer = keyword_report_writer or KeywordReportWriter()
         self.site_accepted_keywords = site_accepted_keywords or SiteAcceptedKeywords()
         self.targets = targets
-        self.concurrency = max(1, concurrency or env_int('SEO_KEYWORD_CONCURRENCY', 3))
-        self.competitor_urls = env_int('SEO_KEYWORD_COMPETITOR_URLS', 3)
-        self.competitor_keyword_limit = env_int('SEO_KEYWORD_COMPETITOR_KEYWORDS', 100)
-        self.expand_limit = env_int('SEO_KEYWORD_EXPAND_LIMIT', 50)
-        self.question_limit = env_int('SEO_KEYWORD_QUESTION_LIMIT', 30)
-        self.competitor_enrich = env_int('SEO_KEYWORD_COMPETITOR_ENRICH', 30)
+        self.concurrency = max(1, concurrency or setting_int('SEO_KEYWORD_CONCURRENCY', empty_means_default=True))
+        self.competitor_urls = setting_int('SEO_KEYWORD_COMPETITOR_URLS', empty_means_default=True)
+        self.competitor_keyword_limit = setting_int('SEO_KEYWORD_COMPETITOR_KEYWORDS', empty_means_default=True)
+        self.expand_limit = setting_int('SEO_KEYWORD_EXPAND_LIMIT', empty_means_default=True)
+        self.question_limit = setting_int('SEO_KEYWORD_QUESTION_LIMIT', empty_means_default=True)
+        self.competitor_enrich = setting_int('SEO_KEYWORD_COMPETITOR_ENRICH', empty_means_default=True)
 
     # ------------------------------------------------------------ the two short outer-graph steps
     def map_keywords_to_pages(self, state):

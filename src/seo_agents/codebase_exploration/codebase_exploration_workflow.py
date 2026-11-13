@@ -37,7 +37,6 @@ blocks the rest.
 CLI (no clone, no PR): python -m seo_agents.codebase_exploration /path/to/site [--site-url URL] [--render] [--build]
 """
 
-import os
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
@@ -54,6 +53,7 @@ from seo_agents.shared.observability.workflow_node_logging import logged_workflo
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_dicts
 from seo_agents.shared.workflow_support.report_safe_paths import path_for_report
 from seo_agents.shared.workflow_support.step_logger import done, log, progress, start
+from seo_agents.utils.config import setting_text
 
 DEFAULT_OUTPUT = 'seo_reports/repo_context.json'
 DEFAULT_SITE_MODEL = 'seo_reports/site_model'
@@ -202,7 +202,7 @@ class CodebaseExplorationWorkflow:
     def run_deprecated_llm_category_extractors(self, state):
         run_extractors = self.run_llm_category_extractors
         if run_extractors is None:
-            run_extractors = os.getenv('SEO_RUN_LLM_AGENTS', '0') == '1'
+            run_extractors = setting_text('SEO_RUN_LLM_AGENTS') == '1'
         if not run_extractors:
             return {'deprecated_extractor_state': {}}
         context, snapshot = state['repo_context'], state['snapshot']

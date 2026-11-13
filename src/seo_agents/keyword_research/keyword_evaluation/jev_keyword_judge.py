@@ -8,7 +8,6 @@ keyword that passes the gates becomes Decision.REVIEW (semantic judgments are ne
 from __future__ import annotations
 
 import logging
-import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -20,6 +19,8 @@ from seo_agents.keyword_research.keyword_evaluation.accept_reject_decision impor
 from seo_agents.keyword_research.keyword_evaluation.hard_rejection_gates import run_gates
 from seo_agents.shared.errors.error_reporting import describe_error
 from seo_agents.external_service_clients.typesafe_jev.jev_decision_model_client import JevBackend, JevDecisionModelClient, JevError
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_text
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +55,9 @@ class JevKeywordJudge:
 
     @classmethod
     def from_env(cls, *, evidence_dir: str | Path | None = None, **kwargs) -> 'JevKeywordJudge':
-        """Env: TYPESAFE_API_KEY, TYPESAFE_MODEL, KEYWORD_SITE_AUTHORITY (low|medium|high, default low)."""
-        kwargs.setdefault('site_authority', os.getenv('KEYWORD_SITE_AUTHORITY', 'low').strip().lower() or 'low')
+        """Credential TYPESAFE_API_KEY; settings TYPESAFE_MODEL, KEYWORD_SITE_AUTHORITY (low|medium|high)."""
+        kwargs.setdefault('site_authority',
+                          setting_text('KEYWORD_SITE_AUTHORITY').strip().lower() or config.KEYWORD_SITE_AUTHORITY)
         return cls(JevDecisionModelClient.from_env(evidence_dir=evidence_dir), evidence_dir=evidence_dir, **kwargs)
 
     # ------------------------------------------------------------ KeywordJudge.judge

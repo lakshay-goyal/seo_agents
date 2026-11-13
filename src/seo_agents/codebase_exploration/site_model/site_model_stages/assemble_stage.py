@@ -6,12 +6,12 @@ the gap feedback loop (expand_suggested_instances) lives in gap_suggested_instan
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from seo_agents.codebase_exploration.site_model.site_model_stages.crawl_url_selection import ok_paths
 from seo_agents.codebase_exploration.site_model.site_model_stages.gap_suggested_instances import expand_suggested_instances
 from seo_agents.shared.exploration_contract.exploration_signals import ExplorationSignals
+from seo_agents.utils.config import setting_text
 
 
 class AssembleStage:
@@ -58,7 +58,7 @@ class AssembleStage:
                           state.get('probes') or {}, signals, model_pages, duplicates, link_health,
                           gap_report, validation, state.get('limitations', []), config['begun'])
         site['crawl_errors'] = crawl_errors(state.get('measured', {}), state.get('found', []))
-        exploration_dir = (os.getenv('SEO_EXPLORATION_DIR') or Path(config['output_dir']).parent / 'exploration') if config.get('output_dir') else None
+        exploration_dir = (setting_text('SEO_EXPLORATION_DIR') or Path(config['output_dir']).parent / 'exploration') if config.get('output_dir') else None
         site['web_vitals'] = attach_web_vitals_analysis(model_pages, state.get('web_vitals_site') or {}, site, exploration_dir)
         index_view = planning_index(state['snapshot'], state['fingerprint'], model_pages, site)
         site['timings'] = dict(self.timings)

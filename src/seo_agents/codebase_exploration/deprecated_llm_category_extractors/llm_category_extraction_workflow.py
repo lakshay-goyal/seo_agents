@@ -8,7 +8,6 @@ once (or passed in by codebase_exploration_workflow.py) and shared by every agen
 `ExplorationIncomplete.checkpoint` so a caller can resume.
 """
 
-import os
 import hashlib
 import json
 from functools import lru_cache
@@ -35,6 +34,7 @@ from seo_agents.codebase_exploration.deprecated_llm_category_extractors.legacy_r
 from seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.evidence_bundle import EvidenceBundleBuilder
 from seo_agents.codebase_exploration.deprecated_llm_category_extractors.page_latency_baseline import PageLatencyBaseline
 from seo_agents.codebase_exploration.deprecated_llm_category_extractors.runtime_observer import RuntimeObserver
+from seo_agents.utils.config import setting_int, setting_text
 
 CODEBASE_EXPLORATION_DIR = Path(__file__).parents[1]  # every codebase_exploration source file is part of the extraction identity
 
@@ -68,9 +68,9 @@ def extraction_identity(mode):
     digest = hashlib.sha256()
     for path in paths:
         digest.update(path.read_bytes())
-    digest.update(json.dumps([mode, os.getenv('OPENROUTER_MODEL'), os.getenv('OPENROUTER_BASE_URL'),
-        os.getenv('OPENROUTER_MAX_TOKENS'), os.getenv('OPENROUTER_REASONING_EFFORT'),
-        os.getenv('SEO_MAX_DISCOVERY_ROUNDS'), dependency_versions()]).encode())
+    digest.update(json.dumps([mode, setting_text('OPENROUTER_MODEL'), setting_text('OPENROUTER_BASE_URL'),
+        setting_text('OPENROUTER_MAX_TOKENS'), setting_text('OPENROUTER_REASONING_EFFORT'),
+        setting_text('SEO_MAX_DISCOVERY_ROUNDS'), dependency_versions()]).encode())
     return digest.hexdigest()
 
 
@@ -236,7 +236,7 @@ class LlmCategoryExtractionWorkflow:
     def __init__(self, mode=None, *, site_url=None, max_runtime_pages=100, runtime_timeout=12, snapshot_tool=None,
                  source_context_builder=None, evidence_bundle_builder=None, page_latency_baseline=None, runtime_observer=None,
                  category_extractor_factory=None, element_index_builder=None):
-        self.mode = mode or os.getenv('SEO_EXPLORATION_MODE', 'agent')
+        self.mode = mode or setting_text('SEO_EXPLORATION_MODE')
         self.site_url, self.max_runtime_pages, self.runtime_timeout = site_url, max_runtime_pages, runtime_timeout
         self.snapshot_tool = snapshot_tool or RepositorySnapshotTool()
         self.source_context_builder = source_context_builder or SourceContextBuilder()
@@ -285,7 +285,7 @@ class LlmCategoryExtractionWorkflow:
         Steps: concurrency check -> graph -> capture inputs (snapshot, context, agent-mode element index and route
         candidates) -> start state (+ resume) -> stream the graph, checkpointing after each update."""
         begun = start("on-page graph (7 checks)")
-        max_concurrency = int(os.getenv('SEO_AGENT_CONCURRENCY', '4')) if max_concurrency is None else max_concurrency
+        max_concurrency = setting_int('SEO_AGENT_CONCURRENCY') if max_concurrency is None else max_concurrency
         if type(max_concurrency) is not int or not 1 <= max_concurrency <= 16:
             raise ValueError('SEO_AGENT_CONCURRENCY must be an integer from 1 to 16')
         log('on-page execution: DAG urls -> {page_structure, internal_links, media, metadata} -> content -> eeat '

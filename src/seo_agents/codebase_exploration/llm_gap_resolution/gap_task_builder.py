@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 import hashlib
-import os
 import re
 
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_prompts import GAP_TASK_PROMPT_LIMITS
+from seo_agents.utils.config import setting_int, setting_text
 
 # ---------------------------------------------------------------- task construction
 def code_lines(files, file, line, radius=6, prefix='L'):
@@ -56,12 +56,12 @@ def snapshot_scope(ctx, fingerprint):
     for path in sorted(files):
         digest.update(path.encode())
         digest.update(hashlib.sha1(str(files[path]).encode()).digest())
-    return {'repo': getattr(ctx, 'repo_id', None) or (fingerprint or {}).get('repo') or os.getenv('SEO_REPO_ID') or '',
+    return {'repo': getattr(ctx, 'repo_id', None) or (fingerprint or {}).get('repo') or setting_text('SEO_REPO_ID') or '',
             'snapshot': digest.hexdigest()[:20]}
 
 
 def build_tasks(gaps, pages, ctx, fingerprint):
-    limit = int(os.getenv('SEO_GAP_MAX_TASKS', '200'))
+    limit = setting_int('SEO_GAP_MAX_TASKS')
     scope = snapshot_scope(ctx, fingerprint)
     tasks = []
     for gap in gaps:
@@ -86,7 +86,7 @@ def build_tasks(gaps, pages, ctx, fingerprint):
                               'packet': {'field': '/head/' + key, 'page': {'url': page['url'], 'template': page['template']},
                                          'observed': item.get('value'), 'expression': (edit.get('via') or '')[:200], 'lines': lines}})
     concrete = [p for p in pages if p['instance_status'] != 'template' and p['kind'] != 'not-found']
-    for page in concrete[:int(os.getenv('SEO_TOPIC_MAX_PAGES', '40'))]:
+    for page in concrete[:setting_int('SEO_TOPIC_MAX_PAGES')]:
         copy = ' '.join(b['text'] for b in page['content']['blocks'] if b.get('section') not in {'header', 'nav', 'footer', 'aside'})
         if not (page['head']['title'].get('value') or copy.strip() or any(h.get('text') for h in page['headings'])):
             continue  # nothing to classify; do not spend a call
@@ -95,7 +95,7 @@ def build_tasks(gaps, pages, ctx, fingerprint):
                                  'description': page['head']['description'].get('value'),
                                  'headings': [h['text'] for h in page['headings'] if h['level'] <= 2 and h.get('text')][:8],
                                  'copy': ' '.join(copy.split()[:GAP_TASK_PROMPT_LIMITS['COPY_WORDS']])}})
-    for page in concrete[:int(os.getenv('SEO_EEAT_MAX_PAGES', '20'))]:
+    for page in concrete[:setting_int('SEO_EEAT_MAX_PAGES')]:
         candidates = []
         for signal in page['eeat']:
             for item in signal['evidence'][:5] if isinstance(signal['evidence'], list) else []:

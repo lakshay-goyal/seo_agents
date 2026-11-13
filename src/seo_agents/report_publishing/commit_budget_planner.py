@@ -7,11 +7,12 @@ remaining files while a byte budget lasts (SEO_PR_COMMIT_BUDGET); SEO_PR_COMMIT_
 
 from collections.abc import Callable
 from dataclasses import dataclass
-import os
 
 from seo_agents.shared.workflow_support.ordered_rule_chain import first_matching_rule
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_int, setting_text
 
-COMMIT_BUDGET = 50_000  # bytes of JSON committed to the client repo by default
+COMMIT_BUDGET = config.SEO_PR_COMMIT_BUDGET  # bytes of JSON committed to the client repo by default
 
 
 KEYWORD_DELIVERABLE_PATHS = {"seo_reports/keywords/keyword_map.json", "seo_reports/keywords/summary.md",
@@ -58,10 +59,10 @@ def commit_priority(path):
 def commit_plan(files, budget=None, full=None):
     """(committed, excluded) for {path: text}. Summary/manifest first, then on-page proposals, then the
     smallest remaining files while the byte budget lasts. full=True (SEO_PR_COMMIT_FULL=1) commits all."""
-    full = os.environ.get("SEO_PR_COMMIT_FULL", "0") == "1" if full is None else full
+    full = setting_text("SEO_PR_COMMIT_FULL") == "1" if full is None else full
     if full:
         return dict(files), {}
-    budget = budget if budget is not None else int(os.environ.get("SEO_PR_COMMIT_BUDGET", str(COMMIT_BUDGET)))
+    budget = budget if budget is not None else setting_int("SEO_PR_COMMIT_BUDGET")
     committed, excluded, used = {}, {}, 0
     for path in sorted(files, key=lambda p: (commit_priority(p), len(files[p].encode()), p)):
         size = len(files[path].encode())

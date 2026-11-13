@@ -8,5 +8,7 @@ Files, in reading order:
     signal_profiles/               regex signal profiles used by the deterministic collectors (no model)
     framework_head_tag_recipes.py  where each framework sets per-route head tags (shared by codebase_exploration
                                    and exploration_report_reader)
-    environment_settings.py        lenient_env_flag() reader and .env loading for the stage command lines
+
+Settings read from the environment (limits, switches, model names, base URLs) live in seo_agents/utils/config.py and
+credentials in seo_agents/utils/env_config.py.
 """

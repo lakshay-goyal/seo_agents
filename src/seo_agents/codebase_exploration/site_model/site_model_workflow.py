@@ -28,7 +28,6 @@ The workflow owns the run's resources: every site BuildServeStage serves is clos
 
 from __future__ import annotations
 
-import os
 import time
 
 from langgraph.graph import END, START, StateGraph
@@ -45,6 +44,7 @@ from seo_agents.codebase_exploration.site_model.site_model_stages.site_model_sta
 from seo_agents.codebase_exploration.site_model.site_model_stages.url_manifest_stage import UrlManifestStage
 from seo_agents.shared.observability.workflow_node_logging import logged_workflow_node
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_int, setting_text
 
 
 def fan_out_measure(state):
@@ -74,14 +74,14 @@ def timed(name, node, timings):
 def graph_concurrency(config):
     """SEO_MEASURE_WORKERS (or an explicit `workers`) caps concurrency, up or down; otherwise the larger of
     the measure default and SEO_GAP_CONCURRENCY. Each concurrent URL launches its own browser."""
-    if config.get('workers_explicit') or os.getenv('SEO_MEASURE_WORKERS'):
-        return max(1, int(config.get('workers') or os.getenv('SEO_MEASURE_WORKERS') or 4))
-    return max(config.get('workers') or 4, int(os.getenv('SEO_GAP_CONCURRENCY', '6')))
+    if config.get('workers_explicit') or setting_text('SEO_MEASURE_WORKERS'):
+        return max(1, int(config.get('workers') or setting_text('SEO_MEASURE_WORKERS') or 4))
+    return max(config.get('workers') or 4, setting_int('SEO_GAP_CONCURRENCY'))
 
 
 def checkpointer_from_env():
     """Opt-in resume: SEO_CHECKPOINT=/path/to/checkpoints.sqlite (needs langgraph-checkpoint-sqlite)."""
-    path = os.getenv('SEO_CHECKPOINT')
+    path = setting_text('SEO_CHECKPOINT')
     if not path:
         return None, None
     try:
@@ -162,7 +162,7 @@ class SiteModelWorkflow:
         served_sites, timings = [], {}
         checkpointer, connection = checkpointer_from_env()
         if checkpointer is not None:
-            run_config['configurable'] = {'thread_id': os.getenv('SEO_CHECKPOINT_THREAD') or str(self.config.get('root'))}
+            run_config['configurable'] = {'thread_id': setting_text('SEO_CHECKPOINT_THREAD') or str(self.config.get('root'))}
         try:
             try:
                 result = self.build_graph(checkpointer, served_sites, timings).invoke(state, config=run_config)

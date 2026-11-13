@@ -27,8 +27,14 @@ from seo_agents.docker_sandbox.command_runners.command_runner_factory import Com
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
 from seo_agents.shared.precondition_verifiers.github_verifier import GitHubVerifier
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_text
+from seo_agents.utils.env_config import langfuse_public_key
 
 DEFAULT_REPO = "https://github.com/lakshay-goyal/my-portfolio"
+# What reaches the container: the credentials (utils/env_config.py) and every setting override (utils/config.py) that
+# is set to a non-empty value in this shell. A setting that is not overridden is not forwarded: the container reads
+# the same utils/config.py value.
 FORWARDED_ENV = (
     "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_BASE_URL", "OPENROUTER_MAX_TOKENS",
     "OPENROUTER_REASONING_EFFORT", "OPENROUTER_SMALL_MODEL", "OPENROUTER_MID_MODEL",
@@ -54,17 +60,14 @@ FORWARDED_PREFIXES = ("LANGSMITH_", "SEO_ONPAGE_", "SEO_KEYWORD_", "SEO_WEB_VITA
 NEVER_FORWARDED_PREFIXES = ("SEO_OFFPAGE_SMTP_", "SEO_OFFPAGE_SEND_ENABLED")
 
 # The variables that hold the Langfuse address (the SDK prefers the first), and the address used when neither is
-# set. The default is the same as DEFAULT_LANGFUSE_HOST in external_service_clients/langfuse_tracing/
-# langfuse_settings.py (main.py does not import the clients; tests/test_observability_process_boundaries.py checks
-# that the two stay equal).
+# set (LANGFUSE_HOST in utils/config.py, also DEFAULT_LANGFUSE_HOST of external_service_clients/langfuse_tracing/).
 LANGFUSE_URL_VARIABLES = ("LANGFUSE_BASE_URL", "LANGFUSE_HOST")
-DEFAULT_LANGFUSE_URL = "http://localhost:3000"
+DEFAULT_LANGFUSE_URL = config.LANGFUSE_HOST
 
 
 def run_id_for_this_run(environment=None):
     """The id every part of this run logs under: SEO_RUN_ID when the caller already chose one, else a new id."""
-    env = os.environ if environment is None else environment
-    return (env.get("SEO_RUN_ID") or "").strip() or new_run_id()
+    return (setting_text("SEO_RUN_ID", environment=environment) or "").strip() or new_run_id()
 
 
 def run_log_environment_for_container(environment=None):
@@ -79,7 +82,7 @@ def langfuse_environment_for_container(forwarded):
     port). When the keys are forwarded without an address, the default address is passed in that form too."""
     addresses = {name: url_reachable_from_container(forwarded[name]) for name in LANGFUSE_URL_VARIABLES
                  if forwarded.get(name)}
-    if not addresses and forwarded.get("LANGFUSE_PUBLIC_KEY"):
+    if not addresses and langfuse_public_key(forwarded):
         addresses["LANGFUSE_HOST"] = url_reachable_from_container(DEFAULT_LANGFUSE_URL)
     return addresses
 
@@ -87,7 +90,7 @@ def langfuse_environment_for_container(forwarded):
 def forward_env(overrides=None):
     """The environment of the container phases: the token, the allowed settings of this shell, the run id and
     log folder of this run, and the CLI flags."""
-    env = {"GITHUB_TOKEN": os.environ["GITHUB_TOKEN"]}
+    env = {"GITHUB_TOKEN": EnvironmentVerifier().github_token()}
     for key in FORWARDED_ENV:
         value = os.environ.get(key)
         if value:

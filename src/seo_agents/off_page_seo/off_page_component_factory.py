@@ -1,4 +1,4 @@
-"""OffPageComponentFactory: builds every collaborator of the off-page workflow from the environment (one method each).
+"""OffPageComponentFactory: builds every collaborator of the off-page workflow from the settings (one method each).
 
     create_settings()          OffPageSettings (SEO_OFFPAGE_* budgets, thresholds, score weights)
     create_page_client()       PublicWebPageClient (robots-aware fetch + link status; SEO_OFFPAGE_FETCH=0 turns it off)
@@ -17,12 +17,11 @@ Tests pass a fake factory (or fake components) so the suite never touches the ne
 
 from __future__ import annotations
 
-import os
-
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport
-from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import provider_env_flag
 from seo_agents.off_page_seo.off_page_seo_settings import OffPageSettings
 from seo_agents.off_page_seo.opportunity_discovery.opportunity_discovery_strategy_factory import OpportunityDiscoveryStrategyFactory
+from seo_agents.utils.config import setting_flag, setting_text
+from seo_agents.utils.env_config import openrouter_api_key
 
 
 class OffPageComponentFactory:
@@ -43,11 +42,11 @@ class OffPageComponentFactory:
         return PublicWebPageClient()
 
     def create_web_search(self, market=None):
-        if not provider_env_flag('SEO_OFFPAGE_SEARCH', True):
+        if not setting_flag('SEO_OFFPAGE_SEARCH'):
             return None
         from seo_agents.external_service_clients.keyword_data_apis.dataforseo_client import DataForSEOClient
         dataforseo = DataForSEOClient.from_env(self.transport)
-        if dataforseo.available and os.getenv('SEO_OFFPAGE_SEARCH_PROVIDER', 'auto') != 'duckduckgo':
+        if dataforseo.available and setting_text('SEO_OFFPAGE_SEARCH_PROVIDER') != 'duckduckgo':
             from seo_agents.external_service_clients.off_page_data_apis.dataforseo_web_search import (DataForSeoWebSearch,
                                                                                                      SearchMarket)
             return DataForSeoWebSearch(dataforseo, market or SearchMarket())
@@ -71,7 +70,7 @@ class OffPageComponentFactory:
         return GoogleAnalyticsDataClient.from_env(self.transport)
 
     def create_llm_outreach_writer(self):
-        if not os.getenv('OPENROUTER_API_KEY') or not provider_env_flag('SEO_OFFPAGE_LLM_OUTREACH', True):
+        if not openrouter_api_key() or not setting_flag('SEO_OFFPAGE_LLM_OUTREACH'):
             return None
         from seo_agents.off_page_seo.outreach_preparation.llm_outreach_draft_writer import LlmOutreachDraftWriter
         return LlmOutreachDraftWriter()

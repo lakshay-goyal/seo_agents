@@ -7,10 +7,10 @@ strategy asks for them (always in that order: directories first, then the mode).
 from __future__ import annotations
 
 import functools
-import os
 from pathlib import Path
 
 from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve.built_html_root_detection import spa_rewrite_configured
+from seo_agents.utils.config import setting_text
 
 STATIC_DIRS = ('out', 'dist', 'build', '_site', 'public', '.output/public', 'docs', 'site', 'www', '.vitepress/dist',
                'build/client', '.svelte-kit/output/prerendered/pages', 'storybook-static')
@@ -21,7 +21,7 @@ class SiteServingRequest:
 
     def __init__(self, repo_path, fingerprint, *, site_url=None, build=None, timeout=900):
         self.root = Path(repo_path).resolve()
-        self.build = os.getenv('SEO_BUILD', '0') == '1' if build is None else build
+        self.build = setting_text('SEO_BUILD') == '1' if build is None else build
         self.log, self.limitations = [], []
         self.fingerprint, self.site_url, self.timeout = fingerprint, site_url, timeout
 
@@ -49,4 +49,4 @@ class SiteServingRequest:
 def prebuilt_mode():
     """Committed build output (dist/, out/) may be stale; serve it only when no build runs, unless
     SEO_MEASURE_PREBUILT=0 forbids it or SEO_MEASURE_PREBUILT=1 prefers it over building."""
-    return os.getenv('SEO_MEASURE_PREBUILT', 'auto').lower()
+    return setting_text('SEO_MEASURE_PREBUILT').lower()

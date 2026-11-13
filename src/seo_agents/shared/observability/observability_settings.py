@@ -1,4 +1,5 @@
-"""ObservabilitySettings: every environment variable that controls the run log, read in one place.
+"""ObservabilitySettings: every setting that controls the run log, read in one place (values in utils/config.py; an
+environment variable of the same name overrides each).
 
     SEO_OBSERVABILITY            '0' turns the structured run log off completely (default on)
     SEO_RUN_ID                   id of this run; the host sets it so the container phases share one id
@@ -14,23 +15,16 @@ Langfuse (external_service_clients/langfuse_tracing/langfuse_settings.py) has it
 """
 
 from dataclasses import dataclass
-import os
 from pathlib import Path
 import tempfile
 
 from seo_agents.shared.observability.agent_run_log_sinks import RUN_LOG_FILE_NAME
 from seo_agents.shared.observability.agent_run_logger import new_run_id
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_flag, setting_text
 
-DEFAULT_PAYLOAD_CHARS = 2000
-DEFAULT_TOOL_CALL_LIMIT = 25
-OFF_VALUES = {'0', 'false', 'no', 'off'}
-
-
-def switched_on(value, default=True):
-    """True unless the variable is set to 0 / false / no / off (any case); `default` when unset or empty."""
-    if value is None or value.strip() == '':
-        return default
-    return value.strip().lower() not in OFF_VALUES
+DEFAULT_PAYLOAD_CHARS = config.SEO_RUN_LOG_PAYLOAD_CHARS
+DEFAULT_TOOL_CALL_LIMIT = config.SEO_RUN_LOG_TOOL_CALL_LIMIT
 
 
 def positive_int_or_default(value, default):
@@ -63,12 +57,13 @@ class ObservabilitySettings:
 
     @classmethod
     def from_environment(cls, environment=None):
-        env = os.environ if environment is None else environment
+        def setting(name):
+            return setting_text(name, environment=environment)
         return cls(
-            enabled=switched_on(env.get('SEO_OBSERVABILITY')),
-            run_id=(env.get('SEO_RUN_ID') or '').strip() or new_run_id(),
-            run_log_root=Path((env.get('SEO_RUN_LOG_DIR') or '').strip() or Path(tempfile.gettempdir()) / 'seo_agent_runs'),
-            console=switched_on(env.get('SEO_RUN_LOG_CONSOLE')),
-            log_prompts=switched_on(env.get('SEO_RUN_LOG_PROMPTS')),
-            payload_chars=positive_int_or_default(env.get('SEO_RUN_LOG_PAYLOAD_CHARS'), DEFAULT_PAYLOAD_CHARS),
-            tool_call_limit=positive_int_or_default(env.get('SEO_RUN_LOG_TOOL_CALL_LIMIT'), DEFAULT_TOOL_CALL_LIMIT))
+            enabled=setting_flag('SEO_OBSERVABILITY', environment=environment),
+            run_id=(setting('SEO_RUN_ID') or '').strip() or new_run_id(),
+            run_log_root=Path((setting('SEO_RUN_LOG_DIR') or '').strip() or Path(tempfile.gettempdir()) / 'seo_agent_runs'),
+            console=setting_flag('SEO_RUN_LOG_CONSOLE', environment=environment),
+            log_prompts=setting_flag('SEO_RUN_LOG_PROMPTS', environment=environment),
+            payload_chars=positive_int_or_default(setting('SEO_RUN_LOG_PAYLOAD_CHARS'), DEFAULT_PAYLOAD_CHARS),
+            tool_call_limit=positive_int_or_default(setting('SEO_RUN_LOG_TOOL_CALL_LIMIT'), DEFAULT_TOOL_CALL_LIMIT))

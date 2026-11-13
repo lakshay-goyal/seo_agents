@@ -9,11 +9,11 @@ legitimate interest, and must honour opt-outs). Each address keeps Hunter's `con
 
 from __future__ import annotations
 
-import os
 
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
-from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import provider_env_flag
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.config import setting_flag
+from seo_agents.utils.env_config import hunter_api_key
 
 HUNTER_DOMAIN_SEARCH_URL = 'https://api.hunter.io/v2/domain-search'
 
@@ -31,8 +31,8 @@ class HunterDomainSearchClient:
 
     @classmethod
     def from_env(cls, transport):
-        return cls(transport, api_key=os.getenv('HUNTER_API_KEY'),
-                   allow_personal=provider_env_flag('SEO_OFFPAGE_ALLOW_PERSONAL_CONTACTS', False))
+        return cls(transport, api_key=hunter_api_key(),
+                   allow_personal=setting_flag('SEO_OFFPAGE_ALLOW_PERSONAL_CONTACTS'))
 
     @property
     def available(self):

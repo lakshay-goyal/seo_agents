@@ -8,12 +8,12 @@
 Add a new runner by writing a CommandRunner subclass and one `create_<key>_runner` method + one line in `create`.
 """
 
-import os
 import uuid
 
 from seo_agents.docker_sandbox.command_runners.docker_container_command_runner import (REUSABLE_CONTAINER_NAME,
                                                                                          start_docker_container)
 from seo_agents.docker_sandbox.command_runners.local_shell_command_runner import LocalShellCommandRunner
+from seo_agents.utils.config import setting_text
 
 COMMAND_RUNNER_KEYS = ("docker", "local")
 
@@ -32,7 +32,7 @@ class CommandRunnerFactory:
 
     def create_docker_runner(self):
         """A runner for a fresh per-run container (removed by close()), or the named reusable one with SEO_SANDBOX_REUSE=1."""
-        reuse = os.environ.get("SEO_SANDBOX_REUSE", "0") == "1"
+        reuse = setting_text("SEO_SANDBOX_REUSE") == "1"
         name = REUSABLE_CONTAINER_NAME if reuse else "seo-agents-" + uuid.uuid4().hex[:12]
         return start_docker_container(name, reuse=reuse)
 

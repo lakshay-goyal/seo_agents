@@ -3,7 +3,7 @@
 Files, in reading order:
     cached_http_transport.py                  shared HTTP transport (cached via shared/workflow_support/json_file_cache.py),
                                               keyword_provider_cache_from_env(), ProviderError
-    provider_env_settings.py                  provider_env_flag() / env_number(): SEO_KEYWORD_* switches and numbers
+    provider_env_settings.py                  env_number(): lenient numbers of the provider settings
     google_oauth_token_refresher.py           refresh_access_token(): Google OAuth refresh token -> access token
     dataforseo_client.py                      DataForSEOClient: keyword / SERP endpoints
     google_ads_keyword_planner_client.py      GoogleAdsKeywordPlannerClient: Google Ads keyword planner metrics

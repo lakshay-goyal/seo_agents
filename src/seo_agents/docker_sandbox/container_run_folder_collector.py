@@ -20,7 +20,6 @@ failed run, and it must not replace the error the run is already raising).
 """
 
 import io
-import os
 from pathlib import Path
 import re
 import shlex
@@ -28,10 +27,12 @@ import tarfile
 
 from seo_agents.shared.errors.error_reporting import describe_error
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_text
 
 CONTAINER_RUN_LOG_DIR = '/tmp/seo_agent_runs'     # SEO_RUN_LOG_DIR inside the container (main.py sets it)
 CONTAINER_ARCHIVE_DIR = '/opt/seo_agents'         # root-owned; repository code cannot write here
-DEFAULT_HOST_RUN_ARTIFACTS_DIR = 'seo_agent_runs'  # relative to the folder `seo-agents` was started in
+DEFAULT_HOST_RUN_ARTIFACTS_DIR = config.SEO_RUN_ARTIFACTS_DIR  # relative to the folder `seo-agents` was started in
 MAX_RUN_FOLDER_BYTES = 50 * 1024 * 1024
 
 # A run id becomes a folder name on the host and part of a shell command, so it must be one plain path component.
@@ -46,7 +47,7 @@ class ContainerRunFolderCollector:
     """Copies <container_runs_dir>/<run_id>/ from the sandbox to <host_runs_dir>/<run_id>/ on the host."""
 
     def __init__(self, host_runs_dir=None, container_runs_dir=CONTAINER_RUN_LOG_DIR, max_bytes=MAX_RUN_FOLDER_BYTES):
-        self.host_runs_dir = Path(host_runs_dir or os.environ.get('SEO_RUN_ARTIFACTS_DIR')
+        self.host_runs_dir = Path(host_runs_dir or setting_text('SEO_RUN_ARTIFACTS_DIR')
                                   or DEFAULT_HOST_RUN_ARTIFACTS_DIR)
         self.container_runs_dir = container_runs_dir
         self.max_bytes = max_bytes

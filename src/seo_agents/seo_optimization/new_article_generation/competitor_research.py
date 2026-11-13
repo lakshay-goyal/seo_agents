@@ -11,7 +11,6 @@ Fetched pages are cached per URL for the whole run, so a competitor shared by se
 
 from __future__ import annotations
 
-import os
 import threading
 
 from seo_agents.seo_optimization.new_article_generation import competitor_pattern_analyzer
@@ -21,6 +20,7 @@ from seo_agents.seo_optimization.new_article_generation.html_content_extractor i
 from seo_agents.seo_optimization.content_validation import number_grounding
 from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 from seo_agents.shared.workflow_support.url_host_names import url_netloc_without_www
+from seo_agents.utils.config import setting_text
 
 PASSAGE_WORDS = (12, 70)
 
@@ -47,7 +47,7 @@ class CompetitorResearch:
     def __init__(self, fetcher=None, serp=None, *, max_pages=None, run_date=None):
         self.fetcher = fetcher or CompetitorFetcher()
         self.serp = serp or SerpSource()
-        self.max_pages = int(max_pages or os.getenv('SEO_CONTENT_COMPETITORS', '5'))
+        self.max_pages = int(max_pages or setting_text('SEO_CONTENT_COMPETITORS'))
         self.run_date = run_date
         self._pages = {}
         self._lock = threading.Lock()

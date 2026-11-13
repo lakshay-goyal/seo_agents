@@ -13,7 +13,6 @@ open the PR (title and body from pull_request_body_renderer.py). Read create_pr(
 """
 
 import json
-import os
 import shlex
 
 from seo_agents.codebase_exploration.deprecated_llm_category_extractors.report_contracts import validate_report
@@ -25,6 +24,7 @@ from seo_agents.shared.precondition_verifiers.environment_verifier import Enviro
 from seo_agents.shared.precondition_verifiers.github_verifier import GitHubVerifier
 from seo_agents.shared.precondition_verifiers.input_verifier import InputVerifier
 from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.utils.config import setting_text
 
 PR_BRANCH_PREFIX = "seo-agents/"
 
@@ -84,7 +84,7 @@ def prepare_pr(github_url, reports=None, extra_files=None, *, base_sha=None, sum
         for key, report in reports.items()
     }
     files = {path: scrub_paths(content, (target,)) for path, content in {**payloads, **extra_files}.items()}
-    branch = branch or os.environ.get("SEO_PR_BRANCH") or run_branch(base_sha)
+    branch = branch or setting_text("SEO_PR_BRANCH") or run_branch(base_sha)
     GitHubVerifier().verify_branch(branch)
     title = pull_request_title(files)
     body = pull_request_body(base_sha, files, excluded or {}, summary)

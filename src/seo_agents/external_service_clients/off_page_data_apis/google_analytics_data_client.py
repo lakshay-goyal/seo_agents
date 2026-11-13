@@ -12,11 +12,12 @@ window (sampling, consent mode and thresholds can hide small numbers), never "ze
 
 from __future__ import annotations
 
-import os
 
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
 from seo_agents.external_service_clients.keyword_data_apis.google_oauth_token_refresher import refresh_access_token
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.env_config import (ga4_client_id, ga4_client_secret, ga4_property_id, ga4_refresh_token, gsc_client_id,
+                                         gsc_client_secret, gsc_refresh_token)
 
 GA4_DATA_API_BASE_URL = 'https://analyticsdata.googleapis.com/v1beta/properties/'
 
@@ -36,10 +37,10 @@ class GoogleAnalyticsDataClient:
 
     @classmethod
     def from_env(cls, transport):
-        return cls(transport, property_id=os.getenv('GA4_PROPERTY_ID'),
-                   client_id=os.getenv('GA4_CLIENT_ID') or os.getenv('GSC_CLIENT_ID'),
-                   client_secret=os.getenv('GA4_CLIENT_SECRET') or os.getenv('GSC_CLIENT_SECRET'),
-                   refresh_token=os.getenv('GA4_REFRESH_TOKEN') or os.getenv('GSC_REFRESH_TOKEN'))
+        return cls(transport, property_id=ga4_property_id(),
+                   client_id=ga4_client_id() or gsc_client_id(),
+                   client_secret=ga4_client_secret() or gsc_client_secret(),
+                   refresh_token=ga4_refresh_token() or gsc_refresh_token())
 
     @property
     def available(self):

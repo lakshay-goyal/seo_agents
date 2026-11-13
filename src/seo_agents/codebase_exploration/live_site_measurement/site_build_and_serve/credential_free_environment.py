@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+from seo_agents.utils.config import setting_text
 
 # ---------------------------------------------------------------- credential-free subprocess env
 # Building/serving runs untrusted repository code (postinstall scripts, build plugins). Only these
@@ -46,7 +47,7 @@ def safe_env(extra=None, base=None):
 def build_identity():
     """When running as root (sandbox container) and SEO_BUILD_USER exists, repository code runs as that
     unprivileged user: it then cannot read the driver's environment (/proc/<pid>/environ) or root files."""
-    name = os.getenv('SEO_BUILD_USER')
+    name = setting_text('SEO_BUILD_USER')
     if not name or not hasattr(os, 'geteuid') or os.geteuid() != 0:
         return None
     try:

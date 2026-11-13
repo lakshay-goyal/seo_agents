@@ -23,9 +23,9 @@ causes (which element shifted, which script blocked) - they are NOT field data a
 
 from __future__ import annotations
 
-import os
 
 from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.utils.config import setting_text
 
 # Registered with add_init_script: runs before any page script, so buffered entries from the start are kept.
 OBSERVER_INIT_JS = r"""
@@ -145,11 +145,11 @@ MOBILE_CPU_SLOWDOWN = 4
 
 
 def probe_enabled():
-    return os.getenv('SEO_WEB_VITALS_PROBE', '1') != '0'
+    return setting_text('SEO_WEB_VITALS_PROBE') != '0'
 
 
 def interactions_enabled():
-    return os.getenv('SEO_WEB_VITALS_INTERACTIONS', '1') != '0'
+    return setting_text('SEO_WEB_VITALS_INTERACTIONS') != '0'
 
 
 def install_observers(context):

@@ -5,7 +5,7 @@ external_service_clients/openrouter_llm/validated_skill_writer.py) but reads its
 shared/config/prompts/keyword_research/, its model settings from AGENT_MODELS['keyword_research.<skill>'] and labels usage
 'keyword_research:<skill>'. Numeric limits in the prompts are rendered from keyword_generation_limits.KEYWORD_GENERATION_LIMITS.
 
-Environment:
+Settings (utils/config.py; an environment variable of the same name overrides each):
   SEO_KEYWORD_TIER              force the starting tier for every keyword skill
   SEO_KEYWORD_ATTEMPTS          validation attempts per call (default 3; escalation to `mid` only after two failures)
   SEO_KEYWORD_REASONING_EFFORT  reasoning effort for mid-tier calls (default `low`; mid endpoints reject `none`)
@@ -15,15 +15,14 @@ Environment:
 from __future__ import annotations
 
 from functools import lru_cache
-import os
 import re
 
 from seo_agents.keyword_research.keyword_candidate_generation.keyword_generation_limits import KEYWORD_GENERATION_LIMITS
-from seo_agents.shared.config.llm_model_settings import (KEYWORD_MID_REASONING_EFFORT, KEYWORD_WRITER_MAX_TOKENS, SKILL_STARTING_TIERS,
-                                                   skill_model_meta)
+from seo_agents.shared.config.llm_model_settings import SKILL_STARTING_TIERS, skill_model_meta
 from seo_agents.shared.config.prompts import KEYWORD_RESEARCH_PROMPTS_DIR
 from seo_agents.shared.config.prompts.prompt_file_parser import split_frontmatter
 from seo_agents.external_service_clients.openrouter_llm.validated_skill_writer import ValidatedSkillWriter, split_principle_sections
+from seo_agents.utils.config import setting_int, setting_text
 
 AGENT_PREFIX = 'keyword_research'
 
@@ -59,7 +58,7 @@ def load_keyword_skill_prompt(name):
 def keyword_skill_tier_ladder(name):
     """Tier per attempt for a keyword skill (frontmatter ladder; SEO_KEYWORD_TIER forces the starting tier)."""
     meta = dict(load_keyword_skill_prompt(name)[1])
-    forced = os.getenv('SEO_KEYWORD_TIER')
+    forced = setting_text('SEO_KEYWORD_TIER')
     if forced:
         meta = {'tier': forced}
     from seo_agents.external_service_clients.openrouter_llm.model_tier_selection import ladder_for_skill
@@ -70,9 +69,9 @@ def keyword_skill_tier_ladder(name):
 def create_keyword_chat_model(tier, label=None, temperature=0):
     """Chat model for keyword skills: SEO_KEYWORD_MAX_TOKENS cap, reasoning effort only on the mid tier."""
     from seo_agents.external_service_clients.openrouter_llm.chat_model_factory import get_chat_model
-    # Mid-tier endpoints reject reasoning "none" (the .env global); small tier answers without reasoning.
-    effort = (os.getenv('SEO_KEYWORD_REASONING_EFFORT') or KEYWORD_MID_REASONING_EFFORT) if tier == 'mid' else None
-    return get_chat_model(tier, max_tokens=int(os.getenv('SEO_KEYWORD_MAX_TOKENS', str(KEYWORD_WRITER_MAX_TOKENS))),
+    # Mid-tier endpoints reject reasoning "none" (the global OPENROUTER_REASONING_EFFORT); small tier answers without reasoning.
+    effort = setting_text('SEO_KEYWORD_REASONING_EFFORT', empty_means_default=True) if tier == 'mid' else None
+    return get_chat_model(tier, max_tokens=setting_int('SEO_KEYWORD_MAX_TOKENS'),
                           label=label, temperature=temperature, reasoning_effort=effort)
 
 

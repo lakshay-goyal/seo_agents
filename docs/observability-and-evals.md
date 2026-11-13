@@ -164,12 +164,12 @@ evaluation scores next to the trace.
 
 1. Start your self-hosted Langfuse (its `docker compose up`), open `http://localhost:3000`, create a project and copy
    its public and secret key.
-2. Put them in `.env`:
+2. Put them in `.env` (the address, `LANGFUSE_HOST`, is a setting in `src/seo_agents/utils/config.py`, default
+   `http://localhost:3000`; set an environment variable of that name to use another one):
 
    ```
    LANGFUSE_PUBLIC_KEY=pk-lf-...
    LANGFUSE_SECRET_KEY=sk-lf-...
-   LANGFUSE_HOST=http://localhost:3000
    ```
 
 3. Run the agent as usual. When the run starts it prints `Langfuse: tracing this run as trace <id> at <url>`, and
@@ -451,8 +451,9 @@ The table is executable: `tests/test_agent_evaluation_edge_case_scenarios.py` ho
 
 ## Settings
 
-All variables with their defaults are in `.env.example` (sections "Agent run log", "Langfuse", "Evaluations") and in
-the docstrings of `ObservabilitySettings`, `LangfuseSettings` and `EvaluationSettings`. The ones used most:
+All settings with their values are in `src/seo_agents/utils/config.py` (sections "observability" and "evaluations";
+an environment variable of the same name overrides each) and in the docstrings of `ObservabilitySettings`,
+`LangfuseSettings` and `EvaluationSettings`. Only the two Langfuse keys go in `.env`. The ones used most:
 
 | Variable | Effect |
 | --- | --- |

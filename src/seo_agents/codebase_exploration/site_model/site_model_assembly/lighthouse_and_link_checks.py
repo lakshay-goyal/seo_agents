@@ -10,11 +10,11 @@
 
 from __future__ import annotations
 
-import os
 import re
 from urllib.parse import urljoin, urlsplit
 
 from seo_agents.shared.workflow_support.step_logger import progress
+from seo_agents.utils.config import setting_int, setting_text
 
 
 def same_site(url, base):
@@ -47,7 +47,7 @@ def resolve_field_origin(base_url, own_hosts=(), *, crux_client=None):
     from seo_agents.codebase_exploration.live_site_measurement.lighthouse_audit import public_url
     from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import ProviderError
     from seo_agents.external_service_clients.web_performance_apis.chrome_ux_report_client import ChromeUxReportClient
-    explicit = os.getenv('SEO_WEB_VITALS_FIELD_ORIGIN')
+    explicit = setting_text('SEO_WEB_VITALS_FIELD_ORIGIN')
     if explicit:
         return origin_of(explicit), 'SEO_WEB_VITALS_FIELD_ORIGIN'
     if base_url and public_url(base_url):
@@ -77,7 +77,7 @@ def run_lighthouse(base_url, pages, field_origin=None):
     from seo_agents.codebase_exploration.live_site_measurement.lighthouse_audit import measure_many, performance_available
     if not performance_available(base_url, field_origin):
         return {}
-    limit = int(os.getenv('SEO_LIGHTHOUSE_MAX_PAGES', '12'))
+    limit = setting_int('SEO_LIGHTHOUSE_MAX_PAGES')
     # One representative per template first (home, then each template's first instance).
     chosen, templates = [], set()
     for page in sorted(pages, key=lambda p: (p['url'] != '/', p['url'])):
@@ -103,7 +103,7 @@ def run_lighthouse(base_url, pages, field_origin=None):
 def site_field_history(field_origin):
     """CrUX History API trend for the origin (SEO_WEB_VITALS_HISTORY=0 turns it off)."""
     from seo_agents.codebase_exploration.live_site_measurement.lighthouse_audit import collect_field_history
-    if os.getenv('SEO_WEB_VITALS_HISTORY', '1') == '0':
+    if setting_text('SEO_WEB_VITALS_HISTORY') == '0':
         return {'status': 'skipped', 'reason': 'SEO_WEB_VITALS_HISTORY=0'}
     return collect_field_history(field_origin)
 
@@ -119,7 +119,7 @@ def run_link_checks(base_url, pages, measured):
             link['resolved'] = resolved
             (internal if same_site(resolved, base_url) else external).add(resolved)
     with progress(f'site model: link checks ({len(internal)} internal, sample of {len(external)} external)'):
-        return check_link_urls_over_http(internal, external, external_sample=int(os.getenv('SEO_EXTERNAL_LINK_SAMPLE', '50')))
+        return check_link_urls_over_http(internal, external, external_sample=setting_int('SEO_EXTERNAL_LINK_SAMPLE'))
 
 
 def link_state(result):

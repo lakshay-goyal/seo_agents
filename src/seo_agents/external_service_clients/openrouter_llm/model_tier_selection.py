@@ -1,21 +1,21 @@
-"""Tier -> model name, skill tier/ladder resolution and reasoning effort (values come from `shared/config/llm_model_settings.py`)."""
+"""Tier -> model name, skill tier/ladder resolution and reasoning effort (tiers come from
+`shared/config/llm_model_settings.py`, the model and effort settings from `utils/config.py`)."""
 
 from __future__ import annotations
 
-import os
-
-from seo_agents.shared.config.llm_model_settings import (DEFAULT_OPENROUTER_MODEL, REASONING_EFFORTS, TIER_MODEL_ENV, MODEL_TIERS,
-                                   WEAK_REASONING_EFFORTS)
+from seo_agents.shared.config.llm_model_settings import (DEFAULT_OPENROUTER_MODEL, REASONING_EFFORTS, TIER_MODEL_SETTING,
+                                                         MODEL_TIERS, WEAK_REASONING_EFFORTS)
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.config import setting_text
 
 
 def model_for_tier(tier='default', *, allow_large=False):
-    """Model name for a tier: its OPENROUTER_<TIER>_MODEL override, else the default in llm_model_settings.py."""
-    base = os.getenv('OPENROUTER_MODEL', DEFAULT_OPENROUTER_MODEL)
+    """Model name for a tier: its OPENROUTER_<TIER>_MODEL setting, else OPENROUTER_MODEL (utils/config.py)."""
+    base = setting_text('OPENROUTER_MODEL')
     EnvironmentVerifier().verify_model_tier(tier, allow_large)
-    if tier in TIER_MODEL_ENV:
-        env_var, default = TIER_MODEL_ENV[tier]
-        return os.getenv(env_var, default or base)
+    if tier in TIER_MODEL_SETTING:
+        model = setting_text(TIER_MODEL_SETTING[tier])
+        return base if model is None else model
     return base
 
 
@@ -47,8 +47,8 @@ def reasoning_effort_for(tier, model, *, explicit=None, escalation=False):
     if explicit:
         effort = explicit
     else:
-        per_tier = os.getenv('OPENROUTER_' + (tier if tier in MODEL_TIERS else 'default').upper() + '_REASONING_EFFORT')
-        global_effort = os.getenv('OPENROUTER_REASONING_EFFORT')
+        per_tier = setting_text('OPENROUTER_' + (tier if tier in MODEL_TIERS else 'default').upper() + '_REASONING_EFFORT')
+        global_effort = setting_text('OPENROUTER_REASONING_EFFORT')
         strong = tier in {'mid', 'large'} or escalation
         if per_tier:
             effort = per_tier

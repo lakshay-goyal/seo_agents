@@ -31,16 +31,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import ipaddress
-import os
 import socket
 import time
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
-from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import env_number, provider_env_flag
+from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import env_number
 from seo_agents.shared.errors.error_reporting import describe_error
 from seo_agents.shared.workflow_support.json_file_cache import JsonFileCache
 from seo_agents.shared.workflow_support.utc_timestamp import utc_now_iso_with_z_suffix
+from seo_agents.utils.config import setting_flag, setting_text
 
 OFF_PAGE_USER_AGENT = 'seo-agents-offpage-research/0.1 (+editorial link research; respects robots.txt)'
 OFF_PAGE_ROBOTS_AGENT = 'seo-agents-offpage-research'
@@ -104,12 +104,12 @@ class PublicWebPageClient:
 
     def __init__(self, get=None, *, enabled=None, cache=None, timeout=15.0, max_bytes=DEFAULT_MAX_BYTES,
                  host_delay=None, sleep=time.sleep, clock=time.monotonic):
-        self.enabled = provider_env_flag('SEO_OFFPAGE_FETCH', True) if enabled is None else enabled
+        self.enabled = setting_flag('SEO_OFFPAGE_FETCH') if enabled is None else enabled
         self.cache = cache if cache is not None else JsonFileCache(
-            os.getenv('SEO_OFFPAGE_CACHE_DIR') or '.cache/offpage', env_number('SEO_OFFPAGE_CACHE_TTL_DAYS', 3.0), True)
+            setting_text('SEO_OFFPAGE_CACHE_DIR', empty_means_default=True), env_number('SEO_OFFPAGE_CACHE_TTL_DAYS'), True)
         self.timeout = timeout
         self.max_bytes = max_bytes
-        self.host_delay = env_number('SEO_OFFPAGE_HOST_DELAY', 1.0) if host_delay is None else host_delay
+        self.host_delay = env_number('SEO_OFFPAGE_HOST_DELAY') if host_delay is None else host_delay
         self._get = get
         self._client = None
         self._robots = {}

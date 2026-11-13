@@ -9,7 +9,7 @@ folder (and a Langfuse trace when Langfuse is configured).
 
 import argparse
 
-from seo_agents.shared.config.environment_settings import drop_blank_env, load_env_files
+from seo_agents.utils.env_config import drop_blank_env, load_env_files
 from seo_agents.shared.errors.error_reporting import exit_on_error
 from seo_agents.shared.errors.exceptions import ConfigurationError
 from seo_agents.shared.workflow_support.step_logger import log

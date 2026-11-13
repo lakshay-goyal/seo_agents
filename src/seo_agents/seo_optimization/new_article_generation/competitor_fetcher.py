@@ -17,19 +17,14 @@ Env:
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import os
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
 from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.utils.config import setting_flag, setting_text
 
 COMPETITOR_FETCHER_USER_AGENT = 'seo-agents-content-research/0.1 (+competitor content analysis)'
 ROBOTS_AGENT = 'seo-agents-content-research'
-
-
-def env_on(name, default=True):
-    raw = (os.getenv(name) or '').strip().lower()
-    return default if not raw else raw not in {'0', 'false', 'no', 'off'}
 
 
 def now_iso():
@@ -42,8 +37,8 @@ class CompetitorFetcher:
     `get(url) -> (status, final_url, headers, text)` can be injected (tests); the default uses httpx."""
 
     def __init__(self, get=None, *, cache=None, enabled=None, max_bytes=None, timeout=15.0):
-        self.enabled = env_on('SEO_CONTENT_FETCH') if enabled is None else enabled
-        self.max_bytes = int(max_bytes or os.getenv('SEO_CONTENT_MAX_BYTES') or 2_000_000)
+        self.enabled = setting_flag('SEO_CONTENT_FETCH') if enabled is None else enabled
+        self.max_bytes = int(max_bytes or setting_text('SEO_CONTENT_MAX_BYTES', empty_means_default=True))
         self.timeout = timeout
         self._get = get
         self._client = None
@@ -55,8 +50,8 @@ class CompetitorFetcher:
     def _default_cache():
         from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import env_number
         from seo_agents.shared.workflow_support.json_file_cache import JsonFileCache
-        return JsonFileCache(os.getenv('SEO_CONTENT_CACHE_DIR') or '.cache/onpage_content',
-                             env_number('SEO_CONTENT_CACHE_TTL_DAYS', 7.0), True)
+        return JsonFileCache(setting_text('SEO_CONTENT_CACHE_DIR', empty_means_default=True),
+                             env_number('SEO_CONTENT_CACHE_TTL_DAYS'), True)
 
     # ---------------------------------------------------------------- transport
     def get(self, url):

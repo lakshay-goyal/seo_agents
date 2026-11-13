@@ -1,4 +1,5 @@
-"""EvaluationSettings: every environment variable that controls the evaluations, read in one place.
+"""EvaluationSettings: every setting that controls the evaluations, read in one place (values in utils/config.py; an
+environment variable of the same name overrides each).
 
 Switches
     SEO_EVALS                     '0' skips the evaluation step of the pipeline (default on)
@@ -30,25 +31,18 @@ A value that cannot be parsed falls back to its default: a typo in a budget must
 """
 
 from dataclasses import dataclass
-import os
 
-OFF_VALUES = {'0', 'false', 'no', 'off'}
+from seo_agents.utils import config
+from seo_agents.utils.config import setting_default, setting_flag, setting_text
+
 JUDGE_TIERS = ('small', 'haiku', 'mid')
 
 
-def flag(env, name, default):
-    """True / False for an on-off variable; `default` when it is unset or empty (`.env.example` lists every name
-    with an empty value, and a copied line must not switch anything off)."""
-    value = env.get(name)
-    if value is None or value.strip() == '':
-        return default
-    return value.strip().lower() not in OFF_VALUES
-
-
-def number(env, name, default, *, minimum=0.0, cast=float):
-    """cast(env[name]) when it parses and is >= minimum, else `default`."""
+def number(environment, name, *, minimum=0.0, cast=float):
+    """cast(setting `name`) when it parses and is >= minimum, else the configured value (utils/config.py)."""
+    default = setting_default(name)
     try:
-        value = cast(env.get(name, ''))
+        value = cast(setting_text(name, environment=environment))
     except (TypeError, ValueError):
         return default
     return value if value >= minimum else default
@@ -56,42 +50,43 @@ def number(env, name, default, *, minimum=0.0, cast=float):
 
 @dataclass(frozen=True)
 class EvaluationSettings:
-    enabled: bool = True
-    llm_judge_enabled: bool = True
+    enabled: bool = config.SEO_EVALS
+    llm_judge_enabled: bool = config.SEO_EVAL_LLM_JUDGE
     only_evaluators: tuple = ()
-    keep_reports: bool = False
-    judge_tier: str = 'mid'
-    judge_sample_size: int = 5
-    judge_pass_score: int = 4
-    judge_evidence_chars: int = 24000
-    max_run_seconds: float = 3600.0
-    max_step_seconds: float = 1800.0
-    max_cost_usd: float = 2.0
-    max_model_calls: int = 400
-    max_tool_error_rate: float = 0.10
-    max_model_error_rate: float = 0.10
-    max_rejection_rate: float = 0.30
-    max_repeated_tool_calls: int = 5
+    keep_reports: bool = config.SEO_EVAL_KEEP_REPORTS
+    judge_tier: str = config.SEO_EVAL_JUDGE_TIER
+    judge_sample_size: int = config.SEO_EVAL_JUDGE_SAMPLE_SIZE
+    judge_pass_score: int = config.SEO_EVAL_JUDGE_PASS_SCORE
+    judge_evidence_chars: int = config.SEO_EVAL_JUDGE_EVIDENCE_CHARS
+    max_run_seconds: float = config.SEO_EVAL_MAX_RUN_SECONDS
+    max_step_seconds: float = config.SEO_EVAL_MAX_STEP_SECONDS
+    max_cost_usd: float = config.SEO_EVAL_MAX_COST_USD
+    max_model_calls: int = config.SEO_EVAL_MAX_MODEL_CALLS
+    max_tool_error_rate: float = config.SEO_EVAL_MAX_TOOL_ERROR_RATE
+    max_model_error_rate: float = config.SEO_EVAL_MAX_MODEL_ERROR_RATE
+    max_rejection_rate: float = config.SEO_EVAL_MAX_REJECTION_RATE
+    max_repeated_tool_calls: int = config.SEO_EVAL_MAX_REPEATED_TOOL_CALLS
 
     @classmethod
     def from_environment(cls, environment=None):
-        env = os.environ if environment is None else environment
-        tier = (env.get('SEO_EVAL_JUDGE_TIER') or 'mid').strip().lower()
-        only = tuple(name.strip() for name in (env.get('SEO_EVAL_ONLY') or '').split(',') if name.strip())
+        env = environment
+        tier = (setting_text('SEO_EVAL_JUDGE_TIER', environment=env, empty_means_default=True)).strip().lower()
+        only = tuple(name.strip() for name in (setting_text('SEO_EVAL_ONLY', environment=env) or '').split(',')
+                     if name.strip())
         return cls(
-            enabled=flag(env, 'SEO_EVALS', True),
-            llm_judge_enabled=flag(env, 'SEO_EVAL_LLM_JUDGE', True),
+            enabled=setting_flag('SEO_EVALS', environment=env),
+            llm_judge_enabled=setting_flag('SEO_EVAL_LLM_JUDGE', environment=env),
             only_evaluators=only,
-            keep_reports=flag(env, 'SEO_EVAL_KEEP_REPORTS', False),
-            judge_tier=tier if tier in JUDGE_TIERS else 'mid',
-            judge_sample_size=number(env, 'SEO_EVAL_JUDGE_SAMPLE_SIZE', 5, minimum=1, cast=int),
-            judge_pass_score=min(5, number(env, 'SEO_EVAL_JUDGE_PASS_SCORE', 4, minimum=1, cast=int)),
-            judge_evidence_chars=number(env, 'SEO_EVAL_JUDGE_EVIDENCE_CHARS', 24000, minimum=1000, cast=int),
-            max_run_seconds=number(env, 'SEO_EVAL_MAX_RUN_SECONDS', 3600.0, minimum=1),
-            max_step_seconds=number(env, 'SEO_EVAL_MAX_STEP_SECONDS', 1800.0, minimum=1),
-            max_cost_usd=number(env, 'SEO_EVAL_MAX_COST_USD', 2.0),
-            max_model_calls=number(env, 'SEO_EVAL_MAX_MODEL_CALLS', 400, minimum=1, cast=int),
-            max_tool_error_rate=number(env, 'SEO_EVAL_MAX_TOOL_ERROR_RATE', 0.10),
-            max_model_error_rate=number(env, 'SEO_EVAL_MAX_MODEL_ERROR_RATE', 0.10),
-            max_rejection_rate=number(env, 'SEO_EVAL_MAX_REJECTION_RATE', 0.30),
-            max_repeated_tool_calls=number(env, 'SEO_EVAL_MAX_REPEATED_TOOL_CALLS', 5, minimum=1, cast=int))
+            keep_reports=setting_flag('SEO_EVAL_KEEP_REPORTS', environment=env),
+            judge_tier=tier if tier in JUDGE_TIERS else config.SEO_EVAL_JUDGE_TIER,
+            judge_sample_size=number(env, 'SEO_EVAL_JUDGE_SAMPLE_SIZE', minimum=1, cast=int),
+            judge_pass_score=min(5, number(env, 'SEO_EVAL_JUDGE_PASS_SCORE', minimum=1, cast=int)),
+            judge_evidence_chars=number(env, 'SEO_EVAL_JUDGE_EVIDENCE_CHARS', minimum=1000, cast=int),
+            max_run_seconds=number(env, 'SEO_EVAL_MAX_RUN_SECONDS', minimum=1),
+            max_step_seconds=number(env, 'SEO_EVAL_MAX_STEP_SECONDS', minimum=1),
+            max_cost_usd=number(env, 'SEO_EVAL_MAX_COST_USD'),
+            max_model_calls=number(env, 'SEO_EVAL_MAX_MODEL_CALLS', minimum=1, cast=int),
+            max_tool_error_rate=number(env, 'SEO_EVAL_MAX_TOOL_ERROR_RATE'),
+            max_model_error_rate=number(env, 'SEO_EVAL_MAX_MODEL_ERROR_RATE'),
+            max_rejection_rate=number(env, 'SEO_EVAL_MAX_REJECTION_RATE'),
+            max_repeated_tool_calls=number(env, 'SEO_EVAL_MAX_REPEATED_TOOL_CALLS', minimum=1, cast=int))

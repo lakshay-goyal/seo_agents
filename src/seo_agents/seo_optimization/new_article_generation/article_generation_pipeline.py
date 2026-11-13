@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from collections import Counter
 import hashlib
-import os
 import re
 import traceback
 
@@ -27,6 +26,7 @@ from seo_agents.seo_optimization.new_article_generation.article_writer import Ar
 from seo_agents.exploration_report_reader.page_brief_and_facts import numbered_page_facts
 from seo_agents.seo_optimization.llm_content_writer.content_writer import WriterFailed
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_text
 from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
 BLOG_FOLDERS = ('blog', 'posts', 'articles', 'guides', 'resources', 'insights', 'learn', 'news')
@@ -59,7 +59,7 @@ class ArticleGenerationPipeline:
 
     def __init__(self, research, *, count=None, planner=None, article_writer=None):
         self.research = research
-        self.count = int(count if count is not None else os.getenv('SEO_ONPAGE_ARTICLES', '3'))
+        self.count = int(count if count is not None else setting_text('SEO_ONPAGE_ARTICLES'))
         self.planner = planner or ArticlePlanner()
         self.article_writer = article_writer or ArticleWriter()
 

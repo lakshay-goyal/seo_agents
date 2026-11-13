@@ -160,13 +160,15 @@ def test_container_phase_entrypoint_exits_with_the_verifier_message():
 
 def test_environment_verifier_settings_and_credentials():
     verifier = EnvironmentVerifier()
-    assert verifier.positive_int('OPENROUTER_MAX_TOKENS', 10, 7) == 7
+    assert verifier.positive_int('OPENROUTER_MAX_TOKENS', 7) == 7
     with mock.patch.dict(os.environ, {}, clear=True):
-        assert verifier.positive_int('OPENROUTER_MAX_TOKENS', 10) == 10
+        assert verifier.positive_int('OPENROUTER_MAX_TOKENS') == 32768     # the value in utils/config.py
+    with mock.patch.dict(os.environ, {'OPENROUTER_MAX_TOKENS': '10'}):
+        assert verifier.positive_int('OPENROUTER_MAX_TOKENS') == 10
     for value in ('', 'abc', '0', '-1'):
         with mock.patch.dict(os.environ, {'OPENROUTER_MAX_TOKENS': value}), \
                 pytest.raises(ValueError, match='^OPENROUTER_MAX_TOKENS must be a positive integer$'):
-            verifier.positive_int('OPENROUTER_MAX_TOKENS', 10)
+            verifier.positive_int('OPENROUTER_MAX_TOKENS')
     verifier.require_credentials(True, 'gsc', RuntimeError)
     with pytest.raises(RuntimeError, match='^gsc: credentials not configured$'):
         verifier.require_credentials(False, 'gsc', RuntimeError)
@@ -181,9 +183,11 @@ def test_site_model_dir_must_hold_an_index(tmp_path):
 
 def test_environment_verifier_bounds_flags_and_model_policy():
     verifier = EnvironmentVerifier()
-    assert verifier.bounded_int('SEO_REPAIR_ROUNDS', 3, 4, 0, 50) == 3
+    assert verifier.bounded_int('SEO_REPAIR_ROUNDS', 3, 0, 50) == 3
+    with mock.patch.dict(os.environ, {}, clear=True):
+        assert verifier.bounded_int('SEO_REPAIR_ROUNDS', None, 0, 50) == 4      # the value in utils/config.py
     with pytest.raises(ValueError, match='^SEO_REPAIR_ROUNDS must be an integer from 0 to 50$'):
-        verifier.bounded_int('SEO_REPAIR_ROUNDS', 51, 4, 0, 50)
+        verifier.bounded_int('SEO_REPAIR_ROUNDS', 51, 0, 50)
     with mock.patch.dict(os.environ, {'SEO_NO_LLM': '1'}), pytest.raises(RuntimeError, match='needs a model'):
         verifier.forbid_flag('SEO_NO_LLM', 'needs a model', error=RuntimeError)
     with mock.patch.dict(os.environ, {'SEO_ALLOW_LARGE': ''}):

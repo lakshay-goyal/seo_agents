@@ -12,10 +12,10 @@ HttpTransport), 5xx = Lighthouse could not finish on Google's side. Env: PAGESPE
 
 from __future__ import annotations
 
-import os
 
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
 from seo_agents.shared.workflow_support.json_file_cache import JsonFileCache
+from seo_agents.utils.env_config import pagespeed_api_key
 
 ENDPOINT = 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed'
 STRATEGY = {'mobile': 'MOBILE', 'desktop': 'DESKTOP'}
@@ -34,7 +34,7 @@ class PageSpeedInsightsClient:
 
     @classmethod
     def from_env(cls, transport=None):
-        return cls(os.getenv('PAGESPEED_API_KEY') or None, transport)
+        return cls(pagespeed_api_key() or None, transport)
 
     @property
     def available(self):

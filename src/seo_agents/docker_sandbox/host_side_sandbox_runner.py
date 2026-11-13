@@ -22,8 +22,8 @@ from seo_agents.docker_sandbox.container_runtime_provisioner import (BROWSERS_PA
                                                                      render_runtime_requested)
 from seo_agents.shared.errors.error_reporting import require_success
 from seo_agents.shared.errors.exceptions import CommandFailedError
-from seo_agents.shared.observability.observability_settings import switched_on
 from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.utils.config import setting_flag, setting_text
 
 CONTAINER_SRC = "/opt/seo_agents/src"
 SYNC_SUFFIXES = {'.py', '.md', '.json'}
@@ -116,11 +116,11 @@ def run_analyze_then_publish(sandbox, github_url, env, site_url=None):
 def collect_agent_run_folder(sandbox, env, collector=None):
     """Copy the run folder the phases wrote to the host; returns the host folder or None. Never raises.
     Nothing to do when the run has no id (SEO_RUN_ID) or logging is switched off (SEO_OBSERVABILITY=0)."""
-    run_id = env.get("SEO_RUN_ID")
-    if not run_id or not switched_on(env.get("SEO_OBSERVABILITY")):
+    run_id = setting_text("SEO_RUN_ID", environment=env)
+    if not run_id or not setting_flag("SEO_OBSERVABILITY", environment=env):
         return None
     collector = collector or ContainerRunFolderCollector(
-        container_runs_dir=env.get("SEO_RUN_LOG_DIR") or CONTAINER_RUN_LOG_DIR)
+        container_runs_dir=setting_text("SEO_RUN_LOG_DIR", environment=env) or CONTAINER_RUN_LOG_DIR)
     return collector.collect(sandbox, run_id)
 
 

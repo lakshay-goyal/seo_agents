@@ -1,28 +1,24 @@
-"""Readers for the keyword-provider environment switches and numbers (SEO_KEYWORD_* variables).
+"""Lenient number reader for the provider and off-page settings (SEO_KEYWORD_*, SEO_OFFPAGE_*, SEO_CONTENT_*).
 
-    provider_env_flag(name, default)    on/off switch: False only for '0', 'false', 'no', 'off' (any case)
-    env_number(name, default, cast)     a number; an invalid value is logged and the default used
+    env_number(name, cast)    the setting as a number; an empty override means the configured value, and an invalid
+                              one is logged and the configured value used (a typo must not stop a run)
+
+The values themselves live in utils/config.py; on / off switches are read with utils.config.setting_flag.
 """
 
 from __future__ import annotations
 
-import os
-
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_default, setting_is_overridden, setting_text
 
 
-def provider_env_flag(name, default=True):
-    """Keyword-provider on/off reader: `default` when unset or blank, else False only for '0', 'false', 'no', 'off'
-    (any case). Not the same rule as shared/config/environment_settings.lenient_env_flag; kept separate on purpose."""
-    raw = os.getenv(name)
-    if raw is None or raw.strip() == '':
+def env_number(name, cast=float):
+    """cast(override of `name`); the configured value (utils/config.py) when it is unset, blank or invalid."""
+    default = setting_default(name)
+    if not setting_is_overridden(name):
         return default
-    return raw.strip().lower() not in {'0', 'false', 'no', 'off'}
-
-
-def env_number(name, default, cast=float):
-    raw = os.getenv(name)
-    if raw is None or raw.strip() == '':
+    raw = setting_text(name)
+    if raw.strip() == '':
         return default
     try:
         return cast(raw)

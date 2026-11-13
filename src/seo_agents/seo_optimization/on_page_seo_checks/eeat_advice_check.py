@@ -7,13 +7,13 @@ exists). Advice only; no page copy.
 
 from __future__ import annotations
 
-import os
 import re
 
 from seo_agents.seo_optimization.change_proposals import change_operations
 from seo_agents.seo_optimization.content_validation import answer_shape_checks
 from seo_agents.seo_optimization.content_validation import number_grounding
 from seo_agents.exploration_report_reader.page_brief_and_facts import numbered_page_facts
+from seo_agents.utils.config import setting_text
 from seo_agents.seo_optimization.seo_check_framework.base_seo_check import BaseSeoCheck, check_result
 from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
 
@@ -26,7 +26,7 @@ ADVICE_SCHEMA = {'type': 'object', 'required': ['advice', 'missing_facts']}
 
 
 def check_advice(ctx, prior, writer):
-    if os.getenv('SEO_ONPAGE_ADVICE', '1') == '0':
+    if setting_text('SEO_ONPAGE_ADVICE') == '0':
         return check_result(status='skipped', data={'reason': 'SEO_ONPAGE_ADVICE=0'})
     ctx = PageContext.of(ctx, prior)
     kind, ptype = ctx.site_type(), ctx.page_type()

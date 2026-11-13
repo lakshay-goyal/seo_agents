@@ -10,12 +10,12 @@ Rows are site-wide (no country filter), recorded as location 'site-wide' in prov
 from __future__ import annotations
 
 from datetime import date, timedelta
-import os
 from urllib.parse import quote
 
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
 from seo_agents.external_service_clients.keyword_data_apis.google_oauth_token_refresher import refresh_access_token
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.env_config import gsc_client_id, gsc_client_secret, gsc_refresh_token, gsc_site_url
 
 SEARCH_CONSOLE_SITES_API_BASE_URL = 'https://www.googleapis.com/webmasters/v3/sites/'
 WINDOW_DAYS = 90
@@ -41,8 +41,8 @@ class GoogleSearchConsoleClient:
 
     @classmethod
     def from_env(cls, transport: HttpTransport):
-        return cls(transport, client_id=os.getenv('GSC_CLIENT_ID'), client_secret=os.getenv('GSC_CLIENT_SECRET'),
-                   refresh_token=os.getenv('GSC_REFRESH_TOKEN'), site_url=os.getenv('GSC_SITE_URL'))
+        return cls(transport, client_id=gsc_client_id(), client_secret=gsc_client_secret(),
+                   refresh_token=gsc_refresh_token(), site_url=gsc_site_url())
 
     @property
     def available(self) -> bool:

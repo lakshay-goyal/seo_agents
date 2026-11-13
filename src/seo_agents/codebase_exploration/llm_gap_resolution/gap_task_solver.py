@@ -8,7 +8,6 @@ from collections import Counter
 import hashlib
 import inspect
 import json
-import os
 from pathlib import Path
 import re
 
@@ -23,6 +22,7 @@ from seo_agents.codebase_exploration.llm_gap_resolution.gap_answer_validation im
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_prompts import TASK_SKILL, load_gap_task_skill
 from seo_agents.codebase_exploration.llm_gap_resolution.provider_auth_failure_latch import PROCESS_PROVIDER_AUTH_FAILURE_LATCH
 from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.route_rows_and_file_routing import substitute
+from seo_agents.utils.config import setting_default, setting_text
 
 GAP_CODE_VERSION = '2.0.0'  # bump when packets, validators or apply() change: invalidates both caches
 
@@ -63,7 +63,9 @@ def ask_model_for_answer(model, system, packet, feedback=None, schema=None, name
     return parse_json_object(response.content)
 
 
-GAP_CACHE = Path(os.getenv('SEO_GAP_CACHE') if os.getenv('SEO_GAP_CACHE') not in {None, '', '0'} else Path.home() / '.cache' / 'seo_agents' / 'gap')
+# The configured cache folder unless the setting is overridden with a folder of its own ('' or '0' keep the default).
+GAP_CACHE = Path(setting_text('SEO_GAP_CACHE') if setting_text('SEO_GAP_CACHE') not in {None, '', '0'}
+                 else setting_default('SEO_GAP_CACHE'))
 
 
 def cache_key(task, skill):
@@ -83,7 +85,7 @@ def solve(task, family=None, *, model_factory=None, auth_failure_latch=None):
         return {'status': 'failed', 'answer': None, 'tier': None, 'attempts': 0,
                 'errors': ['auth: ' + str(auth_failure_latch.reason or 'provider rejected credentials')[:200]]}
     skill, _ = load_gap_task_skill(TASK_SKILL[task['task']], family)
-    use_cache = model_factory is None and os.getenv('SEO_GAP_CACHE', '') != '0'
+    use_cache = model_factory is None and setting_text('SEO_GAP_CACHE') != '0'
     path = GAP_CACHE / (cache_key(task, skill) + '.json') if use_cache else None
     if path is not None and path.exists():
         try:

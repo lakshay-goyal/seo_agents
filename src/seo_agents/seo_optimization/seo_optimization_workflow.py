@@ -48,7 +48,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-import os
 import traceback
 from typing import Annotated, TypedDict
 
@@ -59,6 +58,7 @@ from seo_agents.shared.observability.workflow_node_logging import logged_workflo
 from seo_agents.shared.workflow_support.langgraph_state_reducers import merge_page_results
 from seo_agents.shared.workflow_support.report_safe_paths import path_for_report
 from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.utils.config import setting_int
 from seo_agents.seo_optimization.seo_check_framework.base_seo_check import check_result
 from seo_agents.seo_optimization.seo_check_framework.seo_check_factory import SeoCheckFactory
 from seo_agents.seo_optimization.new_article_generation.competitor_research import CompetitorResearch, page_insights
@@ -97,7 +97,7 @@ class LoadReportsNode:
     def __init__(self, reports_loader=None, page_context_builder=None, max_pages=None):
         self.reports_loader = reports_loader or ExplorationReportsLoader()
         self.page_context_builder = page_context_builder or PageContextBuilder()
-        self.max_pages = max_pages if max_pages is not None else int(os.getenv('SEO_ONPAGE_MAX_PAGES', '50'))
+        self.max_pages = max_pages if max_pages is not None else setting_int('SEO_ONPAGE_MAX_PAGES')
 
     def __call__(self, state):
         begun = start('onpage: load exploration JSON')
@@ -137,7 +137,7 @@ class SeoCheckNode:
     def __init__(self, check, writer, concurrency=None):
         self.check, self.writer = check, writer
         self.name = check.name
-        self.concurrency = concurrency if concurrency is not None else int(os.getenv('SEO_ONPAGE_CONCURRENCY', '4'))
+        self.concurrency = concurrency if concurrency is not None else setting_int('SEO_ONPAGE_CONCURRENCY')
 
     def run_page(self, page_id, contexts, results):
         name = self.name
@@ -176,7 +176,7 @@ class CompetitorResearchNode:
 
     def __init__(self, research, concurrency=None):
         self.research = research
-        self.concurrency = concurrency if concurrency is not None else int(os.getenv('SEO_ONPAGE_CONCURRENCY', '4'))
+        self.concurrency = concurrency if concurrency is not None else setting_int('SEO_ONPAGE_CONCURRENCY')
 
     def __call__(self, state):
         begun = start('onpage: competitor content research')

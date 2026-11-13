@@ -1,23 +1,21 @@
 """Build a LangChain chat model for a tier (OpenRouter, OpenAI-compatible) with usage tracking and run-log
 recording attached (two LangChain callbacks: UsageTracker and ModelCallEventRecorder).
 
-Environment:
-  OPENROUTER_API_KEY, OPENROUTER_BASE_URL, OPENROUTER_MAX_TOKENS
-  OPENROUTER_MODEL / OPENROUTER_<TIER>_MODEL          model per tier (defaults in shared/config/llm_model_settings.py)
+Settings (utils/config.py; an environment variable of the same name overrides each) and the credential:
+  OPENROUTER_API_KEY (credential), OPENROUTER_BASE_URL, OPENROUTER_MAX_TOKENS
+  OPENROUTER_MODEL / OPENROUTER_<TIER>_MODEL          model per tier
   OPENROUTER_REASONING_EFFORT                         global effort; never forces none/minimal on mid/large/escalation
   OPENROUTER_<TIER>_REASONING_EFFORT                  per-tier effort (SMALL, HAIKU, MID, LARGE, DEFAULT)
 """
 
 from __future__ import annotations
 
-import os
-
-from seo_agents.shared.config.llm_model_settings import (DEFAULT_MAX_TOKENS, DEFAULT_TIMEOUT_SECONDS, DEFAULT_TRANSPORT_RETRIES,
-                                   OPENROUTER_BASE_URL)
+from seo_agents.shared.config.llm_model_settings import DEFAULT_TIMEOUT_SECONDS, DEFAULT_TRANSPORT_RETRIES
 from seo_agents.external_service_clients.openrouter_llm.model_call_event_recorder import ModelCallEventRecorder
 from seo_agents.external_service_clients.openrouter_llm.model_tier_selection import model_for_tier, reasoning_effort_for
 from seo_agents.external_service_clients.openrouter_llm.token_usage_tracking import UsageTracker
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.config import setting_text
 
 
 class ChatModelFactory:
@@ -25,7 +23,7 @@ class ChatModelFactory:
 
     def __init__(self, verifier=None, usage_tracker_factory=None, model_call_event_recorder_factory=None):
         """verifier: OPENROUTER_API_KEY / OPENROUTER_MAX_TOKENS checks (EnvironmentVerifier, stateless: it reads
-        os.environ at call time, so one instance serves every create()); usage_tracker_factory(model, tier, label):
+        the environment at call time, so one instance serves every create()); usage_tracker_factory(model, tier, label):
         the callback that records token usage (UsageTracker), built anew for every model;
         model_call_event_recorder_factory(model, tier, label): the callback that writes each call to the agent run
         log as a 'model_call' span (ModelCallEventRecorder), also built anew for every model."""
@@ -39,8 +37,8 @@ class ChatModelFactory:
         api_key = self.verifier.require('OPENROUTER_API_KEY', 'OPENROUTER_API_KEY not set', error=RuntimeError)
         from langchain_openai import ChatOpenAI
         model = model_for_tier(tier)
-        base_url = os.getenv('OPENROUTER_BASE_URL', OPENROUTER_BASE_URL)
-        max_tokens = self.verifier.positive_int('OPENROUTER_MAX_TOKENS', DEFAULT_MAX_TOKENS, max_tokens)
+        base_url = setting_text('OPENROUTER_BASE_URL')
+        max_tokens = self.verifier.positive_int('OPENROUTER_MAX_TOKENS', max_tokens)
         effort = reasoning_effort_for(tier, model, explicit=reasoning_effort, escalation=escalation)
         options = {} if effort == 'default' else {'extra_body': {'reasoning': {'effort': effort}}}
         return ChatOpenAI(model=model, api_key=api_key, base_url=base_url, temperature=temperature,

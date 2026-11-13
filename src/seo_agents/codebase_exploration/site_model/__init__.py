@@ -8,7 +8,7 @@
     source_lens/             SourceLens: what each page declares in source, with an edit location per value
     value_attribution/       ServedValueAttributor: map each measured (served) value back to its source location
     site_model_builder.py    explore_site() entry (settings -> SiteModelWorkflow) + SiteModelBuilder tool wrapper
-    site_model_settings.py   resolve_site_model_settings(): explicit argument, else env var, else default
+    site_model_settings.py   resolve_site_model_settings(): explicit argument, else the setting (utils/config.py)
     site_model_assembly/     page assembly, E-E-A-T / keyword profiles, Lighthouse + link checks, link graph, gaps,
                              near duplicates, edit verification, validation, edit scope, hreflang, hosting detection
     issue_ranking.py         IssueRanker: the ranked issue list in exploration/summary.json

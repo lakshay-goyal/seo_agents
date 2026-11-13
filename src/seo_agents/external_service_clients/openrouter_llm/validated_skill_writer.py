@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import inspect
 import json
-import os
 import re
 
 from seo_agents.shared.config.prompts.system_prompts import validator_rejection_retry_feedback
@@ -26,6 +25,9 @@ from seo_agents.external_service_clients.openrouter_llm.prompt_cache_and_json_sc
 from seo_agents.shared.observability.agent_run_event import PointKind
 from seo_agents.shared.observability.agent_run_logger import get_agent_run_logger
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_int
+
+DEFAULT_ATTEMPTS = 3   # validation attempts of a writer that names no attempts setting
 
 
 def split_principle_sections(text, id_prefix):
@@ -54,7 +56,7 @@ class ValidatedSkillWriter:
     tier `ladder[n-1]`; the ladder escalates to `mid` only after two validation failures."""
 
     label_prefix = ''          # model label '<prefix>:<skill>' and log prefix
-    attempts_env = ''          # env var with the attempt count (default 3)
+    attempts_env = ''          # setting with the attempt count (utils/config.py); '' = DEFAULT_ATTEMPTS
     packet_json_default = None  # `default=` for json.dumps(packet)
     feedback_chars = 400       # error text kept in the repair turn
     repairable_errors = (ValueError, TypeError, KeyError, AttributeError)
@@ -62,7 +64,7 @@ class ValidatedSkillWriter:
     def __init__(self, model_factory, tier=None, attempts=None):
         self.factory = model_factory
         self.tier = tier
-        self.attempts = attempts or int(os.getenv(self.attempts_env, '3'))
+        self.attempts = attempts or (setting_int(self.attempts_env) if self.attempts_env else DEFAULT_ATTEMPTS)
         try:
             self._temperature_kw = 'temperature' in inspect.signature(self.factory).parameters
         except (TypeError, ValueError):

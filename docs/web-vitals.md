@@ -145,7 +145,7 @@ seo-agents https://github.com/<owner>/<repo> --render   # or SEO_RENDER=1
 
 | Setting | Effect | Needs |
 | --- | --- | --- |
-| `SEO_LIGHTHOUSE` | `1`/unset in the sandbox = on, `0` off, `npx`; **empty in a local `.env` = off** | Node + Chromium |
+| `SEO_LIGHTHOUSE` | `auto` (`utils/config.py`) / `1` = on, `0` off, `npx`; an empty override (`SEO_LIGHTHOUSE=`) = off | Node + Chromium |
 | `SEO_LIGHTHOUSE_RUNS` / `_MAX_PAGES` / `_CONCURRENCY` | runs per device (median), representative pages, parallel pages | - |
 | `PAGESPEED_API_KEY` | lab via PageSpeed Insights when the CLI is missing (public URLs only) | Google Cloud key |
 | `CRUX_API_KEY` | field data (falls back to `PAGESPEED_API_KEY`) | Google Cloud key with the Chrome UX Report API enabled |

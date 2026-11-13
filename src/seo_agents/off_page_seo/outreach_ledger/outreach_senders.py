@@ -14,13 +14,14 @@ from __future__ import annotations
 
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
-import os
 from pathlib import Path
 import smtplib
 import ssl
 
 from seo_agents.shared.errors.exceptions import ConfigurationError
 from seo_agents.shared.precondition_verifiers.environment_verifier import EnvironmentVerifier
+from seo_agents.utils.config import setting_int
+from seo_agents.utils.env_config import offpage_smtp_password, offpage_smtp_username
 
 SEND_DISABLED_MESSAGE = ('SMTP sending is off. Set SEO_OFFPAGE_SEND_ENABLED=1 and SEO_OFFPAGE_SMTP_HOST to send, or use '
                          'the default outbox (.eml files you send yourself).')
@@ -64,8 +65,8 @@ class SmtpOutreachSender:
         verifier = verifier or EnvironmentVerifier()
         verifier.require_flag('SEO_OFFPAGE_SEND_ENABLED', SEND_DISABLED_MESSAGE, error=ConfigurationError)
         host = verifier.require('SEO_OFFPAGE_SMTP_HOST', SEND_DISABLED_MESSAGE, error=ConfigurationError)
-        return cls(host, int(os.getenv('SEO_OFFPAGE_SMTP_PORT') or 587), os.getenv('SEO_OFFPAGE_SMTP_USERNAME'),
-                   os.getenv('SEO_OFFPAGE_SMTP_PASSWORD'))
+        return cls(host, setting_int('SEO_OFFPAGE_SMTP_PORT', empty_means_default=True), offpage_smtp_username(),
+                   offpage_smtp_password())
 
     def send(self, **fields):
         message = build_message(**fields)

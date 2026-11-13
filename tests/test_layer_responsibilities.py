@@ -1,12 +1,18 @@
-"""Keep verification and error handling in their layers (shared/precondition_verifiers/, shared/errors/).
+"""Keep settings, verification and error handling in their layers (utils/, shared/precondition_verifiers/,
+shared/errors/).
 
     1. An `if <environment read>: raise ...` check belongs in shared/precondition_verifiers/ (EnvironmentVerifier).
     2. '<ExceptionType>: <message>' text is built by shared.errors describe_error / labelled_error, nowhere else.
     3. A broad `except Exception: pass` around a resource's close() is shared.errors close_quietly.
+    4. Settings and credentials are read through utils/ (config.py readers, env_config.py accessors): no other module
+       calls os.getenv / os.environ.get / os.environ[...] or looks a setting or credential name up in a mapping,
+       except the documented modules below that copy the environment as a whole.
 """
 
 import ast
 from pathlib import Path
+
+from seo_agents.utils import config, env_config
 
 PKG = Path(__file__).parents[1] / 'src' / 'seo_agents'
 MODULES = sorted(p for p in PKG.rglob('*.py') if '__pycache__' not in p.parts)
@@ -18,9 +24,36 @@ def relative(path):
     return path.relative_to(PKG).as_posix()
 
 
+# Functions that read a setting or a credential (utils/config.py readers, utils/env_config.py accessors).
+UTILS_READERS = {name for name in dir(config) if name.startswith('setting_')} | {
+    name for name in dir(env_config) if callable(getattr(env_config, name)) and not name.startswith('_')
+    and getattr(getattr(env_config, name), '__module__', '') == env_config.__name__
+    and name not in {'load_env_files', 'drop_blank_env'}}
+SETTING_AND_CREDENTIAL_NAMES = set(config.SETTING_NAMES) | set(env_config.CREDENTIAL_ENV_NAMES)
+# Modules that read the process environment directly, and why (docs/architecture/dependency-rules.md).
+DIRECT_ENVIRONMENT_READERS = {
+    'main.py': 'forward_env copies every credential and setting override set in the host shell into the container',
+}
+
+
+def is_os_environment_read(node):
+    """os.getenv(...), os.environ.get(...) or a read of os.environ[...]."""
+    if isinstance(node, ast.Subscript):
+        return isinstance(node.ctx, ast.Load) and ast.unparse(node.value) == 'os.environ'
+    return isinstance(node, ast.Call) and ast.unparse(node.func) in {'os.getenv', 'os.environ.get'}
+
+
 def is_env_read(node):
-    return isinstance(node, (ast.Call, ast.Subscript)) and ast.unparse(node).startswith(
-        ('os.getenv(', 'os.environ.get(', 'os.environ['))
+    """A direct environment read, or a setting / credential read through utils/."""
+    if is_os_environment_read(node):
+        return True
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in UTILS_READERS
+
+
+def looks_up_a_setting_by_name(node):
+    """<mapping>.get('<SETTING OR CREDENTIAL NAME>'), e.g. env.get('SEO_RUN_ID'), outside utils/."""
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get' \
+        and bool(node.args) and isinstance(node.args[0], ast.Constant) and node.args[0].value in SETTING_AND_CREDENTIAL_NAMES
 
 
 def is_type_name(node):
@@ -88,13 +121,45 @@ def test_stdlib_only_modules_import_nothing_from_the_package():
         assert not [m for m in imported if m.startswith('seo_agents')], name
 
 
+def test_settings_and_credentials_are_read_through_utils():
+    found = [place for place in offenders(is_os_environment_read, 'utils/')
+             if place.split(':')[0] not in DIRECT_ENVIRONMENT_READERS]
+    assert found == []
+    assert offenders(looks_up_a_setting_by_name, 'utils/') == []
+
+
+def test_direct_environment_readers_are_still_real():
+    """Drop an entry once its module no longer reads the environment, so the exception list cannot go stale."""
+    for name in DIRECT_ENVIRONMENT_READERS:
+        assert any(is_os_environment_read(node) for node in ast.walk(ast.parse((PKG / name).read_text()))), name
+
+
+def test_every_setting_name_read_through_utils_is_configured():
+    """A literal name passed to a utils reader must exist in utils/config.py (settings) or utils/env_config.py
+    (credentials); a typo would otherwise only fail when that line runs."""
+    unknown = []
+    for path in MODULES:
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in UTILS_READERS \
+                    and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                expected = env_config.CREDENTIAL_ENV_NAMES if node.func.id == 'credential_value' else config.SETTING_NAMES
+                if node.args[0].value not in expected:
+                    unknown.append(relative(path) + ':' + str(node.lineno) + ' ' + node.args[0].value)
+    assert unknown == []
+
+
 def test_rules_detect_violations():
     """Guard against a vacuous pass: each rule flags a known-bad snippet."""
     bad = ast.parse("if not os.getenv('X'):\n    raise RuntimeError('x')\n"
+                    "if not setting_text('SEO_SITE_URL'):\n    raise RuntimeError('x')\n"
+                    "v = os.environ['SEO_MAX_PAGES']\n"
+                    "w = env.get('SEO_RUN_ID')\n"
                     "m = type(e).__name__ + ': ' + str(e)\n"
                     "n = f'{type(e).__name__}: {e}'\n"
                     "try:\n    c.close()\nexcept Exception:\n    pass\n")
     nodes = list(ast.walk(bad))
-    assert any(env_check_that_raises(n) for n in nodes)
+    assert sum(env_check_that_raises(n) for n in nodes) == 2
+    assert sum(is_os_environment_read(n) for n in nodes) == 2
+    assert sum(looks_up_a_setting_by_name(n) for n in nodes) == 1
     assert sum(formats_type_and_message(n) for n in nodes) == 2
     assert any(swallowed_close(n) for n in nodes)

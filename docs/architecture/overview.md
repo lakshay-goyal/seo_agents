@@ -43,7 +43,7 @@ src/seo_agents/
   agent_observability/         start / end the logging of one run: run folder, sinks, tool-call instrumentation
   external_service_clients/    adapters: openrouter_llm/, keyword_data_apis/, typesafe_jev/, off_page_data_apis/,
                                langfuse_tracing/ (trace sink + score publisher)
-  shared/config/               model per agent, tool registry, prompts/, signal_profiles/, env loading, head-tag recipes
+  shared/config/               model per agent, tool registry, prompts/, signal_profiles/, head-tag recipes
   shared/errors/               exceptions.py, exit_codes.py, error_reporting.py (describe_error, log_failure, attempt, ...)
   shared/precondition_verifiers/  github_verifier.py, environment_verifier.py, input_verifier.py
   shared/workflow_support/     step_logger.py (terminal lines), langgraph_state_reducers.py, ordered_rule_chain.py (first_matching_rule),
@@ -53,7 +53,23 @@ src/seo_agents/
   shared/exploration_contract/ the exploration data contract both sides of seo_reports/ import: page_field_record.py (the
                                page FIELD RECORD {value, method, edit, confidence}, edit kinds, shard FACT translation),
                                exploration_signals.py (ExplorationSignals, SiteSignalSummary, collector names)
+  utils/                       settings, the bottom layer every package reads (imports nothing from seo_agents):
+                               config.py (every non-credential setting with its value + readers setting_text /
+                               setting_int / setting_flag ...), env_config.py (the credentials, read from .env at call
+                               time, and the .env loading helpers of the stage command lines)
 ```
+
+### Settings and credentials
+
+Only credentials (API keys, tokens, passwords, the account ids that go with them) belong in `.env`; `.env.example`
+lists them and `utils/env_config.py` reads them, one accessor per credential (`openrouter_api_key()`,
+`github_token()`, ...), always at call time. Every other setting (model names, base URLs, limits, worker counts,
+caches, switches) is a constant in `utils/config.py` named like its environment variable (`SEO_MAX_PAGES = 200`);
+setting an environment variable of the same name overrides it for one run (tests, the host forwarding a value into
+the sandbox, a quick experiment). Code reads settings through the readers in `utils/config.py`, never `os.getenv`
+(`tests/test_layer_responsibilities.py` enforces it). The host forwards the credentials and every non-empty override
+into the container (`main.py` `forward_env`); a setting that is not overridden is not forwarded, since the container
+reads the same `utils/config.py`.
 
 ### Factories (how objects are chosen)
 
@@ -117,6 +133,7 @@ flowchart TD
     kw --> clients
     opt --> clients
     clients --> shared["shared (config, errors, precondition_verifiers, workflow_support, observability)"]
+    shared --> utils["utils (config.py settings, env_config.py credentials)"]
     explore --> shared
     kw --> shared
     opt --> shared

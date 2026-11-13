@@ -17,13 +17,13 @@ Env: CRUX_API_KEY, else PAGESPEED_API_KEY (one Google Cloud key can enable both 
 
 from __future__ import annotations
 
-import os
 from urllib.parse import urlsplit
 
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
 from seo_agents.shared.config.web_vitals_thresholds import (CRUX_LCP_SUBPART_KEYS, CRUX_METRIC_KEYS, classify_metric_value,
                                                             core_web_vitals_assessment)
 from seo_agents.shared.workflow_support.json_file_cache import JsonFileCache
+from seo_agents.utils.env_config import crux_api_key, pagespeed_api_key
 
 RECORD_ENDPOINT = 'https://chromeuxreport.googleapis.com/v1/records:queryRecord'
 HISTORY_ENDPOINT = 'https://chromeuxreport.googleapis.com/v1/records:queryHistoryRecord'
@@ -33,7 +33,7 @@ DISTRIBUTION_BIN_NAMES = ('good', 'needs_improvement', 'poor')
 
 def crux_api_key_from_env():
     """CRUX_API_KEY, else PAGESPEED_API_KEY, else None."""
-    return os.getenv('CRUX_API_KEY') or os.getenv('PAGESPEED_API_KEY') or None
+    return crux_api_key() or pagespeed_api_key() or None
 
 
 def as_number(raw):

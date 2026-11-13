@@ -16,13 +16,13 @@ Records are copied, never mutated in place; the returned records are the final C
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-import os
 
 from seo_agents.keyword_research.keyword_domain_models import Decision
 from seo_agents.keyword_research.keyword_page_assignment.cannibalization_resolver import CannibalizationResolver
 from seo_agents.keyword_research.keyword_page_assignment.keyword_record_accessors import final_status, page_tokens
 from seo_agents.keyword_research.keyword_page_assignment.page_keyword_plan_builder import PageKeywordPlanBuilder
 from seo_agents.keyword_research.keyword_page_assignment.primary_keyword_selector import PrimaryKeywordSelector
+from seo_agents.utils.config import setting_text
 
 
 @dataclass
@@ -39,14 +39,14 @@ class KeywordToPageAssigner:
     def __init__(self, judge=None, *, same_intent_threshold=None, overlap_threshold=None, serp_overlap=None, max_pairs=None,
                  primary_keyword_selector=None, page_keyword_plan_builder=None, cannibalization_resolver=None):
         """The three collaborators are injectable; by default the CannibalizationResolver is built from `judge` and
-        the thresholds below (env SEO_KEYWORD_SAME_INTENT / _OVERLAP / _SERP_OVERLAP / _MAX_INTENT_PAIRS when not given)."""
+        the thresholds below (settings SEO_KEYWORD_SAME_INTENT / _OVERLAP / _SERP_OVERLAP / _MAX_INTENT_PAIRS when not given)."""
         self.judge = judge
         self.same_intent_threshold = float(same_intent_threshold if same_intent_threshold is not None
-                                           else os.getenv('SEO_KEYWORD_SAME_INTENT', '0.7'))
+                                           else setting_text('SEO_KEYWORD_SAME_INTENT'))
         self.overlap_threshold = float(overlap_threshold if overlap_threshold is not None
-                                       else os.getenv('SEO_KEYWORD_OVERLAP', '0.5'))
-        self.serp_overlap = int(serp_overlap if serp_overlap is not None else os.getenv('SEO_KEYWORD_SERP_OVERLAP', '4'))
-        self.max_pairs = int(max_pairs if max_pairs is not None else os.getenv('SEO_KEYWORD_MAX_INTENT_PAIRS', '200'))
+                                       else setting_text('SEO_KEYWORD_OVERLAP'))
+        self.serp_overlap = int(serp_overlap if serp_overlap is not None else setting_text('SEO_KEYWORD_SERP_OVERLAP'))
+        self.max_pairs = int(max_pairs if max_pairs is not None else setting_text('SEO_KEYWORD_MAX_INTENT_PAIRS'))
         self.cannibalization_resolver = cannibalization_resolver or CannibalizationResolver(
             judge, same_intent_threshold=self.same_intent_threshold, overlap_threshold=self.overlap_threshold,
             serp_overlap=self.serp_overlap, max_pairs=self.max_pairs)

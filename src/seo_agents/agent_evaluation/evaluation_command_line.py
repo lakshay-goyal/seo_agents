@@ -32,7 +32,7 @@ from seo_agents.agent_evaluation.agent_evaluation_workflow import AgentEvaluatio
 from seo_agents.agent_evaluation.evaluation_framework.evaluator_factory import (DuplicateEvaluatorNameError,
                                                                                 EvaluatorFactory)
 from seo_agents.agent_evaluation.evaluation_settings import EvaluationSettings
-from seo_agents.shared.config.environment_settings import drop_blank_env, load_env_files
+from seo_agents.utils.env_config import drop_blank_env, load_env_files
 from seo_agents.shared.errors.error_reporting import exit_on_error, reject_input
 from seo_agents.shared.errors.exit_codes import EXIT_FAILURE, EXIT_OK
 from seo_agents.shared.observability.agent_run_log_sinks import RUN_LOG_FILE_NAME

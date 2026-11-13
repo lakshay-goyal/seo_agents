@@ -12,8 +12,8 @@ from urllib.parse import urlparse
 from seo_agents.shared.errors.error_reporting import describe_error
 from seo_agents.shared.workflow_support.step_logger import log
 from seo_agents.shared.workflow_support.url_host_names import host_without_www
-from seo_agents.seo_optimization.new_article_generation.competitor_fetcher import env_on
 from seo_agents.seo_optimization.new_article_generation.duckduckgo_web_search import DuckDuckGoWebSearch
+from seo_agents.utils.config import setting_flag
 
 PLATFORM_AND_COMMUNITY_DOMAINS = ('youtube.com', 'reddit.com', 'quora.com', 'wikipedia.org', 'linkedin.com', 'facebook.com', 'x.com',
                                   'twitter.com', 'pinterest.com', 'amazon.', 'stackoverflow.com', 'github.com')
@@ -26,10 +26,10 @@ class SerpSource:
     Uses the keyword-research KeywordDataAggregator (DataForSEO SERP, shared on-disk cache with keyword research)."""
 
     def __init__(self, toolkit=None, *, enabled=None, web_search=None):
-        self.enabled = env_on('SEO_CONTENT_FETCH') if enabled is None else enabled
+        self.enabled = setting_flag('SEO_CONTENT_FETCH') if enabled is None else enabled
         self._toolkit = toolkit
         self._loaded = toolkit is not None
-        self.web_search = web_search if web_search is not None else (DuckDuckGoWebSearch() if env_on('SEO_CONTENT_SEARCH') else False)
+        self.web_search = web_search if web_search is not None else (DuckDuckGoWebSearch() if setting_flag('SEO_CONTENT_SEARCH') else False)
 
     def web_search_fallback_results(self, keyword, own_domain, limit):
         """Results from the keyless web search (DuckDuckGoWebSearch) when no SERP provider is configured; the

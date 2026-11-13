@@ -8,13 +8,13 @@
 A marker file inside the container records each finished provisioning, so a reused container is not provisioned twice.
 """
 
-import os
 import shlex
 import tomllib
 from pathlib import Path
 
 from seo_agents.shared.errors.error_reporting import require_success
 from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.utils.config import setting_text
 
 RUNTIME_MARKER = "/opt/seo_agents/.runtime_ready_agents_v4"   # bump when [project].dependencies change (v4: langfuse)
 RENDER_MARKER = "/opt/seo_agents/.runtime_ready_render_v1"
@@ -66,8 +66,8 @@ def ensure_container_runtime(sandbox):
 
 
 def render_runtime_requested(env=None):
-    env = env if env is not None else os.environ
-    return any(str(env.get(key, '')).lower() in {'1', 'true', 'yes'} for key in ('SEO_RENDER', 'SEO_BUILD'))
+    return any(str(setting_text(key, environment=env)).lower() in {'1', 'true', 'yes'}
+               for key in ('SEO_RENDER', 'SEO_BUILD'))
 
 
 def ensure_render_runtime(sandbox):

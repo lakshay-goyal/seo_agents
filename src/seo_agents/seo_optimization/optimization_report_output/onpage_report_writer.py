@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 
 from seo_agents.seo_optimization.llm_content_writer.content_writer import skill_catalog
+from seo_agents.utils.config import setting_text
 
 ONPAGE_REPORT_SCHEMA_VERSION = 'seo-onpage/2.0'
 README = """# On-page SEO proposals (`seo_reports/onpage/`)
@@ -56,7 +56,7 @@ def model_tiers_and_usage():
     try:
         from seo_agents.external_service_clients.openrouter_llm.model_tier_selection import model_for_tier
         from seo_agents.external_service_clients.openrouter_llm.token_usage_tracking import usage_summary
-        return {'tier_override': os.getenv('SEO_ONPAGE_TIER'), 'small': model_for_tier('small'), 'mid': model_for_tier('mid'),
+        return {'tier_override': setting_text('SEO_ONPAGE_TIER'), 'small': model_for_tier('small'), 'mid': model_for_tier('mid'),
                 'usage': usage_summary()}
     except Exception as error:  # noqa: BLE001
         return {'error': str(error)}

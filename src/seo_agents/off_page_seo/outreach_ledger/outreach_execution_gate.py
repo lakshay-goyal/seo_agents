@@ -25,12 +25,12 @@ SMTP only when SEO_OFFPAGE_SEND_ENABLED=1 and SMTP settings exist, see outreach_
 
 from __future__ import annotations
 
-import os
 import re
 
 from seo_agents.off_page_seo.off_page_domain_models import OutreachStatus, draft_content_hash
 from seo_agents.off_page_seo.outreach_ledger.outreach_ledger import days_between
 from seo_agents.off_page_seo.outreach_preparation.outreach_packet_builder import OPT_OUT_SENTENCE
+from seo_agents.utils.config import setting_text
 
 PLACEHOLDER = re.compile(r'\[(?:Your [^\]]+)\]')
 SENDER_ENV = ('SEO_OFFPAGE_SENDER_NAME', 'SEO_OFFPAGE_SENDER_EMAIL', 'SEO_OFFPAGE_SENDER_POSTAL_ADDRESS')
@@ -46,10 +46,10 @@ class OutreachExecutionGate:
     def __init__(self, ledger, settings, environment=None):
         self.ledger = ledger
         self.settings = settings
-        self.environment = environment if environment is not None else os.environ
+        self.environment = environment   # None = the process environment (sender identity settings, utils/config.py)
 
     def sender_identity(self):
-        return {name: (self.environment.get(name) or '').strip() for name in SENDER_ENV}
+        return {name: (setting_text(name, environment=self.environment) or '').strip() for name in SENDER_ENV}
 
     def message_for(self, entry, kind):
         draft = entry.get('draft') or {}

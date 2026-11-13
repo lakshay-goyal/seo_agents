@@ -12,14 +12,14 @@ Env:
 from __future__ import annotations
 
 from dataclasses import dataclass
-import os
 import time
 from typing import Any, Callable
 
 import httpx
 
-from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import env_number, provider_env_flag
+from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import env_number
 from seo_agents.shared.workflow_support.json_file_cache import JsonFileCache
+from seo_agents.utils.config import setting_flag, setting_text
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
@@ -36,9 +36,9 @@ class ProviderError(RuntimeError):
 
 def keyword_provider_cache_from_env() -> JsonFileCache:
     """The keyword providers' JsonFileCache configured by SEO_KEYWORD_CACHE / _DIR / _TTL_DAYS (see the module docstring)."""
-    return JsonFileCache(os.getenv('SEO_KEYWORD_CACHE_DIR') or '.cache/keyword_research',
-                         env_number('SEO_KEYWORD_CACHE_TTL_DAYS', 14.0),
-                         provider_env_flag('SEO_KEYWORD_CACHE', True))
+    return JsonFileCache(setting_text('SEO_KEYWORD_CACHE_DIR', empty_means_default=True),
+                         env_number('SEO_KEYWORD_CACHE_TTL_DAYS'),
+                         setting_flag('SEO_KEYWORD_CACHE'))
 
 
 @dataclass

@@ -13,7 +13,8 @@ import re
 import time
 
 from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, ProviderError
-from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import provider_env_flag, env_number
+from seo_agents.external_service_clients.keyword_data_apis.provider_env_settings import env_number
+from seo_agents.utils.config import setting_flag
 
 URL = 'https://suggestqueries.google.com/complete/search'
 SLEEP_SECONDS = 1.0
@@ -48,8 +49,8 @@ class GoogleAutocompleteQuestionsClient:
 
     @classmethod
     def from_env(cls, transport: HttpTransport):
-        return cls(transport, enabled=provider_env_flag('SEO_KEYWORD_AUTOCOMPLETE', True),
-                   max_requests=int(env_number('SEO_KEYWORD_AUTOCOMPLETE_MAX', 40, int)))
+        return cls(transport, enabled=setting_flag('SEO_KEYWORD_AUTOCOMPLETE'),
+                   max_requests=int(env_number('SEO_KEYWORD_AUTOCOMPLETE_MAX', int)))
 
     @property
     def available(self) -> bool:

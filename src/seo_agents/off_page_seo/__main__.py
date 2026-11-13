@@ -22,13 +22,13 @@ run also writes an agent run folder (and a Langfuse trace when Langfuse is confi
 
 import argparse
 import json
-import os
 from pathlib import Path
 
-from seo_agents.shared.config.environment_settings import drop_blank_env, load_env_files
+from seo_agents.utils.env_config import drop_blank_env, load_env_files
 from seo_agents.shared.errors.error_reporting import exit_on_error
 from seo_agents.shared.errors.exceptions import ConfigurationError
 from seo_agents.shared.workflow_support.step_logger import log
+from seo_agents.utils.config import setting_text
 
 MODEL_SETTINGS = ('OPENROUTER_SMALL_MODEL', 'OPENROUTER_MID_MODEL', 'OPENROUTER_MODEL', 'SEO_OFFPAGE_TIER')
 DEFAULT_LEDGER = 'seo_reports/offpage/ledger.json'
@@ -85,7 +85,7 @@ def parse_args(argv=None):
 
 def ledger_from(args):
     from seo_agents.off_page_seo.outreach_ledger.outreach_ledger import OutreachLedger
-    return OutreachLedger(args.ledger or os.getenv('SEO_OFFPAGE_LEDGER') or DEFAULT_LEDGER)
+    return OutreachLedger(args.ledger or setting_text('SEO_OFFPAGE_LEDGER') or DEFAULT_LEDGER)
 
 
 def run_human_action(args):
@@ -148,7 +148,7 @@ def run_workflow_command(args):
     """`run` or `monitor`: execute the off-page workflow and log one summary line."""
     from seo_agents.off_page_seo.off_page_seo_workflow import OffPageSeoWorkflow
     if args.command == 'run':
-        strategies = [s for s in (args.strategies or os.getenv('SEO_OFFPAGE_STRATEGIES') or '').split(',') if s.strip()]
+        strategies = [s for s in (args.strategies or setting_text('SEO_OFFPAGE_STRATEGIES') or '').split(',') if s.strip()]
         state = OffPageSeoWorkflow().run(args.reports_dir, out_dir=args.out, site_url=args.site_url,
                                          competitors=args.competitor, strategies=strategies, ledger_path=args.ledger)
         log('off-page output: ' + str((state.get('written') or {}).get('out_dir')))

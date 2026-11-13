@@ -9,10 +9,10 @@ that first use. No configured provider is not an error: the run is DEGRADED and 
 
 from __future__ import annotations
 
-from seo_agents.keyword_research.keyword_research_settings import env_int
 from seo_agents.keyword_research.keyword_text_normalization import host_without_www_or_none
 from seo_agents.shared.errors.error_reporting import labelled_error
 from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.utils.config import setting_int
 
 
 class LoadPageBriefsNode:
@@ -26,7 +26,7 @@ class LoadPageBriefsNode:
 
     def __call__(self, state):
         begun = start('keyword research: load exploration JSON')
-        limit = env_int('SEO_KEYWORD_MAX_PAGES', 25)
+        limit = setting_int('SEO_KEYWORD_MAX_PAGES', empty_means_default=True)
         reports, origin, pages, packet = self.page_brief_selector.select(state['reports_dir'],
                                                                          only=state.get('only_pages'), limit=limit,
                                                                          site_url=state.get('site_url'))

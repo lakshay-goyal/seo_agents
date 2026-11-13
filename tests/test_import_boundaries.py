@@ -1,6 +1,8 @@
 """Package layering: every module imports, and the dependency rules between top-level packages hold.
 
 Layers, bottom to top (a package may import only from the layers below it):
+    utils                               settings (config.py) and credentials (env_config.py); imports nothing from
+                                        seo_agents, only the standard library and python-dotenv
     shared/workflow_support             step logger, LangGraph reducers, ordered rule chain, JSON file cache, URL host names, UTC timestamps; imports nothing else
     shared/errors                       exception types, exit codes, error reporting; imports workflow_support only
     shared/precondition_verifiers       GitHub / environment / input checks; imports errors (+ workflow_support)
@@ -30,6 +32,7 @@ Layers, bottom to top (a package may import only from the layers below it):
 import ast
 import importlib
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -173,6 +176,26 @@ def test_scanner_sees_lazy_imports():
     """Guard against a vacuous pass: a known lazy (function-level) import must be detected."""
     assert 'seo_agents.external_service_clients.openrouter_llm.token_usage_tracking' in imports_of(
         'seo_agents.codebase_exploration.site_model.site_model_assembly.site_facts_and_planning_index')
+
+
+UTILS = 'seo_agents.utils'
+
+
+def test_utils_is_a_bottom_layer():
+    """utils/ (settings and credentials) is read by every layer, so it imports nothing from seo_agents, and nothing
+    outside the standard library except python-dotenv."""
+    modules = [m for m in MODULES if under(m, UTILS)]
+    assert modules
+    assert [(m, i) for m in modules for i in imports_of(m) if not under(i, UTILS)] == []
+    for module in modules:
+        path = PKG.parent / (module.replace('.', '/') + '.py')
+        if not path.exists():
+            path = PKG.parent / module.replace('.', '/') / '__init__.py'
+        tree = ast.parse(path.read_text())
+        imported = {alias.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+        imported |= {node.module.split('.')[0] for node in ast.walk(tree)
+                     if isinstance(node, ast.ImportFrom) and node.module and not node.level}
+        assert {name for name in imported if name not in sys.stdlib_module_names} <= {'dotenv', 'seo_agents'}, module
 
 
 def test_site_model_workflow_does_not_import_its_entry_point():

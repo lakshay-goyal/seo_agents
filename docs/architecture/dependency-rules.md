@@ -7,6 +7,7 @@ Paths are relative to `src/seo_agents/`. `tests/test_import_boundaries.py` enfor
 
 | Layer | Package | May import | Must not import (enforced) |
 | --- | --- | --- | --- |
+| settings | `utils` | standard library, python-dotenv | anything else in `seo_agents` (every other layer may import it) |
 | shared | `shared/workflow_support` | standard library / third party | anything else in `seo_agents` |
 | shared | `shared/errors` | `shared/workflow_support` | stages, clients, `shared/config`, `shared/precondition_verifiers` |
 | shared | `shared/precondition_verifiers` | `shared/errors`, `shared/workflow_support` | stages, clients, `shared/config` |
@@ -87,8 +88,15 @@ modules. An exception to a rule would be added as a `(module, imported)` pair to
 | Search Console page windows | `GoogleSearchConsoleClient.page_totals` | `OffPagePerformanceReporter` |
 | SMTP (opt-in, local CLI only) | `off_page_seo/outreach_ledger/outreach_senders.py` (`SmtpOutreachSender`) | `send --smtp` after the execution gate |
 
-Credentials come from environment variables (loaded from `.env` by `seo_agents/__init__.py`). The host forwards
-only allowlisted names into the container (`main.py`).
+Credentials come from environment variables (loaded from `.env` by `seo_agents/__init__.py`) and are read only
+through `utils/env_config.py` (one accessor per credential, read at call time). Every other setting has its value in
+`utils/config.py` and is read through its readers (`setting_text`, `setting_int`, `setting_float`, `setting_flag`,
+`setting_flag_where_empty_means_off`); an environment variable of the same name overrides it. No module outside
+`utils/` calls `os.getenv` / `os.environ.get` / `os.environ[...]` or looks a setting name up in a mapping (enforced
+by `tests/test_layer_responsibilities.py`), with one documented exception: `main.py` `forward_env` copies the host
+environment (credentials and non-empty setting overrides of allowlisted names) into the container. Code that hands
+the environment on as a whole (the secret redactor, the credential-free build environment, the local shell runner)
+uses `os.environ` as a mapping and reads no setting from it.
 
 ## How dependencies are injected
 

@@ -8,7 +8,7 @@ rejection back for another attempt, escalating to the mid tier only after two fa
 
 Prompt: shared/config/prompts/offpage/outreach-draft/SKILL.md (+ _principles.md); model: AGENT_MODELS['offpage.outreach-draft'].
 
-Environment:
+Settings (utils/config.py; an environment variable of the same name overrides each):
     SEO_OFFPAGE_TIER              force the starting tier
     SEO_OFFPAGE_ATTEMPTS          validation attempts per draft (default 3)
     SEO_OFFPAGE_MAX_TOKENS        reasoning + output cap per call (default 4000)
@@ -18,14 +18,13 @@ Environment:
 from __future__ import annotations
 
 from functools import cache
-import os
 
 from seo_agents.external_service_clients.openrouter_llm.validated_skill_writer import ValidatedSkillWriter, split_principle_sections
 from seo_agents.off_page_seo.outreach_preparation.outreach_draft_validator import OutreachDraftValidator
-from seo_agents.shared.config.llm_model_settings import (OFFPAGE_MID_REASONING_EFFORT, OFFPAGE_WRITER_MAX_TOKENS,
-                                                         SKILL_STARTING_TIERS, skill_model_meta)
+from seo_agents.shared.config.llm_model_settings import SKILL_STARTING_TIERS, skill_model_meta
 from seo_agents.shared.config.prompts import OFFPAGE_PROMPTS_DIR
 from seo_agents.shared.config.prompts.prompt_file_parser import split_frontmatter
+from seo_agents.utils.config import setting_int, setting_text
 
 AGENT_PREFIX = 'offpage'
 OUTREACH_SKILL = 'outreach-draft'
@@ -49,7 +48,7 @@ def load_offpage_skill_prompt(name):
 
 def offpage_skill_tier_ladder(name):
     meta = dict(load_offpage_skill_prompt(name)[1])
-    forced = os.getenv('SEO_OFFPAGE_TIER')
+    forced = setting_text('SEO_OFFPAGE_TIER')
     if forced:
         meta = {'tier': forced}
     from seo_agents.external_service_clients.openrouter_llm.model_tier_selection import ladder_for_skill
@@ -59,8 +58,8 @@ def offpage_skill_tier_ladder(name):
 
 def create_offpage_chat_model(tier, label=None, temperature=0):
     from seo_agents.external_service_clients.openrouter_llm.chat_model_factory import get_chat_model
-    effort = (os.getenv('SEO_OFFPAGE_REASONING_EFFORT') or OFFPAGE_MID_REASONING_EFFORT) if tier == 'mid' else None
-    return get_chat_model(tier, max_tokens=int(os.getenv('SEO_OFFPAGE_MAX_TOKENS', str(OFFPAGE_WRITER_MAX_TOKENS))),
+    effort = setting_text('SEO_OFFPAGE_REASONING_EFFORT', empty_means_default=True) if tier == 'mid' else None
+    return get_chat_model(tier, max_tokens=setting_int('SEO_OFFPAGE_MAX_TOKENS'),
                           label=label, temperature=temperature, reasoning_effort=effort)
 
 

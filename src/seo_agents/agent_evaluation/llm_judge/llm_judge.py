@@ -35,7 +35,6 @@ the judge's prompts live, which tier it uses and which error it raises.
 """
 
 from dataclasses import dataclass
-import os
 
 from seo_agents.agent_evaluation.evaluation_settings import EvaluationSettings
 from seo_agents.agent_evaluation.llm_judge.judge_evidence_packet import JudgeEvidencePacket
@@ -46,6 +45,7 @@ from seo_agents.external_service_clients.openrouter_llm.prompt_cache_and_json_sc
 from seo_agents.external_service_clients.openrouter_llm.validated_skill_writer import ValidatedSkillWriter
 from seo_agents.shared.config.llm_model_settings import EVAL_JUDGE_MAX_TOKENS, EVAL_JUDGE_MID_REASONING_EFFORT
 from seo_agents.shared.errors.error_reporting import describe_error
+from seo_agents.utils.env_config import openrouter_api_key
 
 JUDGE_LABEL_PREFIX = 'evals'          # model label 'evals:<rubric>'
 JUDGE_ANSWER_ATTEMPTS = 3             # the first answer + two repair turns
@@ -138,7 +138,7 @@ class LlmJudge:
         """Why the judge cannot be used right now, or None when it can. Read at call time, never raises."""
         if not self.settings.llm_judge_enabled:
             return REASON_SWITCHED_OFF
-        if self.needs_openrouter_key and not os.environ.get('OPENROUTER_API_KEY', '').strip():
+        if self.needs_openrouter_key and not (openrouter_api_key() or '').strip():
             return REASON_NO_API_KEY
         return None
 

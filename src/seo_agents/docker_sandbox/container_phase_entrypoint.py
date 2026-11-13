@@ -16,7 +16,6 @@ in that log and then fails exactly as before (same exit code, same output).
 
 from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -26,6 +25,7 @@ from seo_agents.shared.errors.error_reporting import exit_on_error
 from seo_agents.shared.errors.exceptions import InvalidInputError
 from seo_agents.shared.workflow_support.step_logger import done, log, start
 from seo_agents.shared.precondition_verifiers.input_verifier import InputVerifier
+from seo_agents.utils.config import setting_text
 
 PHASES = {"analyze", "publish"}  # phases named on the command line; no phase name means "all"
 RUN_NAME = "seo-pipeline"        # name of the run in the agent run log (and of its Langfuse trace)
@@ -73,7 +73,7 @@ def open_reports_pull_request(github_url, bundle_path):
 # ---------------------------------------------------------------- one handler per phase
 def run_analyze_phase(request):
     """`analyze`: run the pipeline and print SEO_BUNDLE=<path>; returns the bundle path."""
-    site_url = request.argument or os.environ.get("SEO_SITE_URL") or None
+    site_url = request.argument or setting_text("SEO_SITE_URL") or None
     bundle = run_pipeline_and_get_bundle_path(request.github_url, site_url)
     print("SEO_BUNDLE=" + bundle, flush=True)
     return bundle
@@ -101,14 +101,14 @@ PHASE_HANDLERS = {
 
 # ---------------------------------------------------------------- the agent run log around a phase
 def environment_flag_is_on(name):
-    return os.environ.get(name, "").strip().lower() in ON_VALUES
+    return (setting_text(name) or "").strip().lower() in ON_VALUES
 
 
 def run_attributes(request):
     """Facts about this run recorded on its 'run' span (the attribute names of shared/observability/agent_run_event.py)."""
     attributes = {"github_url": request.github_url}
     if request.phase != "publish":   # publish only opens the PR; what was measured is decided in analyze
-        attributes["site_url"] = request.argument or os.environ.get("SEO_SITE_URL") or None
+        attributes["site_url"] = request.argument or setting_text("SEO_SITE_URL") or None
         attributes["build"] = environment_flag_is_on("SEO_BUILD")
         attributes["render"] = environment_flag_is_on("SEO_RENDER")
     return attributes

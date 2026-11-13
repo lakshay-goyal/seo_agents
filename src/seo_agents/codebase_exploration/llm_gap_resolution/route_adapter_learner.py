@@ -5,15 +5,15 @@ from __future__ import annotations
 from collections import Counter
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 
 from seo_agents.shared.workflow_support.step_logger import log
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_prompts import GAP_TASK_PROMPT_LIMITS
 from seo_agents.codebase_exploration.llm_gap_resolution.gap_task_solver import GAP_CODE_VERSION, solve
+from seo_agents.utils.config import setting_text
 
-CACHE_DIR = Path(os.getenv('SEO_ADAPTER_CACHE') or Path.home() / '.cache' / 'seo_agents' / 'adapters')
+CACHE_DIR = Path(setting_text('SEO_ADAPTER_CACHE', empty_means_default=True))
 
 
 # ---------------------------------------------------------------- learned adapters (unknown frameworks)
@@ -39,7 +39,7 @@ def learn_adapter(snapshot, fingerprint, *, model_factory=None):
     """Declarative URL rules for an unrecognised stack (ladder small -> haiku -> mid), cached per repo snapshot."""
     files = sorted(p for p in snapshot['files'] if not re.search(r'(?:^|/)(?:node_modules|tests?|__tests__|\.git)/', p))[:GAP_TASK_PROMPT_LIMITS['MAX_FILES']]
     names = sorted(c['name'] for c in fingerprint.get('candidates', []))
-    repo = snapshot.get('repo') or snapshot.get('root') or os.getenv('SEO_REPO_ID') or ''
+    repo = snapshot.get('repo') or snapshot.get('root') or setting_text('SEO_REPO_ID') or ''
     key = hashlib.sha256(json.dumps([GAP_CODE_VERSION, str(repo), snapshot.get('sha256'), names,
                                      fingerprint.get('version', '') and str(fingerprint['version']).split('.')[0],
                                      sorted({p.rsplit('.', 1)[-1] for p in files if '.' in p})]).encode()).hexdigest()[:16]

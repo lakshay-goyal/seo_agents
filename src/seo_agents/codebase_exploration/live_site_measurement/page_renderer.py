@@ -27,6 +27,7 @@ from seo_agents.shared.errors.error_reporting import close_quietly, describe_err
 from seo_agents.codebase_exploration.live_site_measurement.browser_web_vitals_probe import collect_page_vitals, install_observers
 from seo_agents.codebase_exploration.live_site_measurement.html_summarizer import derive_head_fields_from_meta_rows, parse_json_ld, summarize_html
 from seo_agents.codebase_exploration.live_site_measurement.http_probe import fetch_baseline
+from seo_agents.utils.config import setting_int
 
 DEVICES = {
     'desktop': {'viewport': {'width': 1366, 'height': 900}, 'is_mobile': False, 'device_scale_factor': 1,
@@ -168,7 +169,7 @@ class ChromiumRenderThreadPool:
         with self.lock:
             if self.job_queue is None:
                 jobs = queue.Queue()
-                size = max(1, int(os.getenv('SEO_RENDER_BROWSERS', '2')))
+                size = max(1, setting_int('SEO_RENDER_BROWSERS'))
                 threads = [threading.Thread(target=_render_worker, args=(jobs,), daemon=True, name=f'seo-render-{i}')
                            for i in range(size)]
                 for thread in threads:

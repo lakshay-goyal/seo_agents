@@ -39,7 +39,6 @@ from step 4 and the site pages from step 3, and keeps its own ledger in seo_repo
 """
 
 from dataclasses import asdict
-import os
 from pathlib import Path
 
 from langgraph.graph import END, START, StateGraph
@@ -50,6 +49,7 @@ from seo_agents.shared.errors.error_reporting import log_failure
 from seo_agents.shared.observability.agent_run_event import OPTIONAL_PIPELINE_STEPS, PointKind, SpanKind
 from seo_agents.shared.observability.agent_run_logger import get_agent_run_logger
 from seo_agents.shared.workflow_support.step_logger import done, log, start
+from seo_agents.utils.config import setting_text
 
 
 class SeoPipelineOrchestrator:
@@ -236,7 +236,7 @@ def logged_pipeline_step(step_name, label, step):
 
 
 def strict_env_flag(name):
-    """Strict on/off reader: True only for '1', 'true' or 'yes' (any case); unset or anything else is False.
+    """Strict on/off reader of a setting (utils/config.py): True only for '1', 'true' or 'yes' (any case).
 
-    Not the same rule as shared/config/environment_settings.lenient_env_flag; kept separate on purpose."""
-    return os.environ.get(name, "").lower() in {"1", "true", "yes"}
+    Not the same rule as utils.config.setting_flag_where_empty_means_off; kept separate on purpose."""
+    return (setting_text(name) or "").lower() in {"1", "true", "yes"}
