@@ -8,7 +8,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from seo_agents.repo_analysis.agents.gap_workers import (gap_answer_validation, gap_result_applier, gap_task_builder, gap_task_prompts, gap_task_solver, route_adapter_learner)
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_answer_validation
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_result_applier
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_task_builder
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_task_prompts
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_task_solver
+from seo_agents.codebase_exploration.llm_gap_resolution import route_adapter_learner
+from seo_agents.codebase_exploration.llm_gap_resolution.provider_auth_failure_latch import PROCESS_PROVIDER_AUTH_FAILURE_LATCH
 
 
 def scripted(answers, calls):
@@ -36,14 +42,14 @@ def attr_task():
 
 class GapPolicyTests(unittest.TestCase):
     def setUp(self):
-        gap_task_solver.reset_auth_failure()
+        PROCESS_PROVIDER_AUTH_FAILURE_LATCH.reset()
 
     def test_edit_kind_comes_from_candidate_not_model(self):
         calls = []
         task = attr_task()
         result = gap_task_solver.solve(task, 'react', model_factory=scripted([{'candidate': 'c2', 'edit_kind': 'literal', 'reason': 'x'}], calls))
         page = {'links': {'out': [{'anchor': 'About', 'edit': None}]}}
-        self.assertTrue(gap_result_applier.apply(task, result, page, None))
+        self.assertTrue(gap_result_applier.apply_gap_answer_to_page(task, result, page, None))
         edit = page['links']['out'][0]['edit']
         self.assertEqual((edit['kind'], edit['pointer'], edit['in_loop'], edit['verify']), ('json', '/1/label', True, 'grounded'))
         system = calls[0][1][0].content
@@ -69,8 +75,8 @@ class GapPolicyTests(unittest.TestCase):
         task = {'task': 'explain_computed', 'page_id': 'p', 'field': '/head/title',
                 'packet': {'lines': [{'id': 'L5', 'file': 'app/page.tsx', 'line': 5, 'code': 'title: post.title'}]}}
         page = {'head': {'title': {'value': 'Hi', 'edit': {'kind': 'computed', 'file': 'app/page.tsx', 'line': 5}}}}
-        answer = gap_answer_validation.validate(task, {'line_id': 'none', 'origin': 'unknown', 'reason': 'not shown'})
-        self.assertFalse(gap_result_applier.apply(task, {'answer': answer, 'tier': 'small'}, page, None))
+        answer = gap_answer_validation.validate_gap_answer(task, {'line_id': 'none', 'origin': 'unknown', 'reason': 'not shown'})
+        self.assertFalse(gap_result_applier.apply_gap_answer_to_page(task, {'answer': answer, 'tier': 'small'}, page, None))
         self.assertEqual(page['head']['title']['edit'], {'kind': 'computed', 'file': 'app/page.tsx', 'line': 5})
         self.assertEqual(page['head']['title']['gap'], 'computed-unexplained')
 
@@ -83,12 +89,12 @@ class GapPolicyTests(unittest.TestCase):
     def test_topic_queries_must_be_grounded_in_page_text(self):
         task = {'task': 'topic_intent', 'packet': {'url': '/', 'title': 'Lakshay Goyal — Software Engineer', 'headings': ['Projects'], 'copy': ''}}
         with self.assertRaisesRegex(ValueError, 'not found in the page text'):
-            gap_answer_validation.validate(task, {'primary_topic': 'software engineer portfolio', 'intent': 'navigational',
+            gap_answer_validation.validate_gap_answer(task, {'primary_topic': 'software engineer portfolio', 'intent': 'navigational',
                                         'candidate_queries': ['hire react developer']})
-        answer = gap_answer_validation.validate(task, {'primary_topic': 'lakshay goyal engineer', 'intent': 'navigational',
+        answer = gap_answer_validation.validate_gap_answer(task, {'primary_topic': 'lakshay goyal engineer', 'intent': 'navigational',
                                              'candidate_queries': ['Lakshay Goyal', 'lakshay goyal projects']})
         self.assertEqual(answer['candidate_queries'], ['lakshay goyal', 'lakshay goyal projects'])
-        self.assertEqual(gap_answer_validation.validate(task, {'primary_topic': '', 'intent': 'unknown', 'candidate_queries': []})['intent'], 'unknown')
+        self.assertEqual(gap_answer_validation.validate_gap_answer(task, {'primary_topic': '', 'intent': 'unknown', 'candidate_queries': []})['intent'], 'unknown')
 
     def test_votes_measure_enum_agreement_and_stop_early(self):
         calls = []
@@ -96,15 +102,15 @@ class GapPolicyTests(unittest.TestCase):
         vote = {'primary_topic': 'acme pricing', 'intent': 'commercial', 'candidate_queries': ['acme pricing'], 'reason': ''}
         result = gap_task_solver.solve(task, None, model_factory=scripted([vote, vote, vote], calls))
         self.assertEqual((result['votes'], result['agreement'], len(calls)), (2, 1.0, 2))
-        merged, agreement = gap_task_solver.majority([{'intent': 'local', 'primary_topic': 'a b'}, {'intent': 'local', 'primary_topic': 'c d'},
+        merged, agreement = gap_task_solver.majority_vote_per_enum_field([{'intent': 'local', 'primary_topic': 'a b'}, {'intent': 'local', 'primary_topic': 'c d'},
                                                   {'intent': 'commercial', 'primary_topic': 'e f'}])
         self.assertEqual((merged['intent'], merged['primary_topic'], agreement), ('local', 'a b', 0.67))
 
     def test_skill_limits_come_from_validator_constants(self):
-        body, meta = gap_task_prompts.load_skill('topic-intent', 'react')
+        body, meta = gap_task_prompts.load_gap_task_skill('topic-intent', 'react')
         self.assertNotIn('{{', body)
-        self.assertIn(f"{gap_task_prompts.LIMITS['QUERY_MIN_WORDS']}-{gap_task_prompts.LIMITS['QUERY_MAX_WORDS']} words", body)
-        body, _ = gap_task_prompts.load_skill('attribute-value', 'react')
+        self.assertIn(f"{gap_task_prompts.GAP_TASK_PROMPT_LIMITS['QUERY_MIN_WORDS']}-{gap_task_prompts.GAP_TASK_PROMPT_LIMITS['QUERY_MAX_WORDS']} words", body)
+        body, _ = gap_task_prompts.load_gap_task_skill('attribute-value', 'react')
         self.assertIn('### jsx positive', body)
         self.assertIn('### jsx negative', body)
         self.assertNotIn('### php', body)
@@ -130,7 +136,7 @@ class GapPolicyTests(unittest.TestCase):
 
 class RouteAdapterTests(unittest.TestCase):
     def setUp(self):
-        gap_task_solver.reset_auth_failure()
+        PROCESS_PROVIDER_AUTH_FAILURE_LATCH.reset()
 
     def test_adapter_ladder_heads_and_per_snapshot_cache(self):
         files = {'site/pages/home.tpl': '{extends "layout.tpl"}\n<h1>Home</h1>', 'site/partials/nav.tpl': '<nav></nav>'}

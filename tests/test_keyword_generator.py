@@ -1,17 +1,21 @@
+import inspect
 import json
 import re
 import unittest
 from unittest import mock
 
-from seo_agents.keyword_research.contracts import (BusinessProfile, Decision, JudgeVerdict, KeywordCandidate,
-                                                   KeywordEvidence, KeywordKind, KeywordRecord, Market, Metric,
-                                                   PageBrief, RejectionCode, Source, Tail)
-from seo_agents.keyword_research.generation import (LlmKeywordGenerator, normalize_keyword, validate_business_profile,
+from seo_agents.keyword_research.keyword_domain_models import (BusinessProfile, Decision, JudgeVerdict,
+                                                               KeywordCandidate, KeywordEvidence, KeywordKind,
+                                                               KeywordRecord, Market, Metric, PageBrief, RejectionCode,
+                                                               Source, Tail)
+from seo_agents.keyword_research.keyword_research_protocols import KeywordGeneratorWithResearchContext
+from seo_agents.keyword_research.keyword_report_metadata_types import ReportsGenerationMetadata
+from seo_agents.keyword_research.keyword_candidate_generation import (LlmKeywordGenerator, normalize_keyword, validate_business_profile,
                                                     validate_candidates)
-from seo_agents.keyword_research.generation import llm_writer
-from seo_agents.keyword_research.generation.llm_writer import KeywordWriter, load_skill, skill_ladder
-from seo_agents.lib.models import AGENT_MODELS
-from seo_agents.lib.prompts import KEYWORD_RESEARCH_PROMPTS_DIR
+from seo_agents.keyword_research.keyword_candidate_generation import keyword_skill_writer
+from seo_agents.keyword_research.keyword_candidate_generation.keyword_skill_writer import KeywordSkillWriter, load_keyword_skill_prompt, keyword_skill_tier_ladder
+from seo_agents.shared.config.llm_model_settings import AGENT_MODELS
+from seo_agents.shared.config.prompts import KEYWORD_RESEARCH_PROMPTS_DIR
 
 
 def text_of(content):
@@ -39,7 +43,7 @@ def fake_writer(script, attempts=3):
 
     def factory(tier, label=None, temperature=0):
         return FakeModel(script, calls, tier, label, temperature)
-    return KeywordWriter(model_factory=factory, attempts=attempts), calls
+    return KeywordSkillWriter(model_factory=factory, attempts=attempts), calls
 
 
 SITE_PACKET = {
@@ -277,6 +281,15 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(self.run_generate(generator, needs={k: 0 for k in NEEDS}), [])
         self.assertEqual(calls, [])
 
+    def test_declares_its_optional_capabilities(self):
+        generator, _ = self.generator([])
+        self.assertIsInstance(generator, KeywordGeneratorWithResearchContext)
+        self.assertIsInstance(generator, ReportsGenerationMetadata)
+        # optional_generate_arguments must name exactly generate()'s optional keyword arguments
+        optional = {name for name, param in inspect.signature(generator.generate).parameters.items()
+                    if param.kind == param.KEYWORD_ONLY and param.default is not param.empty}
+        self.assertEqual(generator.optional_generate_arguments, optional)
+
 
 class ModelLayerTests(unittest.TestCase):
     def test_every_keyword_research_model_entry_has_a_prompt(self):
@@ -291,25 +304,25 @@ class ModelLayerTests(unittest.TestCase):
             front = path.read_text().split('---')[1]
             for key in ('tier:', 'ladder:', 'votes:', 'temperature:'):
                 self.assertNotIn('\n' + key, front, path)
-            system, meta = load_skill(path.parent.name)
+            system, meta = load_keyword_skill_prompt(path.parent.name)
             self.assertIsNone(re.search(r'\{\{\w+\}\}', system), path)
             self.assertIn('Output discipline', system)
             self.assertIn('K1 Grounded', system)
 
     def test_ladders(self):
-        self.assertEqual(skill_ladder('business-profile'), ['small', 'haiku', 'mid'])
-        self.assertEqual(skill_ladder('keyword-ideation'), ['mid', 'mid'])
+        self.assertEqual(keyword_skill_tier_ladder('business-profile'), ['small', 'haiku', 'mid'])
+        self.assertEqual(keyword_skill_tier_ladder('keyword-ideation'), ['mid', 'mid'])
 
     def test_mid_reasoning_effort(self):
-        with mock.patch('seo_agents.llm.chat_model_factory.get_chat_model') as get_model, \
+        with mock.patch('seo_agents.external_service_clients.openrouter_llm.chat_model_factory.get_chat_model') as get_model, \
                 mock.patch.dict('os.environ', {}, clear=False) as env:
             env.pop('SEO_KEYWORD_REASONING_EFFORT', None)
-            llm_writer.default_factory('mid', 'keyword_research:keyword-ideation', temperature=0.4)
+            keyword_skill_writer.create_keyword_chat_model('mid', 'keyword_research:keyword-ideation', temperature=0.4)
             self.assertEqual(get_model.call_args.kwargs['reasoning_effort'], 'low')
-            llm_writer.default_factory('small', 'keyword_research:business-profile')
+            keyword_skill_writer.create_keyword_chat_model('small', 'keyword_research:business-profile')
             self.assertIsNone(get_model.call_args.kwargs['reasoning_effort'])
             env['SEO_KEYWORD_REASONING_EFFORT'] = 'medium'
-            llm_writer.default_factory('mid', 'x')
+            keyword_skill_writer.create_keyword_chat_model('mid', 'x')
             self.assertEqual(get_model.call_args.kwargs['reasoning_effort'], 'medium')
 
 

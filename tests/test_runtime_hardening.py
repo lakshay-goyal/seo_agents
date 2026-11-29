@@ -10,11 +10,15 @@ import time
 import unittest
 from unittest.mock import patch
 
-from seo_agents.repo_analysis.measurement import site_server as bs
-from seo_agents.repo_analysis.measurement import lighthouse_audit as lighthouse, link_checker as link_check
-from seo_agents.repo_analysis.measurement.html_summary import summarize_html
-from seo_agents.repo_analysis.measurement.page_renderer import chromium_args, close_browsers
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import repository_tools, safe_compile
+from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve import (
+    credential_free_environment, package_managers, preview_server, repository_process_runner, site_builder_and_server,
+    source_location_instrumentation)
+from seo_agents.codebase_exploration.live_site_measurement import lighthouse_audit as lighthouse
+from seo_agents.codebase_exploration.live_site_measurement import link_checker as link_check
+from seo_agents.codebase_exploration.live_site_measurement.html_summarizer import summarize_html
+from seo_agents.codebase_exploration.live_site_measurement.page_renderer import PROCESS_CHROMIUM_RENDER_POOL, chromium_args
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.model_regex_safety import safe_compile
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.repository_toolset import RepositoryToolset
 
 
 class SafeEnvTests(unittest.TestCase):
@@ -22,7 +26,7 @@ class SafeEnvTests(unittest.TestCase):
         base = {'PATH': '/usr/bin', 'HOME': '/root', 'GITHUB_TOKEN': 'ghp_x', 'OPENROUTER_API_KEY': 'sk',
                 'GH_TOKEN': 'x', 'LANGSMITH_API_KEY': 'k', 'AWS_SECRET_ACCESS_KEY': 'a', 'LC_ALL': 'C',
                 'npm_config_registry': 'https://r', 'npm_config__authToken': 'tok', 'HTTPS_PROXY': 'http://p'}
-        env = bs.safe_env({'NODE_ENV': 'production', 'MY_API_KEY': 'leak'}, base=base)
+        env = credential_free_environment.safe_env({'NODE_ENV': 'production', 'MY_API_KEY': 'leak'}, base=base)
         for secret in ('GITHUB_TOKEN', 'OPENROUTER_API_KEY', 'GH_TOKEN', 'LANGSMITH_API_KEY', 'AWS_SECRET_ACCESS_KEY',
                        'npm_config__authToken', 'MY_API_KEY'):
             self.assertNotIn(secret, env)
@@ -33,9 +37,9 @@ class SafeEnvTests(unittest.TestCase):
     def test_build_step_sees_no_token_and_timeout_kills_the_group(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'GITHUB_TOKEN': 'ghp_secret'}):
             log = []
-            self.assertTrue(bs.run(['bash', '-c', 'test -z "$GITHUB_TOKEN"'], directory, 10, log))
+            self.assertTrue(repository_process_runner.run_in_process_group(['bash', '-c', 'test -z "$GITHUB_TOKEN"'], directory, 10, log))
             began = time.time()
-            self.assertFalse(bs.run(['bash', '-c', 'sleep 20 & sleep 20; wait'], directory, 1, log))
+            self.assertFalse(repository_process_runner.run_in_process_group(['bash', '-c', 'sleep 20 & sleep 20; wait'], directory, 1, log))
             self.assertLess(time.time() - began, 15)
             self.assertIn('process group killed', log[-1])
 
@@ -44,14 +48,14 @@ class PackageManagerTests(unittest.TestCase):
     def test_install_commands_per_manager(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.assertEqual(bs.install_command('yarn', root), ['yarn', 'install'])
+            self.assertEqual(package_managers.install_command('yarn', root), ['yarn', 'install'])
             (root / 'yarn.lock').write_text('')
-            self.assertEqual(bs.install_command('yarn', root, 1), ['yarn', 'install', '--frozen-lockfile'])
-            self.assertEqual(bs.install_command('yarn', root, 4), ['yarn', 'install', '--immutable'])
+            self.assertEqual(package_managers.install_command('yarn', root, 1), ['yarn', 'install', '--frozen-lockfile'])
+            self.assertEqual(package_managers.install_command('yarn', root, 4), ['yarn', 'install', '--immutable'])
             (root / '.yarnrc.yml').write_text('nodeLinker: node-modules')
-            self.assertEqual(bs.install_command('yarn', root), ['yarn', 'install', '--immutable'])
+            self.assertEqual(package_managers.install_command('yarn', root), ['yarn', 'install', '--immutable'])
             (root / 'package-lock.json').write_text('{}')
-            self.assertEqual(bs.install_command('npm', root)[:2], ['npm', 'ci'])
+            self.assertEqual(package_managers.install_command('npm', root)[:2], ['npm', 'ci'])
 
     def test_package_manager_field_and_workspace_root(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -62,17 +66,17 @@ class PackageManagerTests(unittest.TestCase):
             app.mkdir(parents=True)
             (app / 'package.json').write_text('{}')
             (app / '.nvmrc').write_text('20.11\n')
-            self.assertEqual(bs.workspace_root(app, root), root.resolve())
-            self.assertEqual(bs.package_manager_spec(root, 'npm'), ('pnpm', 9))
-            self.assertEqual(bs.node_requirements(app, root), {'nvmrc': '20.11', 'engines': '>=20'})
+            self.assertEqual(package_managers.workspace_root(app, root), root.resolve())
+            self.assertEqual(package_managers.package_manager_spec(root, 'npm'), ('pnpm', 9))
+            self.assertEqual(package_managers.node_requirements(app, root), {'nvmrc': '20.11', 'engines': '>=20'})
 
     def test_preview_recipes_use_each_tools_flags(self):
-        command, env = bs.preview_command('npm', 'start', 'next start', 4000)
+        command, env = preview_server.preview_command('npm', 'start', 'next start', 4000)
         self.assertEqual(command, ['npm', 'run', 'start', '--', '-p', '4000', '-H', '127.0.0.1'])
         self.assertNotIn('--host', command)
-        command, _ = bs.preview_command('pnpm', 'preview', 'vite preview', 4001)
+        command, _ = preview_server.preview_command('pnpm', 'preview', 'vite preview', 4001)
         self.assertEqual(command, ['pnpm', 'run', 'preview', '--port', '4001', '--strictPort', '--host', '127.0.0.1'])
-        command, env = bs.preview_command('npm', 'start', 'remix-serve ./build/server/index.js', 4002)
+        command, env = preview_server.preview_command('npm', 'start', 'remix-serve ./build/server/index.js', 4002)
         self.assertEqual(command, ['npm', 'run', 'start'])
         self.assertEqual(env['PORT'], '4002')
 
@@ -98,8 +102,8 @@ class ReadinessTests(unittest.TestCase):
         return f'http://127.0.0.1:{server.server_address[1]}'
 
     def test_500_is_not_ready_but_200_is(self):
-        self.assertFalse(bs.wait_for(self.serve(500), timeout=1.5))
-        self.assertTrue(bs.wait_for(self.serve(200), timeout=3))
+        self.assertFalse(repository_process_runner.wait_for(self.serve(500), timeout=1.5))
+        self.assertTrue(repository_process_runner.wait_for(self.serve(200), timeout=3))
 
 
 class PrebuiltAndInstrumentationTests(unittest.TestCase):
@@ -113,14 +117,14 @@ class PrebuiltAndInstrumentationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fingerprint = self.spa(root)
-            served = bs.build_and_serve(root, fingerprint, build=False)
+            served = site_builder_and_server.build_and_serve(root, fingerprint, build=False)
             try:
                 self.assertEqual(served.mode, 'static-dir')
                 self.assertTrue(any('stale' in note for note in served.limitations))
             finally:
                 served.close()
             with patch.dict(os.environ, {'SEO_MEASURE_PREBUILT': '0'}):
-                self.assertEqual(bs.build_and_serve(root, fingerprint, build=False).mode, 'source-only')
+                self.assertEqual(site_builder_and_server.build_and_serve(root, fingerprint, build=False).mode, 'source-only')
 
     def test_instrumentation_wrapper_only_for_plain_vite(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -128,17 +132,17 @@ class PrebuiltAndInstrumentationTests(unittest.TestCase):
             self.spa(root)
             (root / 'vite.config.js').write_text('export default {}')
             log, limitations = [], []
-            command, cleanup = bs.instrumented_build(root, {}, log, limitations)
-            wrapper = root / bs.WRAPPER_NAME
+            command, cleanup = source_location_instrumentation.instrumented_build(root, {}, log, limitations)
+            wrapper = root / source_location_instrumentation.WRAPPER_NAME
             self.assertTrue(wrapper.is_file())
             text = wrapper.read_text()
             self.assertIn('data-seo-src', text)
             self.assertIn('vite.config.js', text)
-            self.assertEqual(command[-2:], ['--config', bs.WRAPPER_NAME])
+            self.assertEqual(command[-2:], ['--config', source_location_instrumentation.WRAPPER_NAME])
             cleanup()
             self.assertFalse(wrapper.exists())
             (root / 'package.json').write_text(json.dumps({'dependencies': {'next': '15', 'vite': '5'}}))
-            command, _ = bs.instrumented_build(root, {}, log, limitations)
+            command, _ = source_location_instrumentation.instrumented_build(root, {}, log, limitations)
             self.assertIsNone(command)
             self.assertTrue(limitations)
 
@@ -243,12 +247,12 @@ class RenderTests(unittest.TestCase):
             self.assertNotIn('--no-sandbox', chromium_args())
         with patch('os.geteuid', return_value=0):
             self.assertIn('--no-sandbox', chromium_args())
-        close_browsers()  # safe when no pool was started
+        PROCESS_CHROMIUM_RENDER_POOL.close()  # safe when no pool was started
 
 
 class RetrievalToolTests(unittest.TestCase):
     def tools(self, files):
-        return {t.name: t for t in repository_tools({'files': files, 'assets': {}}, routes=[{'url': '/', 'template': 'a.html'}])}
+        return {t.name: t for t in RepositoryToolset({'files': files, 'assets': {}}, routes=[{'url': '/', 'template': 'a.html'}]).as_langchain_tools()}
 
     def test_dangerous_regex_is_refused(self):
         for pattern in ('(a+)+$', '(\\w*)*x', '(a)\\1', 'x' * 400):

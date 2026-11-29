@@ -10,9 +10,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from seo_agents.repo_analysis.site_model import site_model_builder as sm
-from seo_agents.repo_analysis.output import load_exploration, write_exploration
-from seo_agents.repo_analysis.output.schema_validation import SCHEMAS, validate
+from seo_agents.codebase_exploration.live_site_measurement import live_site_probes as served_probes
+from seo_agents.codebase_exploration.site_model import site_model_builder
+from seo_agents.codebase_exploration.site_model.site_model_assembly import edit_scope_annotation, edit_verification
+from seo_agents.codebase_exploration.exploration_report_writers.exploration_writer import load_exploration_planner_view, write_exploration
+from seo_agents.codebase_exploration.exploration_report_writers.report_schema_validation import EXPLORATION_REPORT_SCHEMAS, json_schema_errors
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'sites'
 ENV = {'SEO_GAP_WORKERS': '0', 'SEO_LIGHTHOUSE': '0', 'SEO_RENDER': '0', 'SEO_BUILD': '0', 'SEO_SITE_URL': '',
@@ -48,7 +50,7 @@ class ServedProbeTests(unittest.TestCase):
         self.text = lambda url, timeout=10, **_: {'status': 200, 'content_type': 'text/html; charset=utf-8', 'body': SHELL}
 
     def test_probes_run_on_final_host_and_detect_spa_fallbacks(self):
-        probes = sm.probe_site('https://example.com', ['/blog/[slug]', '/about'], fetch=self.fetch, text_fetch=self.text)
+        probes = served_probes.probe_site('https://example.com', ['/blog/[slug]', '/about'], fetch=self.fetch, text_fetch=self.text)
         host = probes['canonical_host']
         self.assertEqual(host['value'], 'https://www.example.com')
         self.assertEqual(host['host_redirect'], {'from': 'example.com', 'to': 'www.example.com', 'status': 307, 'permanent': False})
@@ -63,7 +65,7 @@ class ServedProbeTests(unittest.TestCase):
         self.assertEqual(probes['robots_txt']['method'], 'raw@www.example.com')
 
     def test_trailing_slash_not_run_without_a_real_route(self):
-        probes = sm.probe_site('https://example.com', ['/', '/blog/:slug'], fetch=self.fetch, text_fetch=self.text)
+        probes = served_probes.probe_site('https://example.com', ['/', '/blog/:slug'], fetch=self.fetch, text_fetch=self.text)
         self.assertEqual(probes['trailing_slash']['status'], 'not-run')
 
     def test_live_sitemap_is_same_site_only(self):
@@ -78,8 +80,8 @@ class ServedProbeTests(unittest.TestCase):
                         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.example.com/x</loc></url>'
                         '<url><loc>https://evil.test/y</loc></url></urlset>'}
             return {'status': 404, 'body': ''}
-        with patch.object(sm, 'resolve_canonical_host', lambda base, fetch=None: {'final_origin': 'https://www.example.com'}):
-            urls = sm.live_sitemap_urls('https://example.com', fetch=text)
+        with patch.object(served_probes, 'resolve_canonical_host', lambda base, fetch=None: {'final_origin': 'https://www.example.com'}):
+            urls = served_probes.live_sitemap_urls('https://example.com', fetch=text)
         self.assertEqual(urls, [('https://www.example.com/x', 'sitemap:live')])
         self.assertNotIn('https://evil.test/s.xml', requested)
         self.assertEqual(len(requested), len(set(requested)))
@@ -91,7 +93,7 @@ class VerifyEditTests(unittest.TestCase):
              'locales/en.json': '{"hero": {"title": "Big sale"}}'}
 
     def test_placeholders_and_values(self):
-        verify = sm.verify_edit
+        verify = edit_verification.verify_edit
         self.assertEqual(verify(self.files, {'kind': 'literal', 'file': 'index.html', 'line': 4}, 'Home')[0], 'grounded')
         self.assertEqual(verify(self.files, {'kind': 'literal', 'file': 'index.html', 'line': 1}, 'Elsewhere')[0], 'failed')
         self.assertEqual(verify(self.files, {'kind': 'computed', 'file': 'src/App.jsx', 'line': 1,
@@ -103,7 +105,7 @@ class VerifyEditTests(unittest.TestCase):
 
     def test_add_edit_moves_from_line_one_to_head_close(self):
         edit = {'kind': 'add', 'file': 'index.html', 'line': 1, 'anchor': '<Helmet> in page component'}
-        self.assertEqual(sm.verify_edit(self.files, edit, None)[0], 'grounded')
+        self.assertEqual(edit_verification.verify_edit(self.files, edit, None)[0], 'grounded')
         self.assertEqual((edit['line'], edit['insert']), (5, 'before </head>'))
 
 
@@ -124,7 +126,7 @@ class ScopeTests(unittest.TestCase):
         b = page('p2', '/about', 'src/App.jsx', dict(shell), [{'level': 2, 'text': 'Nav', 'edit': {'kind': 'literal', 'file': 'src/Rail.jsx', 'line': 3}}],
                  ['index.html', 'src/App.jsx', 'src/Rail.jsx'])
         a['headings'].append({'level': 2, 'text': 'Nav', 'edit': {'kind': 'literal', 'file': 'src/Rail.jsx', 'line': 3}})
-        sm.annotate_scope([a, b], {'primary': 'react-spa', 'renderer': 'csr'})
+        edit_scope_annotation.annotate_scope([a, b], {'primary': 'react-spa', 'renderer': 'csr'})
         self.assertEqual(a['head']['title']['edit']['scope'], 'shell')
         self.assertEqual(a['head']['title']['edit']['shared_by'], ['p1', 'p2'])
         self.assertEqual((a['headings'][0]['edit']['scope'], a['headings'][0]['edit']['template_n']), ('template', 2))
@@ -135,7 +137,7 @@ class ScopeTests(unittest.TestCase):
     def test_static_site_index_pages_are_not_shell(self):
         a = page('p1', '/', 'index.html', {'kind': 'literal', 'file': 'index.html', 'line': 1}, composition=['index.html'])
         b = page('p2', '/about', 'about/index.html', {'kind': 'literal', 'file': 'about/index.html', 'line': 1}, composition=['about/index.html'])
-        sm.annotate_scope([a, b], {'primary': 'static-html', 'renderer': 'static'})
+        edit_scope_annotation.annotate_scope([a, b], {'primary': 'static-html', 'renderer': 'static'})
         self.assertEqual(b['head']['title']['edit']['scope'], 'literal')
         self.assertEqual(a['head_scope'], 'per-route')
 
@@ -150,7 +152,7 @@ class ShardedOutputTests(unittest.TestCase):
         repo = Path(self.temp.name) / fixture
         shutil.copytree(FIXTURES / fixture, repo)
         with redirect_stdout(io.StringIO()):
-            model = sm.explore_site(repo, measure=False, output_dir=repo / 'seo_reports' / 'site_model')
+            model = site_model_builder.explore_site(repo, measure=False, output_dir=repo / 'seo_reports' / 'site_model')
         return repo, model
 
     def test_layout_schemas_and_referential_integrity(self):
@@ -169,11 +171,11 @@ class ShardedOutputTests(unittest.TestCase):
                 self.assertEqual(len(routes), len(model['pages']))
                 for row in routes:
                     shard = json.loads((out / row['file']).read_text())
-                    self.assertEqual(validate(shard, SCHEMAS['page']), [])
+                    self.assertEqual(json_schema_errors(shard, EXPLORATION_REPORT_SCHEMAS['page']), [])
                 summary = (out / 'summary.json').read_text()
                 self.assertLess(len(summary) // 4, 4200)
                 self.assertNotIn(str(repo), (out / 'site.json').read_text() + summary + (out / 'manifest.json').read_text())
-                self.assertIn('_element_index', model)
+                self.assertEqual(set(model), {'index', 'site', 'pages'})
                 self.assertTrue((repo / 'seo_reports' / 'site_model' / 'index.json').exists())  # back-compat layout kept
 
     def test_edits_carry_scope_verify_and_evidence(self):
@@ -185,7 +187,7 @@ class ShardedOutputTests(unittest.TestCase):
         self.assertIn('scope', title['edit'])
         evidence = json.loads((out / 'evidence' / (title['edit']['evidence'] + '.json')).read_text())
         self.assertEqual(evidence['file'], title['edit']['file'])
-        loaded = load_exploration(out, include=['links.json'])
+        loaded = load_exploration_planner_view(out, include=['links.json'])
         self.assertEqual(set(loaded), {'manifest.json', 'summary.json', 'routes.json', 'links.json'})
 
     def test_summary_ranks_shared_spa_head_issue(self):

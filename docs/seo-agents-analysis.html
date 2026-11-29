@@ -106,7 +106,7 @@ details[open] summary::before{transform:rotate(90deg)}
 <div class="layout">
 <nav class="toc" aria-label="Contents">
   <div class="brand">SEO Agents Audit</div>
-  <div class="sub">seo_agents @ f958bdf + uncommitted onpage/ · PR my-portfolio#8 · 2 Nov 2026</div>
+  <div class="sub">seo_agents @ f958bdf + uncommitted seo_optimization/ · PR my-portfolio#8 · 2 Nov 2026</div>
   <ol>
     <li><a href="#summary">1. Executive summary</a></li>
     <li><a href="#priorities">2. Top 12 priorities</a></li>
@@ -134,7 +134,7 @@ details[open] summary::before{transform:rotate(90deg)}
 <header class="hero">
   <div class="eyebrow">Critical review · exploration + on-page stages</div>
   <h1>SEO agents: what works, what's wrong, and how to make exploration accurate and cheap</h1>
-  <p class="lead">This review covers every exploration agent, tool, profile and skill in <code>seo_agents</code>, the new on-page stage in <code>src/seo_agents/onpage/</code>, and the output pushed to <code>lakshay-goyal/my-portfolio</code> PR #8. Findings were checked against the client's source and the live site. Accuracy is ranked first, then context size, then model cost.</p>
+  <p class="lead">This review covers every exploration agent, tool, profile and skill in <code>seo_agents</code>, the new on-page stage in <code>src/seo_agents/seo_optimization/</code>, and the output pushed to <code>lakshay-goyal/my-portfolio</code> PR #8. Findings were checked against the client's source and the live site. Accuracy is ranked first, then context size, then model cost.</p>
   <p class="meta">Five independent audits ran in parallel: orchestration core, tool layer, category agents and skills, on-page stage, and PR #8 output. Claims marked <span class="tag t-ok">verified</span> were reproduced with a probe script or checked against the live site with curl.</p>
 </header>
 
@@ -188,7 +188,7 @@ details[open] summary::before{transform:rotate(90deg)}
 <rect class="box" x="10" y="160" width="130" height="70" rx="8"/><text class="lbl" x="75" y="190" text-anchor="middle">main.py</text><text class="small" x="75" y="208" text-anchor="middle">hard-coded repo</text>
 <rect class="box" x="170" y="160" width="140" height="70" rx="8"/><text class="lbl" x="240" y="190" text-anchor="middle">Snapshot</text><text class="small" x="240" y="208" text-anchor="middle">≤2000 files · 20 MB</text>
 <path class="arrow" d="M140 195 H168"/>
-<rect class="box" x="350" y="30" width="250" height="80" rx="8"/><text class="lbl" x="475" y="58" text-anchor="middle">A. explore_codebase</text><text class="small" x="475" y="76" text-anchor="middle">18 regex "agents" + profiles</text><text class="small" x="475" y="92" text-anchor="middle">→ repo_context.json (406 KB)</text>
+<rect class="box" x="350" y="30" width="250" height="80" rx="8"/><text class="lbl" x="475" y="58" text-anchor="middle">A. run_seo_signal_collectors</text><text class="small" x="475" y="76" text-anchor="middle">18 regex "agents" + profiles</text><text class="small" x="475" y="92" text-anchor="middle">→ repo_context.json (406 KB)</text>
 <rect class="box-a" x="350" y="150" width="250" height="90" rx="8"/><text class="lbl" x="475" y="176" text-anchor="middle">B. site_model (LangGraph)</text><text class="small" x="475" y="194" text-anchor="middle">acquire → build_serve → url_manifest</text><text class="small" x="475" y="210" text-anchor="middle">→ measure (Send/URL) → attribute</text><text class="small" x="475" y="226" text-anchor="middle">→ gap workers (Send) → assemble</text>
 <rect class="box" x="350" y="280" width="250" height="80" rx="8"/><text class="lbl" x="475" y="308" text-anchor="middle">C. legacy LLM extractors</text><text class="small" x="475" y="326" text-anchor="middle">opt-in · 7 tool-using agents</text><text class="small" x="475" y="342" text-anchor="middle">write Python scripts per category</text>
 <path class="arrow" d="M310 185 C330 185 330 70 348 70"/><path class="arrow" d="M310 195 H348"/><path class="arrow" d="M310 205 C330 205 330 320 348 320"/>
@@ -212,7 +212,7 @@ details[open] summary::before{transform:rotate(90deg)}
 <h2>4. Security (fix first)</h2>
 <div class="table-wrap"><table>
 <tr><th>Severity</th><th>Issue</th><th>Where</th><th>Fix</th></tr>
-<tr><td><span class="tag t-crit">critical</span></td><td>Full env (GitHub PAT with <code>repo</code> scope, OpenRouter key) is passed to <code>npm ci/install/build</code> and the preview server of untrusted repos. Any postinstall script can steal it.</td><td><code>runtime/build_serve.py:203,274</code>; <code>sandbox/.../local.py:25-27</code></td><td>Allowlist env (<code>PATH, HOME, CI, *_TELEMETRY_DISABLED</code>). Separate build container with no secrets. Egress only during install, through a proxy.</td></tr>
+<tr><td><span class="tag t-crit">critical</span></td><td>Full env (GitHub PAT with <code>repo</code> scope, OpenRouter key) is passed to <code>npm ci/install/build</code> and the preview server of untrusted repos. Any postinstall script can steal it.</td><td><code>runtime/build_serve.py:203,274</code>; <code>docker_sandbox/.../local.py:25-27</code></td><td>Allowlist env (<code>PATH, HOME, CI, *_TELEMETRY_DISABLED</code>). Separate build container with no secrets. Egress only during install, through a proxy.</td></tr>
 <tr><td><span class="tag t-crit">critical</span></td><td>Stale or wrong repo analysed: <code>test -d /tmp/&lt;name&gt;/.git || git clone</code>. Two owners' repos with the same name share a dir, so repo A's code gets analysed and pushed as a PR to repo B.</td><td><code>sandbox/clone.py:9-19</code>, <code>pr.py:86,144</code></td><td>Key the dir by <code>owner/repo@sha</code> and always clone fresh. Record the SHA in <code>index.json</code> and use it as the PR base.</td></tr>
 <tr><td><span class="tag t-high">high</span></td><td>Secrets visible in host process list via <code>docker exec -e KEY=VALUE</code>.</td><td><code>sandbox/tools/docker.py:29-30</code></td><td><code>--env-file</code> or stdin.</td></tr>
 <tr><td><span class="tag t-high">high</span></td><td>Container runs as root, with no CPU/memory limit and no network policy. Chromium runs with <code>--no-sandbox</code>. One shared, long-lived named container, so concurrent runs collide and state leaks between repos.</td><td><code>docker.py:9,79</code>, <code>render.py:97</code>, <code>lighthouse.py:79</code></td><td><code>--rm</code>, unique name, non-root, <code>--cpus/--memory</code>, per run.</td></tr>
@@ -754,7 +754,7 @@ ISSUE = {"id":"iss_soft404", "severity":"high", "scope":"site|route:r_about",
 <section id="method">
 <h2>19. Method &amp; caveats</h2>
 <ul>
-  <li>Five read-only audit passes ran in parallel on the repo at commit <code>f958bdf</code> plus the uncommitted <code>src/seo_agents/onpage/</code>. PR #8 (branch <code>seo-agents/onpage-reports</code>, commits <code>71b3d3f</code>, <code>cacb945</code>) was checked out locally and compared with the client source and the live site (curl, 2 Nov 2026).</li>
+  <li>Five read-only audit passes ran in parallel on the repo at commit <code>f958bdf</code> plus the uncommitted <code>src/seo_agents/seo_optimization/</code>. PR #8 (branch <code>seo-agents/onpage-reports</code>, commits <code>71b3d3f</code>, <code>cacb945</code>) was checked out locally and compared with the client source and the live site (curl, 2 Nov 2026).</li>
   <li>Items tagged <span class="tag t-ok">verified</span> were reproduced with small probe scripts against the real functions or a minimal fixture repo. Line numbers come from the audited revision and will drift.</li>
   <li><strong>Not executed:</strong> the full pipeline, Docker, Lighthouse and builds. Runtime CLI flag claims (for example <code>next start --host</code>, the pnpm <code>--</code> forwarding) are from tool documentation and marked as such. Cost-reduction numbers are estimates.</li>
   <li>No files in the repo or PR were modified, apart from writing this report.</li>

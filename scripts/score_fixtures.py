@@ -1,4 +1,4 @@
-"""Score the site model against the golden fixtures in tests/fixtures/sites/.
+"""Score the codebase-exploration site model against the golden fixtures in tests/fixtures/sites/.
 
 Each fixture is a tiny repository for one framework plus `expected.json`
 (statically determinable truth). The scorer runs `explore_site(render=False)` on
@@ -265,7 +265,7 @@ def fixture_names():
 
 def load_explore():
     sys.path.insert(0, str(ROOT / 'src'))
-    from seo_agents.repo_analysis.site_model.site_model_builder import explore_site
+    from seo_agents.codebase_exploration.site_model.site_model_builder import explore_site
     return explore_site
 
 
@@ -340,7 +340,7 @@ def main(argv=None):
     parser.add_argument('--fixture', action='append', help='Score only this fixture (repeatable)')
     parser.add_argument('--json', type=Path, help='Write full results JSON here')
     parser.add_argument('--misses', action='store_true', help='Print every miss')
-    parser.add_argument('--allow-llm', action='store_true', help='Let gap workers call the configured model (not hermetic)')
+    parser.add_argument('--allow-llm', action='store_true', help='Let LLM gap resolution (LlmGapResolver) call the configured model (not hermetic)')
     args = parser.parse_args(argv)
     results, summary = run(args.fixture, allow_llm=args.allow_llm)
     print_table(results, summary)

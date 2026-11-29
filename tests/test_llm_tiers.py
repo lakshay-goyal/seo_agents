@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from seo_agents import llm
+from seo_agents.external_service_clients import openrouter_llm as llm
 
 
 class TierTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class TierTests(unittest.TestCase):
     def test_global_none_effort_never_weakens_mid_or_escalation(self):
         with patch.dict(os.environ, {'OPENROUTER_REASONING_EFFORT': 'none'}, clear=True):
             self.assertEqual(llm.reasoning_effort_for('mid', 'anthropic/claude-sonnet-5.5'), 'default')
-            self.assertEqual(llm.reasoning_effort_for('small', llm.DEFAULT_MODEL), 'none')
+            self.assertEqual(llm.reasoning_effort_for('small', llm.DEFAULT_OPENROUTER_MODEL), 'none')
             self.assertEqual(llm.reasoning_effort_for('haiku', 'h', escalation=True), 'low')
         with patch.dict(os.environ, {'OPENROUTER_MID_REASONING_EFFORT': 'high'}, clear=True):
             self.assertEqual(llm.reasoning_effort_for('mid', 'm'), 'high')

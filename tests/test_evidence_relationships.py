@@ -3,9 +3,9 @@
 import json
 import unittest
 
-from seo_agents.repo_analysis.tools.parsing.source_context import SourceHTML
-from seo_agents.repo_analysis.evidence.evidence_bundle import query_evidence, source_relationships
-from seo_agents.repo_analysis.tools.http.runtime_observation import observe_runtime
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.source_context import SourceHTML
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.evidence_bundle import query_evidence, source_relationships
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.runtime_observer import observe_runtime
 
 
 class EvidenceRelationshipsTests(unittest.TestCase):

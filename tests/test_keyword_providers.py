@@ -11,14 +11,15 @@ from unittest import mock
 
 import httpx
 
-from seo_agents.keyword_research.contracts import KeywordKind, Market, PageBrief, SerpResult, Source, Tail
-from seo_agents.keyword_research.providers import metrics_compute as mc
-from seo_agents.keyword_research.providers.dataforseo import DataForSEOClient
-from seo_agents.keyword_research.providers.google_ads import GoogleAdsClient
-from seo_agents.keyword_research.providers.http_cache import HttpTransport, JsonCache
-from seo_agents.keyword_research.providers.questions import AutocompleteQuestions
-from seo_agents.keyword_research.providers.research_toolkit import ProviderResearchToolkit
-from seo_agents.keyword_research.providers.search_console import SearchConsoleClient
+from seo_agents.keyword_research.keyword_domain_models import KeywordKind, Market, PageBrief, SerpResult, Source, Tail
+from seo_agents.keyword_research.keyword_data_collection import derived_keyword_metrics
+from seo_agents.external_service_clients.keyword_data_apis.dataforseo_client import DataForSEOClient
+from seo_agents.external_service_clients.keyword_data_apis.google_ads_keyword_planner_client import GoogleAdsKeywordPlannerClient
+from seo_agents.external_service_clients.keyword_data_apis.cached_http_transport import HttpTransport, keyword_provider_cache_from_env
+from seo_agents.shared.workflow_support.json_file_cache import JsonFileCache
+from seo_agents.external_service_clients.keyword_data_apis.google_autocomplete_questions_client import GoogleAutocompleteQuestionsClient
+from seo_agents.keyword_research.keyword_data_collection.keyword_data_aggregator import KeywordDataAggregator
+from seo_agents.external_service_clients.keyword_data_apis.google_search_console_client import GoogleSearchConsoleClient
 
 MARKET = Market()
 
@@ -143,13 +144,13 @@ def transport(recorder, cache=None):
 def toolkit(recorder, *, ads=False, gsc=False, autocomplete=False, enrich_serp=True):
     t = transport(recorder)
     with redirect_stdout(io.StringIO()):
-        return ProviderResearchToolkit(
+        return KeywordDataAggregator(
             dataforseo=DataForSEOClient('login', 'secret-pass', t),
-            google_ads=GoogleAdsClient(t, developer_token='dev', client_id='cid', client_secret='cs', refresh_token='rt',
+            google_ads=GoogleAdsKeywordPlannerClient(t, developer_token='dev', client_id='cid', client_secret='cs', refresh_token='rt',
                                        customer_id='123-456-7890') if ads else None,
-            search_console=SearchConsoleClient(t, client_id='c', client_secret='s', refresh_token='r',
+            search_console=GoogleSearchConsoleClient(t, client_id='c', client_secret='s', refresh_token='r',
                                                site_url='sc-domain:mysite.com') if gsc else None,
-            autocomplete=AutocompleteQuestions(t, sleep=lambda s: None) if autocomplete else None,
+            autocomplete=GoogleAutocompleteQuestionsClient(t, sleep=lambda s: None) if autocomplete else None,
             enrich_serp=enrich_serp)
 
 
@@ -256,7 +257,7 @@ class AvailabilityTests(unittest.TestCase):
         env = {'SEO_KEYWORD_AUTOCOMPLETE': '0', 'SEO_KEYWORD_CACHE': '0'}
         out = io.StringIO()
         with mock.patch.dict('os.environ', env, clear=True), redirect_stdout(out):
-            kit = ProviderResearchToolkit.from_env(transport(Recorder()))
+            kit = KeywordDataAggregator.from_env(transport(Recorder()))
             self.assertEqual(kit.available_providers(), [])
             self.assertEqual(kit.enrich(['x y z'], MARKET)['x y z'].metrics, {})
             self.assertEqual(kit.competitor_keywords('https://a.com/x', MARKET), [])
@@ -267,7 +268,7 @@ class AvailabilityTests(unittest.TestCase):
         env = {'DATAFORSEO_LOGIN': 'l', 'DATAFORSEO_PASSWORD': 'p', 'GSC_CLIENT_ID': 'c', 'GSC_CLIENT_SECRET': 's',
                'GSC_REFRESH_TOKEN': 'r', 'GSC_SITE_URL': 'https://mysite.com/'}
         with mock.patch.dict('os.environ', env, clear=True), redirect_stdout(io.StringIO()):
-            kit = ProviderResearchToolkit.from_env(transport(Recorder()))
+            kit = KeywordDataAggregator.from_env(transport(Recorder()))
         self.assertEqual(kit.available_providers(), ['dataforseo', 'gsc', 'google_trends', 'autocomplete'])
 
 
@@ -317,51 +318,51 @@ class ComputeTests(unittest.TestCase):
     def test_trend_directions(self):
         def rows(values):
             return [{'year': 2025, 'month': i + 1, 'volume': v} for i, v in enumerate(values)]
-        self.assertEqual(mc.trend_direction(rows([100] * 12)), 'stable')
-        self.assertEqual(mc.trend_direction(rows(range(100, 220, 10))), 'rising')
-        self.assertEqual(mc.trend_direction(rows(range(220, 100, -10))), 'declining')
+        self.assertEqual(derived_keyword_metrics.trend_direction(rows([100] * 12)), 'stable')
+        self.assertEqual(derived_keyword_metrics.trend_direction(rows(range(100, 220, 10))), 'rising')
+        self.assertEqual(derived_keyword_metrics.trend_direction(rows(range(220, 100, -10))), 'declining')
         seasonal = rows([50, 50, 50, 50, 50, 300, 320, 50, 50, 50, 50, 50])
-        self.assertEqual(mc.trend_analysis(seasonal), ('seasonal', [6, 7]))
-        self.assertIsNone(mc.trend_direction(rows([10, 20])))              # too few points -> unknown
-        self.assertIsNone(mc.trend_direction(rows([None] * 12)))
-        self.assertIsNone(mc.trend_direction(rows([0] * 12)))
+        self.assertEqual(derived_keyword_metrics.trend_analysis(seasonal), ('seasonal', [6, 7]))
+        self.assertIsNone(derived_keyword_metrics.trend_direction(rows([10, 20])))              # too few points -> unknown
+        self.assertIsNone(derived_keyword_metrics.trend_direction(rows([None] * 12)))
+        self.assertIsNone(derived_keyword_metrics.trend_direction(rows([0] * 12)))
 
     def test_click_opportunity(self):
-        self.assertEqual(mc.click_opportunity([]), 1.0)
-        self.assertIsNone(mc.click_opportunity(None))
-        self.assertEqual(mc.click_opportunity(['ai_overview', 'featured_snippet', 'paid', 'shopping', 'local_pack',
+        self.assertEqual(derived_keyword_metrics.click_opportunity([]), 1.0)
+        self.assertIsNone(derived_keyword_metrics.click_opportunity(None))
+        self.assertEqual(derived_keyword_metrics.click_opportunity(['ai_overview', 'featured_snippet', 'paid', 'shopping', 'local_pack',
                                                'knowledge_graph', 'video']), 0.0)
-        self.assertEqual(mc.click_opportunity(['video', 'video']), 0.95)
+        self.assertEqual(derived_keyword_metrics.click_opportunity(['video', 'video']), 0.95)
 
     def test_authority_share(self):
         results = [SerpResult(i + 1, 'https://' + d + '/x', d, 't', 'organic')
                    for i, d in enumerate(['en.wikipedia.org', 'irs.gov', 'shop.com', 'blog.io'])]
-        self.assertEqual(mc.serp_authority_share(results), 0.5)
-        self.assertIsNone(mc.serp_authority_share([]))
+        self.assertEqual(derived_keyword_metrics.serp_authority_share(results), 0.5)
+        self.assertIsNone(derived_keyword_metrics.serp_authority_share([]))
 
     def test_content_alignment(self):
-        self.assertEqual(mc.content_alignment('trail running shoes for flat feet', PAGE), 1.0)
-        partial = mc.content_alignment('waterproof trail shoes', PAGE)
+        self.assertEqual(derived_keyword_metrics.content_alignment('trail running shoes for flat feet', PAGE), 1.0)
+        partial = derived_keyword_metrics.content_alignment('waterproof trail shoes', PAGE)
         self.assertAlmostEqual(partial, round(2 / 3, 3))
-        self.assertAlmostEqual(mc.content_alignment('rocky paths', PAGE), 0.4)
-        self.assertEqual(mc.content_alignment('arch support', PAGE), 0.7)
-        self.assertEqual(mc.content_alignment('kayak paddles', PAGE), 0.0)
-        self.assertIsNone(mc.content_alignment('x', None))
+        self.assertAlmostEqual(derived_keyword_metrics.content_alignment('rocky paths', PAGE), 0.4)
+        self.assertEqual(derived_keyword_metrics.content_alignment('arch support', PAGE), 0.7)
+        self.assertEqual(derived_keyword_metrics.content_alignment('kayak paddles', PAGE), 0.0)
+        self.assertIsNone(derived_keyword_metrics.content_alignment('x', None))
 
     def test_page_type_guess(self):
-        self.assertEqual(mc.page_type_guess('https://a.com/'), 'home')
-        self.assertEqual(mc.page_type_guess('https://a.com/products/x-1'), 'product')
-        self.assertEqual(mc.page_type_guess('https://a.com/collections/shoes'), 'category')
-        self.assertEqual(mc.page_type_guess('https://a.com/blog/how-to'), 'article')
-        self.assertEqual(mc.page_type_guess('https://www.reddit.com/r/x'), 'forum')
-        self.assertEqual(mc.page_type_guess('https://a.com/bmi-calculator'), 'tool')
+        self.assertEqual(derived_keyword_metrics.serp_page_type_guess('https://a.com/'), 'home')
+        self.assertEqual(derived_keyword_metrics.serp_page_type_guess('https://a.com/products/x-1'), 'product')
+        self.assertEqual(derived_keyword_metrics.serp_page_type_guess('https://a.com/collections/shoes'), 'category')
+        self.assertEqual(derived_keyword_metrics.serp_page_type_guess('https://a.com/blog/how-to'), 'article')
+        self.assertEqual(derived_keyword_metrics.serp_page_type_guess('https://www.reddit.com/r/x'), 'forum')
+        self.assertEqual(derived_keyword_metrics.serp_page_type_guess('https://a.com/bmi-calculator'), 'tool')
 
 
 class CacheTests(unittest.TestCase):
     def test_cache_hit_skips_network_and_cost(self):
         with tempfile.TemporaryDirectory() as tmp:
             rec = Recorder()
-            client = DataForSEOClient('l', 'p', transport(rec, JsonCache(tmp, ttl_days=14)))
+            client = DataForSEOClient('l', 'p', transport(rec, JsonFileCache(tmp, ttl_days=14)))
             with redirect_stdout(io.StringIO()):
                 first = client.keyword_overview(['trail running shoes for flat feet'], MARKET)
                 second = client.keyword_overview(['trail running shoes for flat feet'], MARKET)
@@ -370,14 +371,14 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(client.calls, 1)
             self.assertAlmostEqual(client.spent, 0.01)
             # Expired entries are refetched; disabled cache never stores.
-            expired = DataForSEOClient('l', 'p', transport(rec, JsonCache(tmp, ttl_days=0)))
+            expired = DataForSEOClient('l', 'p', transport(rec, JsonFileCache(tmp, ttl_days=0)))
             with redirect_stdout(io.StringIO()):
                 expired.keyword_overview(['trail running shoes for flat feet'], MARKET)
             self.assertEqual(len(rec.requests), 2)
 
     def test_cache_files_hold_no_credentials(self):
         with tempfile.TemporaryDirectory() as tmp:
-            client = DataForSEOClient('login-user', 'secret-pass', transport(Recorder(), JsonCache(tmp)))
+            client = DataForSEOClient('login-user', 'secret-pass', transport(Recorder(), JsonFileCache(tmp)))
             with redirect_stdout(io.StringIO()):
                 client.keyword_overview(['a b c'], MARKET)
             import pathlib
@@ -387,7 +388,7 @@ class CacheTests(unittest.TestCase):
 
     def test_cache_env(self):
         with mock.patch.dict('os.environ', {'SEO_KEYWORD_CACHE': '0', 'SEO_KEYWORD_CACHE_TTL_DAYS': '3'}):
-            cache = JsonCache.from_env()
+            cache = keyword_provider_cache_from_env()
         self.assertFalse(cache.enabled)
         self.assertEqual(cache.ttl_seconds, 3 * 86400)
 

@@ -8,13 +8,19 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from seo_agents.keyword_research.contracts import (SCHEMA_VERSION, BusinessProfile, Decision, Intent, JudgeVerdict,
-                                                   KeywordCandidate, KeywordEvidence, KeywordKind, Metric, Provenance,
-                                                   RejectionCode, ResearchTargets, Source, Tail)
-from seo_agents.keyword_research.keyword_research import KeywordResearchConfigError, KeywordResearchWorkflow, needs_for
+from seo_agents.keyword_research.keyword_domain_models import (KEYWORD_RESEARCH_SCHEMA_VERSION, BusinessProfile,
+                                                               Decision, Intent, JudgeVerdict, KeywordCandidate,
+                                                               KeywordEvidence, KeywordKind, Metric, PageBrief,
+                                                               Provenance, RejectionCode, ResearchTargets, Source, Tail)
+from seo_agents.keyword_research.keyword_research_nodes.expand_keyword_candidates_node import ExpandKeywordCandidatesNode
+from seo_agents.keyword_research.keyword_research_nodes.finish_page_loop_node import FinishPageLoopNode
+from seo_agents.keyword_research.keyword_research_settings import KeywordResearchConfigError
+from seo_agents.keyword_research.keyword_research_state import needs_for
+from seo_agents.keyword_research.keyword_research_workflow import KeywordResearchWorkflow
 
 FIXTURE = Path(__file__).parent / 'fixtures' / 'onpage' / 'vite-spa' / 'seo_reports'
 HOME, ABOUT = 'p_42099b4af0', 'p_69bbc6be2c'
@@ -232,7 +238,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn(loser['mapped_page_url'], loser['rejection_reasons'])
 
         data = json.loads((self.out / 'keyword_map.json').read_text())
-        self.assertEqual(data['schema'], SCHEMA_VERSION)
+        self.assertEqual(data['schema'], KEYWORD_RESEARCH_SCHEMA_VERSION)
         self.assertEqual(set(data), {'schema', 'market', 'business', 'generated_at', 'filters', 'pages'})
         self.assertEqual(set(data['pages']), {HOME, ABOUT})
         plan = data['pages'][HOME]
@@ -247,6 +253,14 @@ class EndToEndTests(unittest.TestCase):
         self.assertTrue((self.out / 'pages' / (HOME + '.json')).exists())
         self.assertTrue((self.out / 'summary.md').read_text().startswith('# Keyword research summary'))
 
+    def test_optional_capabilities_of_plain_components(self):
+        workflow = KeywordResearchWorkflow(FakeToolkit(), ScriptedGenerator(), RuleJudge())
+        # ScriptedGenerator is a plain KeywordGenerator: no research context, no last_meta, no costs
+        self.assertEqual(workflow.components.generator_extras(competitor_evidence={}, site_pages=[]), {})
+        self.assertEqual(workflow.components.jev_mode(), 'heuristic-no-jev')   # RuleJudge.mode (ReportsJevMode)
+        self.assertEqual(workflow.components.judge_filters(), {})
+        self.assertEqual(workflow.components.costs(), {})
+
     def test_degraded_mode_without_providers(self):
         generator = ScriptedGenerator({1: [cand('software engineer portfolio', KeywordKind.PRIMARY)]})
         state = run(generator, toolkit=FakeToolkit(providers=(), competitor=False), out=str(self.out))
@@ -254,6 +268,115 @@ class EndToEndTests(unittest.TestCase):
         self.assertTrue(summary['degraded'])
         self.assertIn('DEGRADED', (self.out / 'summary.md').read_text())
         self.assertEqual(summary['final_status'], {'review': 1})
+
+
+LONG = 'x' * 250
+
+
+class RaisingToolkit(FakeToolkit):
+    """Every provider call fails (competitor_keywords only for the first URL)."""
+
+    def enrich(self, keywords, market, *, page=None):
+        raise ValueError('enrich down ' + LONG)
+
+    def expand(self, seeds, market, *, limit=50):
+        raise RuntimeError('expand down')
+
+    def questions(self, seeds, market, *, limit=30):
+        raise KeyError('questions')
+
+    def competitor_urls(self, keywords, market, *, own_domain, limit=5):
+        return ['https://a.example/x', 'https://b.example/y']
+
+    def competitor_keywords(self, url, market, *, limit=100):
+        if url.startswith('https://a.'):
+            raise TimeoutError('slow ' + url)
+        return [cand('software engineer portfolio examples', source=Source.COMPETITOR_REVERSE)]
+
+    def page_queries(self, page_url, market):
+        raise ConnectionError('gsc down')
+
+    def compare_trends(self, keywords, market):
+        raise OSError('trends down ' + LONG)
+
+
+class NoCompetitorUrls(RaisingToolkit):
+    def competitor_urls(self, keywords, market, *, own_domain, limit=5):
+        raise ValueError('serp down')
+
+
+class ProviderErrorTests(unittest.TestCase):
+    """Provider failures are recorded with a fixed '<label>: <Type>: <message[:200]>' format, never fatal."""
+
+    TARGETS = ResearchTargets(primary=1, secondary=1, question=1, conversational=0, short_tail=0, max_iterations=2,
+                              candidates_per_iteration=10)
+
+    def errors_for(self, toolkit):
+        generator = ScriptedGenerator({1: [cand('software engineer portfolio', KeywordKind.PRIMARY)]})
+        with tempfile.TemporaryDirectory() as out:
+            state = run(generator, toolkit=toolkit, targets=self.TARGETS, out=out)
+        return state['competitors'][HOME]['errors'], state['written']['summary']['page_errors'][HOME], state
+
+    def test_error_strings_are_pinned(self):
+        enrich = 'enrich down ' + LONG
+        trends = 'trends down ' + LONG
+        competitor, page, state = self.errors_for(RaisingToolkit())
+        discovery = ['competitor_keywords https://a.example/x: TimeoutError: slow https://a.example/x',
+                     'page_queries: ConnectionError: gsc down',
+                     'enrich competitor keywords: ValueError: ' + enrich[:200]]
+        loop = ['expand: RuntimeError: expand down', "questions: KeyError: 'questions'",
+                'enrich: ValueError: ' + enrich[:200], 'compare_trends: OSError: ' + trends[:200]]
+        self.assertEqual(competitor, discovery)
+        self.assertEqual(page, discovery + loop + loop[:2])
+        self.assertEqual([c.keyword for c in state['competitors'][HOME]['keywords']],
+                         ['software engineer portfolio examples'])   # the second URL still counts
+
+        competitor, page, _ = self.errors_for(NoCompetitorUrls())
+        discovery = ['competitor_urls: ValueError: serp down', 'page_queries: ConnectionError: gsc down']
+        self.assertEqual(competitor, discovery)
+        self.assertEqual(page, discovery + loop + loop[:2])
+
+
+class ExpandingToolkit(FakeToolkit):
+    def expand(self, seeds, market, *, limit=50):
+        self.expand_call = (list(seeds), limit)
+        return [cand('cooking recipes'), cand('react portfolio projects')]
+
+
+class NodeTests(unittest.TestCase):
+    """Nodes run on their own: each receives only its collaborators, so no workflow or graph is needed."""
+
+    PAGE = PageBrief(page_id='p1', url='/portfolio', absolute_url='https://example.com/portfolio', page_type='home',
+                     title='Software engineer portfolio', description=None, headings=['React projects'], copy=[], images=[])
+
+    def test_wiring_both_graphs_builds_no_component(self):
+        class FactoryThatMustNotBeUsed:
+            def __getattr__(self, name):
+                raise AssertionError('a component was built while wiring the graphs: ' + name)
+        workflow = KeywordResearchWorkflow(component_factory=FactoryThatMustNotBeUsed())
+        workflow.build_graph()
+        workflow.build_page_loop()
+
+    def test_expand_fills_the_batch_with_the_most_relevant_pool_items(self):
+        toolkit = ExpandingToolkit()
+        node = ExpandKeywordCandidatesNode(SimpleNamespace(toolkit=toolkit), expand_limit=7, question_limit=3)
+        targets = ResearchTargets(primary=1, secondary=1, question=0, conversational=0, short_tail=0, max_iterations=5,
+                                  candidates_per_iteration=1)
+        update = node({'page': self.PAGE, 'market': None, 'needs': needs_for(targets, []), 'iteration': 2,
+                       'targets': targets, 'seeds': ['software engineer portfolio'], 'batch': [], 'pool': [], 'seen': set(),
+                       'fresh_accepts': []})
+        self.assertEqual(toolkit.expand_call, (['software engineer portfolio'], 7))
+        self.assertEqual([(c.keyword, c.page_id, c.iteration) for c in update['batch']],
+                         [('react portfolio projects', 'p1', 2)])
+        self.assertEqual([c.keyword for c in update['pool']], ['cooking recipes'])
+
+    def test_finish_records_never_judged_pool_items_as_unevaluated(self):
+        update = FinishPageLoopNode()({'targets': SMALL, 'records': [], 'iteration': 1, 'batch': [],
+                                       'pool': [cand('react developer portfolio site')]})
+        self.assertEqual(update['stop_reason'], 'no_new_candidates')
+        self.assertEqual(update['pool'], [])
+        self.assertEqual([(r.candidate.keyword, r.final_status) for r in update['records']],
+                         [('react developer portfolio site', 'unevaluated')])
 
 
 if __name__ == '__main__':

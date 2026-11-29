@@ -11,3 +11,6 @@ wheels/
 
 # Secrets — never commit
 .env
+
+# Agent run logs and evaluation reports copied out of the sandbox (one folder per run)
+seo_agent_runs/

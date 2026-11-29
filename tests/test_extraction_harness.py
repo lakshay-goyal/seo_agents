@@ -11,12 +11,14 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import PrivateAttr
 
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.category_extractor_agent import ExtractionPlan, run_exploration_agent, system_prompt
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.observation_verification import (ObservationValidationError, canonical, compact_index,
-                                                                          execute_script, validate_observations, verify_and_extract)
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import repository_tools
-from seo_agents.repo_analysis.tools.parsing.element_index import build_element_index
-from seo_agents.repo_analysis.tools.repository.repository_snapshot import snapshot_repository
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extractor import ExtractionPlan, run_exploration_agent, system_prompt
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.category_report_verification import (ObservationValidationError, canonical, validate_observations,
+                                                                          verify_and_extract)
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.sandboxed_script.compact_element_index_payload import compact_index
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.sandboxed_script.extraction_script_sandbox_runner import execute_script
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.repository_toolset import RepositoryToolset
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_index_builder import build_element_index
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import snapshot_repository
 
 try:
     from test_exploration_agents import ToolCallingModel, generated_script
@@ -111,7 +113,7 @@ class ExtractionHarnessTests(unittest.TestCase):
         second = copy.deepcopy(first)
         second['pages'][0]['blocks'].reverse()
         self.assertEqual(canonical(first), canonical(second))
-        with patch('seo_agents.repo_analysis.agents.legacy_llm_extractors.observation_verification.execute_script', side_effect=[first, second]):
+        with patch('seo_agents.codebase_exploration.deprecated_llm_category_extractors.category_report_verification.execute_script', side_effect=[first, second]):
             result = verify_and_extract('content', generated_script('content'), self.snapshot)
         self.assertIn('record_order', result['extraction'])
         lines = [(b['line'], b['source_id']) for b in result['pages'][0]['blocks']]
@@ -119,7 +121,7 @@ class ExtractionHarnessTests(unittest.TestCase):
 
     # ---- tools -----------------------------------------------------------
     def test_compact_tool_surface(self):
-        tools = {t.name: t for t in repository_tools(self.snapshot, routes=[{'url': '/', 'template': 'index.html'}])}
+        tools = {t.name: t for t in RepositoryToolset(self.snapshot, routes=[{'url': '/', 'template': 'index.html'}]).as_langchain_tools()}
         read = tools['read'].invoke({'path': 'sections/main-product.liquid', 'start_line': 2, 'end_line': 3})
         self.assertEqual(read['text'], '2| <h1>{{ product.title }}</h1>\n3| <h2>Details</h2>')
         found = tools['grep'].invoke({'pattern': r'<h\d>', 'regex': True, 'glob': '*.liquid'})
@@ -138,7 +140,7 @@ class ExtractionHarnessTests(unittest.TestCase):
     def test_draft_tools_edit_and_test_without_spending_an_attempt(self):
         draft = {'extractor.py': ''}
         tester = Mock(return_value={'status': 'passed', 'pages': 1})
-        tools = {t.name: t for t in repository_tools(self.snapshot, draft=draft, tester=tester)}
+        tools = {t.name: t for t in RepositoryToolset(self.snapshot, draft=draft, tester=tester).as_langchain_tools()}
         self.assertIn('error', tools['write_file'].invoke({'path': '/etc/passwd', 'content': 'x'}))
         tools['write_file'].invoke({'path': 'extractor.py', 'content': 'def extract(files, assets):\n    return 1\n'})
         self.assertIn('error', tools['edit_file'].invoke({'path': 'extractor.py', 'old': 'missing', 'new': 'x'}))
@@ -204,7 +206,7 @@ class ExtractionHarnessTests(unittest.TestCase):
             from langchain.agents import create_agent
             return create_agent(**kwargs)
         model = ToolCallingModel(source=generated_script('content'))
-        with patch('seo_agents.repo_analysis.agents.legacy_llm_extractors.category_extractor_agent.create_agent', side_effect=factory):
+        with patch('seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extractor.create_agent', side_effect=factory):
             run_exploration_agent('content', snapshot=self.snapshot, model=model, max_discovery_rounds=5)
         self.assertEqual(captured['system_prompt'], prompt)
 

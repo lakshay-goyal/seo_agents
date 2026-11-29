@@ -1,4 +1,4 @@
-"""Offline benchmark of the site model (not the legacy LLM extractors) over the golden fixtures.
+"""Offline benchmark of the codebase-exploration site model (not the deprecated LLM extractors) over the golden fixtures.
 
 Per fixture: wall time per stage (snapshot, fingerprint, element index, URL manifest, full source-only
 site model), URL count, output size in bytes and an approximate token count (bytes / 4). Hermetic: no model
@@ -35,11 +35,11 @@ def timed(fn, *args, **kwargs):
 
 
 def bench_fixture(name, repeats):
-    from seo_agents.repo_analysis.site_model.site_model_builder import explore_site
-    from seo_agents.repo_analysis.tools.parsing.element_index import build_element_index
-    from seo_agents.repo_analysis.tools.repository.framework_detection import detect_frameworks
-    from seo_agents.repo_analysis.tools.repository.repository_snapshot import snapshot_repository
-    from seo_agents.repo_analysis.site_model.url_manifest import build_manifest
+    from seo_agents.codebase_exploration.site_model.site_model_builder import explore_site
+    from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_index_builder import build_element_index
+    from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.framework_detection import detect_frameworks
+    from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import snapshot_repository
+    from seo_agents.codebase_exploration.site_model.url_manifest import build_manifest
     stages = {key: [] for key in ('snapshot', 'fingerprint', 'element_index', 'url_manifest', 'site_model')}
     result = {'fixture': name}
     with tempfile.TemporaryDirectory() as temp:

@@ -1,4 +1,4 @@
-"""KeywordOutputWriter: CSV rows for every record (unknown = blank, reasons kept, quoting), keyword_map.json shape."""
+"""KeywordReportWriter: CSV rows for every record (unknown = blank, reasons kept, quoting), keyword_map.json shape."""
 
 import csv
 import json
@@ -6,12 +6,14 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from seo_agents.keyword_research.contracts import (SCHEMA_VERSION, BusinessProfile, Decision, Intent, JudgeVerdict,
-                                                   KeywordCandidate, KeywordEvidence, KeywordKind, KeywordRecord, Market,
-                                                   Metric, PageBrief, PageKeywordPlan, Provenance, RejectionCode,
-                                                   ResearchTargets, SerpSnapshot, Source, Tail)
-from seo_agents.keyword_research.mapping.keyword_mapper import MappingResult
-from seo_agents.keyword_research.output.keyword_output_writer import KeywordOutputWriter
+from seo_agents.keyword_research.keyword_domain_models import (KEYWORD_RESEARCH_SCHEMA_VERSION, BusinessProfile,
+                                                               Decision, Intent, JudgeVerdict, KeywordCandidate,
+                                                               KeywordEvidence, KeywordKind, KeywordRecord, Market,
+                                                               Metric, PageBrief, PageKeywordPlan, Provenance,
+                                                               RejectionCode, ResearchTargets, SerpSnapshot, Source,
+                                                               Tail)
+from seo_agents.keyword_research.keyword_page_assignment.keyword_to_page_assigner import MappingResult
+from seo_agents.keyword_research.keyword_report_output.keyword_report_writer import KeywordReportWriter
 
 PROV = Provenance('dataforseo', 'keywords_data', '2026-11-01T10:00:00+00:00')
 ADS = Provenance('google_ads', 'ideas', '2026-11-02T10:00:00+00:00')
@@ -52,7 +54,7 @@ class WriterTests(unittest.TestCase):
             'mapping': MappingResult(plans={'p1': plan}, records=[accepted, rejected, pending], filters={'x': 1}),
             'providers': ['dataforseo', 'google_ads'], 'jev_mode': 'jev', 'page_results': {'p1': {'stop_reason': 'quota_met'}},
         }
-        self.written = KeywordOutputWriter().write(self.out, self.state)
+        self.written = KeywordReportWriter().write(self.out, self.state)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -88,7 +90,7 @@ class WriterTests(unittest.TestCase):
 
     def test_keyword_map_shape(self):
         data = json.loads((self.out / 'keyword_map.json').read_text(encoding='utf-8'))
-        self.assertEqual(data['schema'], SCHEMA_VERSION)
+        self.assertEqual(data['schema'], KEYWORD_RESEARCH_SCHEMA_VERSION)
         self.assertEqual(set(data), {'schema', 'market', 'business', 'generated_at', 'filters', 'pages'})
         self.assertEqual(data['pages']['p1']['intent'], 'commercial')
         self.assertEqual(data['pages']['p1']['primary'], 'crm pricing')

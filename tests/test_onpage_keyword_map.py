@@ -10,16 +10,19 @@ import shutil
 import tempfile
 import unittest
 
-from seo_agents.onpage.changes import change_operations as ops
-from seo_agents.onpage.checks.fact_check_freshness_check import check_fact_check
-from seo_agents.onpage.checks.page_plan_check import check_questions
-from seo_agents.onpage.onpage_analysis import run_onpage
-from seo_agents.onpage.content.content_studio import ArticleStudio
+from seo_agents.seo_optimization.change_proposals import change_operations
+from seo_agents.seo_optimization.change_proposals.page_change_proposals import PageChangeProposals
+from seo_agents.seo_optimization.seo_check_framework.page_context import PageContext
+from seo_agents.seo_optimization.quality_assurance_checks.fact_check_freshness_check import check_fact_check
+from seo_agents.seo_optimization.on_page_seo_checks.page_plan_check import check_questions
+from seo_agents.seo_optimization.seo_optimization_workflow import run_seo_optimization
+from seo_agents.seo_optimization.new_article_generation.article_generation_pipeline import ArticleGenerationPipeline
 from test_onpage import OFFLINE_RESEARCH
-from seo_agents.onpage.page_context.page_context_builder import PageContextBuilder
-from seo_agents.onpage.reports.exploration_reports import ExplorationReportsLoader
-from seo_agents.onpage.validation import content_validators as v
-from seo_agents.onpage.writer.content_writer import ContentWriter, load_skill
+from seo_agents.exploration_report_reader.page_context_builder import PageContextBuilder
+from seo_agents.exploration_report_reader.exploration_reports_loader import ExplorationReportsLoader
+from seo_agents.seo_optimization.content_validation import keyword_coverage_checks
+from seo_agents.seo_optimization.content_validation import keyword_density
+from seo_agents.seo_optimization.llm_content_writer.content_writer import ContentWriter, load_onpage_skill_prompt
 
 from test_onpage import ABOUT, BRAND, FIXTURE, HOME, all_changes, plan_answers, run_fixture, text_of
 
@@ -154,17 +157,17 @@ class KeywordMapLoadingTest(unittest.TestCase):
 class KeywordValidatorsTest(unittest.TestCase):
     def test_primary_must_be_in_title(self):
         with self.assertRaises(ValueError):
-            v.primary_in('Lakshay Goyal, Software Engineer for Web and Mobile', PRIMARY, 'title')
-        v.primary_in('Lakshay Goyal, Software Engineer at Testsigma', PRIMARY, 'title')
-        v.primary_in('Testsigma software engineers', PRIMARY, 'title')  # word order / plural may vary
+            keyword_coverage_checks.primary_in('Lakshay Goyal, Software Engineer for Web and Mobile', PRIMARY, 'title')
+        keyword_coverage_checks.primary_in('Lakshay Goyal, Software Engineer at Testsigma', PRIMARY, 'title')
+        keyword_coverage_checks.primary_in('Testsigma software engineers', PRIMARY, 'title')  # word order / plural may vary
 
     def test_keyword_stuffing_caps(self):
         with self.assertRaises(ValueError):
-            v.keyword_caps('Lakshay Goyal projects and more lakshay goyal projects', ['lakshay goyal projects'], name='title', short=True)
+            keyword_density.keyword_caps('Lakshay Goyal projects and more lakshay goyal projects', ['lakshay goyal projects'], name='title', short=True)
         body = ' '.join(['Lakshay Goyal projects are built for the web.'] * 6)
         with self.assertRaises(ValueError):
-            v.keyword_caps(body, ['lakshay goyal projects'], name='body')
-        v.keyword_caps('Lakshay Goyal projects ship to the web.', ['lakshay goyal projects'], name='title', short=True)
+            keyword_density.keyword_caps(body, ['lakshay goyal projects'], name='body')
+        keyword_density.keyword_caps('Lakshay Goyal projects ship to the web.', ['lakshay goyal projects'], name='title', short=True)
 
     def test_uncovered_question_is_rejected(self):
         tmp, root = copy_fixture(with_map=True)
@@ -179,7 +182,7 @@ class KeywordValidatorsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'words'):
             check_questions(short, keywords, ctx, {}, [BRAND])
         # A brand-only overlap ("Lakshay Goyal, Software Engineer") never counts as covering the question.
-        self.assertFalse(v.covers_question(QUESTION, 'Lakshay Goyal, Software Engineer', ignore=[BRAND]))
+        self.assertFalse(keyword_coverage_checks.covers_question(QUESTION, 'Lakshay Goyal, Software Engineer', ignore=[BRAND]))
         ok = {'sections': [{'heading': QUESTION, 'blocks': [{'tag': 'p', 'text': PROJECTS_ANSWER}]}], 'faq': [], 'outline': []}
         self.assertEqual(check_questions(ok, keywords, ctx, {}, [BRAND]), {QUESTION: 'sections[0]'})
         declared = {'sections': [], 'faq': [], 'outline': [], 'unanswerable': [{'question': QUESTION, 'needed': 'list of shipped projects'}]}
@@ -191,11 +194,11 @@ class KeywordValidatorsTest(unittest.TestCase):
             ctx = context(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        invented = ops.make_change(ctx, 'page_plan', 'content.section[0]', None,
+        invented = change_operations.make_change(ctx, 'page_plan', 'content.section[0]', None,
                                    {'heading': 'Awards', 'blocks': [{'tag': 'p', 'text': 'He won the Golden Widget award from '
                                                                      'Acme Corporation for enterprise migrations in Berlin.'}]},
                                    op='insert_node', target=None)
-        grounded = ops.make_change(ctx, 'page_plan', 'content.section[1]', None,
+        grounded = change_operations.make_change(ctx, 'page_plan', 'content.section[1]', None,
                                    {'heading': 'Projects', 'blocks': [{'tag': 'p', 'text': 'Unlovable builds web apps from a prompt. '
                                                                        'FOZO is a food ordering app for college campuses.'}]},
                                    op='insert_node', target=None)
@@ -203,18 +206,23 @@ class KeywordValidatorsTest(unittest.TestCase):
                  'page_plan': {'status': 'done', 'changes': [invented, grounded],
                                'data': {'direct_answer': 'Lakshay Goyal is a software engineer.'}}}
         res = check_fact_check(ctx, prior)
-        self.assertEqual(invented['status'], 'blocked')
-        self.assertEqual(invented['blocked_by'], 'fact_check')
-        self.assertTrue(invented['evidence']['fact_check']['unsupported_claims'])
-        self.assertNotEqual(grounded['status'], 'blocked')
+        self.assertEqual(invented['status'], 'needs_input')          # the fact check never edits the page plan's result
+        self.assertNotIn('blocked_by', invented)
+        prior['fact_check'] = res
+        proposals = PageChangeProposals.collect(PageContext.of(ctx, prior), ['page_plan', 'fact_check']).consolidated()
+        by_id = {c['id']: c for c in proposals.changes + proposals.changes_more}
+        self.assertEqual(by_id[invented['id']]['status'], 'blocked')
+        self.assertEqual(by_id[invented['id']]['blocked_by'], 'fact_check')
+        self.assertTrue(by_id[invented['id']]['evidence']['fact_check']['unsupported_claims'])
+        self.assertNotEqual(by_id[grounded['id']]['status'], 'blocked')
         self.assertEqual(res['data']['quality']['verdict'], 'fail')
         self.assertIn(invented['id'], res['data']['quality']['blocked_changes'])
         self.assertTrue(any(invented['id'] == i['change'] for i in res['client_inputs']))
 
     def test_page_plan_prompt_selects_keyword_principle(self):
-        plan, _ = load_skill('page-plan')
+        plan, _ = load_onpage_skill_prompt('page-plan')
         self.assertIn('## P10', plan)
-        self.assertNotIn('## P10', load_skill('search-intent')[0])  # principles stay per skill
+        self.assertNotIn('## P10', load_onpage_skill_prompt('search-intent')[0])  # principles stay per skill
 
 
 class KeywordMapGoldenTest(unittest.TestCase):
@@ -224,8 +232,8 @@ class KeywordMapGoldenTest(unittest.TestCase):
         cls.calls = []
         writer = ContentWriter(model_factory=lambda tier, label=None: FakeModel(cls.calls, tier), attempts=3)
         with redirect_stdout(io.StringIO()):
-            run_onpage(root, run_date='2026-11-02', writer=writer, only_pages=[HOME, ABOUT], research=OFFLINE_RESEARCH,
-                       studio=ArticleStudio(OFFLINE_RESEARCH, count=0))
+            run_seo_optimization(root, run_date='2026-11-02', writer=writer, only_pages=[HOME, ABOUT], research=OFFLINE_RESEARCH,
+                       studio=ArticleGenerationPipeline(OFFLINE_RESEARCH, count=0))
         out = root / 'onpage'
         cls.pages = {pid: json.loads((out / 'pages' / (pid + '.json')).read_text()) for pid in (HOME, ABOUT)}
         cls.index = json.loads((out / 'index.json').read_text())

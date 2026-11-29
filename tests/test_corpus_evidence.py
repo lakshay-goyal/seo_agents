@@ -9,15 +9,17 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from seo_agents.repo_analysis.tools.parsing.source_context import build_context
-from seo_agents.repo_analysis.tools.http.http_probe import probe
-from seo_agents.repo_analysis.tools.repository.repository_snapshot import snapshot_repository
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import encoded_size, repository_summary, repository_tools
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.observation_verification import execute_script
-from seo_agents.repo_analysis.evidence.evidence_bundle import build_evidence, query_evidence, resolve_destination
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.legacy_extraction_workflow import ExplorationIncomplete, run_legacy_extraction
-from seo_agents.repo_analysis.tools.http.runtime_observation import observe_runtime
-from seo_agents.repo_analysis.evidence.inspect_evidence_cli import main
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.source_context import build_source_context
+from seo_agents.codebase_exploration.live_site_measurement.http_probe import probe
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import snapshot_repository
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.repository_summary import repository_summary
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.repository_toolset import RepositoryToolset
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.tool_output_budget import encoded_size
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.sandboxed_script.extraction_script_sandbox_runner import execute_script
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.evidence_bundle import build_evidence, query_evidence, resolve_destination
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extraction_workflow import ExplorationIncomplete, run_llm_category_extraction
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.runtime_observer import observe_runtime
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.evidence_bundle.inspect_evidence_cli import main
 
 
 class CorpusEvidenceTests(unittest.TestCase):
@@ -38,7 +40,7 @@ class CorpusEvidenceTests(unittest.TestCase):
         return path
 
     def state(self):
-        return run_legacy_extraction(self.repo, mode='static')
+        return run_llm_category_extraction(self.repo, mode='static')
 
     def test_inventory_continues_after_capture_cap_and_records_real_exclusions(self):
         self.write('.vitepress/config.ts', 'export default {title: "Docs"}')
@@ -68,7 +70,7 @@ class CorpusEvidenceTests(unittest.TestCase):
     def test_non_json_numeric_constants_remain_errors_and_do_not_poison_export(self):
         self.write('invalid.json', '{"value":NaN}')
         self.write('schema.html', '<script type="application/ld+json">{"value":Infinity}</script>')
-        context = build_context(snapshot_repository(self.repo))
+        context = build_source_context(snapshot_repository(self.repo))
         self.assertTrue(any(r['file'] == 'invalid.json' for r in context['parse_errors']))
         self.assertEqual(next(r for r in context['records'] if r['kind'] == 'structured-data')['parse_status'], 'invalid-json')
         json.dumps(context, allow_nan=False)
@@ -78,7 +80,7 @@ class CorpusEvidenceTests(unittest.TestCase):
         self.write('src/layout.ts', 'import menu from "./menu.json"; export const data = fetch("https://cms.test/items");')
         self.write('structured.html', '<script type="application/ld+json">{"@type":</script>')
         self.write('sitemap.xml', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.test/orphan</loc></url></urlset>')
-        context = build_context(snapshot_repository(self.repo))
+        context = build_source_context(snapshot_repository(self.repo))
         pointer = next(r for r in context['records'] if r.get('pointer') == '/items/0/a~1b~0c')
         self.assertEqual(pointer['value'], 'Organic tea')
         dependency = next(r for r in context['records'] if r['kind'] == 'module-dependency')
@@ -91,8 +93,8 @@ class CorpusEvidenceTests(unittest.TestCase):
 
     def test_empty_context_query_exposes_filters_and_valid_kinds_for_recovery(self):
         snapshot = snapshot_repository(self.repo)
-        context = build_context(snapshot)
-        tools = {tool.name: tool for tool in repository_tools(snapshot, context=context)}
+        context = build_source_context(snapshot)
+        tools = {tool.name: tool for tool in RepositoryToolset(snapshot, context=context).as_langchain_tools()}
         result = tools['query_context'].invoke({'kind': 'unknown-eeat-kind', 'prefix': 'src/'})
         self.assertEqual(result['records'], [])
         self.assertEqual(result['kind'], 'unknown-eeat-kind')
@@ -104,8 +106,8 @@ class CorpusEvidenceTests(unittest.TestCase):
         self.write('long.txt', original)
         self.write('data.json', json.dumps({'body': 'Complete value ' * 3000}))
         snapshot = snapshot_repository(self.repo)
-        context = build_context(snapshot)
-        tools = {t.name: t for t in repository_tools(snapshot, context=context)}
+        context = build_source_context(snapshot)
+        tools = {t.name: t for t in RepositoryToolset(snapshot, context=context).as_langchain_tools()}
         parts, line, column = [], 1, 0
         for _ in range(100):
             result = tools['read_source'].invoke({'path': 'long.txt', 'start_line': line, 'start_column': column})
@@ -129,8 +131,8 @@ class CorpusEvidenceTests(unittest.TestCase):
         paths = [str(self.write(f'components/{i}.ts', f'export const value = {i};').relative_to(self.repo)) for i in range(8)]
         snapshot = snapshot_repository(self.repo)
         baseline_metrics, batch_metrics = {}, {}
-        baseline = {t.name: t for t in repository_tools(snapshot, metrics=baseline_metrics)}
-        batched = {t.name: t for t in repository_tools(snapshot, metrics=batch_metrics)}
+        baseline = {t.name: t for t in RepositoryToolset(snapshot, metrics=baseline_metrics).as_langchain_tools()}
+        batched = {t.name: t for t in RepositoryToolset(snapshot, metrics=batch_metrics).as_langchain_tools()}
         expected = [baseline['read_source'].invoke({'path': path})['lines'] for path in paths]
         result = batched['read_sources'].invoke({'paths': paths})
         self.assertEqual([row['lines'] for row in result['results']], expected)
@@ -146,7 +148,7 @@ class CorpusEvidenceTests(unittest.TestCase):
         self.assertLess(encoded_size(summary), encoded_size(old) // 10)
 
     def test_static_pipeline_parses_pages_once_and_preserves_ground_truth_content(self):
-        from seo_agents.repo_analysis.agents.legacy_llm_extractors.static_mode import static_inventory as inventory
+        from seo_agents.codebase_exploration.deprecated_llm_category_extractors.offline_react_extractor import static_inventory as inventory
         with patch.object(inventory, 'pages', wraps=inventory.pages) as pages:
             state = self.state()
         self.assertEqual(pages.call_count, 1)
@@ -206,7 +208,7 @@ class CorpusEvidenceTests(unittest.TestCase):
         response.__exit__ = Mock(return_value=False)
         opener = Mock()
         opener.open.return_value = response
-        with patch('seo_agents.repo_analysis.tools.http.http_probe.build_opener', return_value=opener):
+        with patch('seo_agents.codebase_exploration.live_site_measurement.http_probe.build_opener', return_value=opener):
             result = probe({'url': 'https://example.test/', 'timeout': 1, 'max_body_bytes': 100})
         self.assertEqual(result['status'], 'redirect-out-of-scope')
         self.assertEqual(opener.open.call_count, 1)
@@ -218,8 +220,8 @@ class CorpusEvidenceTests(unittest.TestCase):
         response.read.side_effect = [b'<', b'title>Runtime</title>']
         opener = Mock()
         opener.open.return_value = response
-        with patch('seo_agents.repo_analysis.tools.http.http_probe.build_opener', return_value=opener), patch(
-                'seo_agents.repo_analysis.tools.http.http_probe.time.perf_counter', side_effect=[0, 0.02, 0.035, 0.05]):
+        with patch('seo_agents.codebase_exploration.live_site_measurement.http_probe.build_opener', return_value=opener), patch(
+                'seo_agents.codebase_exploration.live_site_measurement.http_probe.time.perf_counter', side_effect=[0, 0.02, 0.035, 0.05]):
             result = probe({'url': 'https://example.test/', 'timeout': 1, 'max_body_bytes': 100})
         self.assertEqual(result['status'], 'success')
         self.assertEqual(result['request_to_headers_ms'], 20)
@@ -244,7 +246,7 @@ class CorpusEvidenceTests(unittest.TestCase):
         self.assertEqual(result['extraction']['script_access']['html_parsing'], {'calls': 1, 'cache_hits': 1})
 
     def test_interrupted_scan_resumes_completed_categories_and_rejects_changed_shared_source(self):
-        from seo_agents.repo_analysis.agents.legacy_llm_extractors.static_mode import static_inventory as inventory
+        from seo_agents.codebase_exploration.deprecated_llm_category_extractors.offline_react_extractor import static_inventory as inventory
         original = inventory.inventory
         def interrupt(repo, category, **kwargs):
             if category == 'metadata':
@@ -258,14 +260,14 @@ class CorpusEvidenceTests(unittest.TestCase):
         self.assertEqual(completed[0], 'urls')
         self.assertTrue(set(completed) <= {'urls', 'page_structure', 'internal_links', 'media'})
         with patch.object(inventory, 'inventory', wraps=original) as extract:
-            resumed = run_legacy_extraction(self.repo, mode='static', resume=checkpoint)
+            resumed = run_llm_category_extraction(self.repo, mode='static', resume=checkpoint)
         self.assertEqual({call.args[1] for call in extract.call_args_list},
                          {'urls', 'page_structure', 'internal_links', 'media', 'content', 'metadata', 'eeat'} - set(completed))
         self.assertEqual(len(extract.call_args_list), 7 - len(completed))
         self.assertEqual(len(resumed['artifacts']), 7)
         self.write('shared/layout.ts', 'export const changed = true;')
         with self.assertRaisesRegex(ValueError, 'identity changed'):
-            run_legacy_extraction(self.repo, mode='static', resume=resumed)
+            run_llm_category_extraction(self.repo, mode='static', resume=resumed)
 
     def test_read_only_cli_exports_json_and_queries_without_model_or_source(self):
         output = io.StringIO()
@@ -280,7 +282,7 @@ class CorpusEvidenceTests(unittest.TestCase):
     def test_oversized_route_record_advances_and_has_lossless_recovery(self):
         snapshot = snapshot_repository(self.repo)
         routes = [{'url': '/' + 'x' * 30000, 'template': 'index.html', 'is_dynamic': False}]
-        tools = {t.name: t for t in repository_tools(snapshot, routes=routes)}
+        tools = {t.name: t for t in RepositoryToolset(snapshot, routes=routes).as_langchain_tools()}
         result = tools['list_routes'].invoke({})
         self.assertTrue(result['records'][0]['oversized_record'])
         self.assertIsNone(result['next_offset'])
@@ -293,16 +295,16 @@ class CorpusEvidenceTests(unittest.TestCase):
         self.assertEqual(json.loads(''.join(chunks)), routes[0])
 
     def test_invalid_runtime_scope_is_rejected_before_model_work(self):
-        with patch('seo_agents.repo_analysis.agents.legacy_llm_extractors.category_extractor_agent.get_chat_model') as model:
+        with patch('seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extractor.get_chat_model') as model:
             with self.assertRaisesRegex(ValueError, 'HTTP'):
-                run_legacy_extraction(self.repo, mode='agent', site_url='file:///private/site')
+                run_llm_category_extraction(self.repo, mode='agent', site_url='file:///private/site')
             model.assert_not_called()
 
     def test_resume_does_not_claim_reuse_of_a_partial_capture(self):
-        with patch('seo_agents.repo_analysis.tools.repository.repository_snapshot.MAX_FILE_BYTES', 5):
+        with patch('seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot.MAX_FILE_BYTES', 5):
             state = self.state()
             with self.assertRaisesRegex(ValueError, 'partial source capture'):
-                run_legacy_extraction(self.repo, mode='static', resume=state)
+                run_llm_category_extraction(self.repo, mode='static', resume=state)
 
     def test_asset_only_repository_retains_inventory_and_pending_phases_without_model_work(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -310,7 +312,7 @@ class CorpusEvidenceTests(unittest.TestCase):
             snapshot = snapshot_repository(directory)
             self.assertEqual(snapshot['files'], {})
             output = io.StringIO()
-            with redirect_stdout(output), patch('seo_agents.repo_analysis.agents.legacy_llm_extractors.category_extractor_agent.get_chat_model') as model:
+            with redirect_stdout(output), patch('seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extractor.get_chat_model') as model:
                 self.assertEqual(main([directory, '--mode', 'agent']), 2)
                 model.assert_not_called()
             bundle = json.loads(output.getvalue())

@@ -1,8 +1,7 @@
-"""Small helpers shared by several agents, tools and workflows (one copy instead of one per module).
+"""Settings of the agent, read in one place (a bottom layer: imports nothing else from seo_agents).
 
-    step_logger.py     timestamped START/DONE lines and a heartbeat for long steps
-    state_reducers.py  LangGraph state reducers (merge dicts, keep the smallest crawl depth, merge per-page results)
-    json_parsing.py    turn a model reply (string, content parts or dict) into one JSON object
-    prompt_files.py    read `---` frontmatter + body from a SKILL.md / prompt file
-    env_settings.py    typed environment readers (flags, bounded integers)
+    config.py      every setting that is not a credential, with its value (an environment variable of the same name
+                   overrides it for one run), and the typed readers setting_text / setting_int / setting_flag ...
+    env_config.py  the credentials (API keys, tokens, passwords, account ids) read from the .env file at call time,
+                   one accessor per credential, plus the .env loading helpers of the stage command lines
 """

@@ -9,16 +9,16 @@ import re
 import tempfile
 import unittest
 
-from seo_agents.repo_analysis.repo_context.repo_context_builder import build_repo_context
-from seo_agents.repo_analysis.repo_analysis import explore_codebase
-from seo_agents.repo_analysis.tools.signal_profiles import signal_profile_runner as skill_runner
-from seo_agents.repo_analysis.tools.content.page_inventory import analyze_page_inventory
-from seo_agents.repo_analysis.tools.repository.repository_snapshot import snapshot_repository
-from seo_agents.repo_analysis.tools.routing.route_discovery import discover_routes
-from seo_agents.repo_analysis.tools.parsing.safe_xml_parser import XMLParseError, safe_xml_fromstring
-from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import (
+from seo_agents.codebase_exploration.exploration_report_writers.repo_context_writer import build_repo_context
+from seo_agents.codebase_exploration.codebase_exploration_workflow import run_seo_signal_collectors
+from seo_agents.codebase_exploration.source_code_analysis.signal_profiles import signal_profile_runner
+from seo_agents.codebase_exploration.source_code_analysis.page_content.page_inventory import analyze_page_inventory
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import snapshot_repository
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.signal_profile_route_discovery import discover_routes
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.safe_xml_parser import XMLParseError, safe_xml_fromstring
+from seo_agents.codebase_exploration.source_code_analysis.signal_profiles.signal_profile_runner import (
     PROFILES_DIR, ProfileError, load_signal_profiles, run_signal_profile, validate_profile)
-from seo_agents.repo_analysis.tools.repository.source_index import SourceIndex
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.source_index import SourceIndex
 
 
 def compile_signal(signal):
@@ -109,7 +109,7 @@ class SignalBehaviourTests(RepoTestCase):
     def test_truncation_is_reported_when_caps_hit(self):
         self.write('index.html', '<h2>What is green tea?</h2>\n' * 40)
         signal = run_signal_profile(self.index(), 'ai-search-readiness')['signals']['question-heading']
-        self.assertEqual(signal['count'], skill_runner.MAX_RECORDS_PER_FILE)
+        self.assertEqual(signal['count'], signal_profile_runner.MAX_RECORDS_PER_FILE)
         self.assertEqual(signal['total_matches'], 40)
         self.assertTrue(signal['truncated'])
         self.assertIn(signal['precision'], {'high', 'medium'})
@@ -200,7 +200,7 @@ class InventoryAndContextTests(RepoTestCase):
         self.write('index.html', '<html><head><title>Home</title></head><body><h1>Hello world</h1>\n' + '<p>line</p>\n' * 30 + '</body></html>')
         with redirect_stdout(io.StringIO()):
             index = self.index()
-            context = build_repo_context(index, explore_codebase(index), repo_path=self.repo)
+            context = build_repo_context(index, run_seo_signal_collectors(index), repo_path=self.repo)
         self.assertEqual(context['content_mode'], 'none')
         self.assertNotIn('content', context['files']['index.html'])
         self.assertNotIn('edit_guide', context)

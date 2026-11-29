@@ -5,18 +5,28 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from seo_agents.repo_analysis.agents.gap_workers import (gap_answer_validation, gap_result_applier, gap_task_builder, gap_task_prompts, gap_task_solver, route_adapter_learner)
-from seo_agents.repo_analysis.site_model.site_model_builder import explore_site, grounding_issue
-from seo_agents.repo_analysis.tools.routing.framework_route_adapters import spa_routes, wordpress_routes, shopify_routes, rails_routes
-from seo_agents.repo_analysis.tools.parsing.element_index import build_element_index, page_composition, resolve_module, load_aliases
-from seo_agents.repo_analysis.tools.repository.framework_detection import detect_frameworks
-from seo_agents.repo_analysis.site_model.url_manifest import build_manifest, normalize_path, pattern_regex
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_answer_validation
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_task_prompts
+from seo_agents.codebase_exploration.llm_gap_resolution import gap_task_solver
+from seo_agents.codebase_exploration.llm_gap_resolution import route_adapter_learner
+from seo_agents.codebase_exploration.site_model.site_model_assembly.edit_verification import grounding_issue
+from seo_agents.codebase_exploration.site_model.site_model_builder import explore_site
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.cms_theme_adapters import shopify_routes, wordpress_routes
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.declared_spa_router_adapters import spa_routes
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.server_framework_adapters import rails_routes
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.element_index_builder import build_element_index
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.module_and_template_resolution import load_aliases, resolve_module
+from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.page_composition import page_composition
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.framework_detection import detect_frameworks
+from seo_agents.codebase_exploration.site_model.url_manifest import build_manifest, normalize_path, pattern_regex
 
+FIXTURES = Path(__file__).parent / 'fixtures' / 'sites'
 ENV = {'SEO_GAP_WORKERS': '0', 'SEO_LIGHTHOUSE': '0', 'SEO_RENDER': '0', 'SEO_BUILD': '0', 'SEO_SITE_URL': '',
        'SEO_GAP_CACHE': '0', 'OPENROUTER_API_KEY': ''}
 
@@ -182,37 +192,55 @@ class SiteModelTests(unittest.TestCase):
         page = next(iter(self.explore()['pages'].values()))
         self.assertEqual([(h['text'], h['edit']['kind'], h['edit']['line']) for h in page['headings']], [('One', 'prop', 2), ('Two', 'prop', 3)])
 
-    def test_ambiguous_attribution_is_resolved_by_validated_gap_worker_with_retry(self):
+    def test_computed_head_value_is_explained_by_the_injected_model_provider(self):
+        shutil.copytree(FIXTURES / 'hugo', self.repo, dirs_exist_ok=True)   # post descriptions: {{ .Description }}
         calls = []
 
         class Model:
-            def __init__(self, tier):
-                self.tier = tier
+            """Answers explain_computed with the packet line that renders the field; rejects every other task kind."""
+
+            def __init__(self, tier, label):
+                self.tier, self.label = tier, label
 
             def invoke(self, messages):
-                calls.append((self.tier, 'rejected' in messages[1].content))
-                if len(calls) == 1:
-                    return SimpleNamespace(content='{"candidate": "c9", "edit_kind": "prop"}')  # invalid id -> fresh retry
-                return SimpleNamespace(content='{"candidate": "c2", "edit_kind": "literal", "reason": "page template"}')
-        page = {'id': 'p1', 'url': '/', 'template': 'a.html', 'kind': 'page', 'instance_status': 'static', 'eeat': [],
-                'head': {'title': {'value': 'Welcome', 'edit': {'kind': 'literal', 'file': 'b.html', 'line': 1}, 'confidence': 0.45,
-                                   'candidates': [], 'gap': 'attribution-ambiguous'},
-                         'description': {'value': None, 'edit': None}},
-                'headings': [], 'content': {'blocks': []}, 'keywords': {}}
-        gap = {'task': 'attribute_value', 'page_id': 'p1', 'url': '/', 'template': 'a.html', 'field': '/head/title', 'observed': 'Welcome',
-               'candidates': [{'id': 'c1', 'kind': 'literal', 'file': 'b.html', 'line': 1, 'snippet': '<title>Welcome</title>'},
-                              {'id': 'c2', 'kind': 'literal', 'file': 'a.html', 'line': 3, 'snippet': '<title>Welcome</title>'}]}
-        ctx = SimpleNamespace(files={'a.html': '', 'b.html': ''}, index={'refs': [], 'data': []})
-        with patch.object(gap_task_solver, 'default_factory', lambda tier, temperature=0, label=None: Model(tier)), \
-                patch.dict(os.environ, {'SEO_TOPIC_MAX_PAGES': '0', 'SEO_EEAT_MAX_PAGES': '0'}):
-            tasks = gap_task_builder.build_tasks([gap], [page], ctx, {'family': 'html'})
-            self.assertEqual([t['task'] for t in tasks], ['attribute_value'])
-            result = gap_task_solver.solve(tasks[0], 'html', model_factory=lambda tier, temperature=0, label=None: Model(tier))
-        self.assertTrue(gap_result_applier.apply(tasks[0], result, page, ctx))
-        self.assertEqual(calls, [('small', False), ('small', True)])
-        edit = page['head']['title']['edit']
-        self.assertEqual((edit['file'], edit['line'], edit['resolved_by']), ('a.html', 3, 'llm:small'))
-        self.assertNotIn('candidates', page['head']['title'])
+                calls.append((self.label, self.tier))
+                if self.label != 'explain_computed':
+                    return SimpleNamespace(content='{}')
+                packet = json.loads(messages[1].content)
+                marker = {'/head/title': '<title>', '/head/description': 'name="description"'}[packet['field']]
+                line = next(row for row in packet['lines'] if marker in row['code'])
+                return SimpleNamespace(content=json.dumps({'line_id': line['id'], 'origin': 'local', 'reason': 'base layout',
+                                                           'value_source': 'page front matter'}))
+        with patch.dict(os.environ, {'SEO_TOPIC_MAX_PAGES': '0', 'SEO_EEAT_MAX_PAGES': '0'}):
+            model = self.explore(run_gap_workers=True, measure=False,
+                                 model_factory=lambda tier, temperature=0, label=None: Model(tier, label))
+        self.assertIn(('explain_computed', 'small'), calls)
+        gap_report = model['site']['gap_workers']
+        self.assertEqual((gap_report['status'], gap_report['applied']), ('completed', 2))
+        self.assertEqual(gap_report['by_outcome']['explain_computed:resolved'], 2)
+        explained = {page['url']: page['head']['description']['edit'] for page in model['pages'].values()
+                     if (page['head']['description'].get('edit') or {}).get('resolved_by')}
+        self.assertEqual(sorted(explained), ['/posts', '/posts/spring-race'])
+        for edit in explained.values():
+            self.assertEqual((edit['file'], edit['line'], edit['resolved_by']), ('layouts/_default/baseof.html', 5, 'llm:small'))
+
+    def test_served_site_is_closed_exactly_once_even_when_a_later_node_fails(self):
+        from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve.served_site import ServedSite
+        from seo_agents.codebase_exploration.site_model.source_lens.source_lens import SourceLens
+        self.write('index.html', '<html><head><title>Home</title></head><body><h1>Home</h1></body></html>')
+        closed = []
+        close = ServedSite.close
+
+        def counting_close(served):
+            closed.append(served.mode)
+            close(served)
+        with patch.object(ServedSite, 'close', counting_close):
+            self.explore(measure=True, lighthouse=False, check_links=False)
+            self.assertEqual(len(closed), 1)
+            with patch.object(SourceLens, 'extract', side_effect=RuntimeError('source lens failed')):
+                with self.assertRaises(RuntimeError):
+                    self.explore(measure=True, lighthouse=False, check_links=False)
+        self.assertEqual(len(closed), 2)
 
     def test_unknown_framework_learns_cached_declarative_adapter(self):
         self.write('site/pages/home.tpl', '<h1>Home</h1>')
@@ -223,9 +251,8 @@ class SiteModelTests(unittest.TestCase):
             def invoke(self, messages):
                 return SimpleNamespace(content=json.dumps({'framework': 'tpl', 'rules': [
                     {'path_regex': r'^site/pages/(?P<route>.+)\.tpl$', 'url_template': '/{route}', 'index_names': ['home']}]}))
-        with patch.object(route_adapter_learner, 'CACHE_DIR', Path(self.temp.name) / 'cache'), \
-                patch.object(gap_task_solver, 'default_factory', lambda tier, temperature=0, label=None: Mid()):
-            model = self.explore(run_gap_workers=True)
+        with patch.object(route_adapter_learner, 'CACHE_DIR', Path(self.temp.name) / 'cache'):
+            model = self.explore(run_gap_workers=True, model_factory=lambda tier, temperature=0, label=None: Mid())
         urls = sorted(p['url'] for p in model['pages'].values())
         self.assertEqual(urls, ['/', '/team'])
         self.assertTrue(list((Path(self.temp.name) / 'cache').glob('*.json')))
@@ -242,15 +269,15 @@ class GapValidationTests(unittest.TestCase):
     def test_validators_reject_out_of_contract_answers(self):
         task = {'task': 'topic_intent', 'packet': {}}
         with self.assertRaises(ValueError):
-            gap_answer_validation.validate(task, {'primary_topic': 'x', 'intent': 'buy', 'target_queries': ['a', 'b', 'c']})
+            gap_answer_validation.validate_gap_answer(task, {'primary_topic': 'x', 'intent': 'buy', 'target_queries': ['a', 'b', 'c']})
         with self.assertRaises(ValueError):
-            gap_answer_validation.validate({'task': 'route_adapter', 'packet': {'files': ['tests/a.tpl']}},
+            gap_answer_validation.validate_gap_answer({'task': 'route_adapter', 'packet': {'files': ['tests/a.tpl']}},
                                  {'rules': [{'path_regex': r'^tests/(?P<route>.+)\.tpl$'}]})
-        merged, agreement = gap_task_solver.majority([{'intent': 'local'}, {'intent': 'local'}, {'intent': 'commercial'}])
+        merged, agreement = gap_task_solver.majority_vote_per_enum_field([{'intent': 'local'}, {'intent': 'local'}, {'intent': 'commercial'}])
         self.assertEqual((merged['intent'], agreement), ('local', 0.67))
 
     def test_progressive_disclosure_keeps_family_examples(self):
-        body, meta = gap_task_prompts.load_skill('attribute-value', 'liquid')
+        body, meta = gap_task_prompts.load_gap_task_skill('attribute-value', 'liquid')
         self.assertIn('### liquid', body)
         self.assertNotIn('### jsx', body)
         self.assertEqual(meta['tier'], 'small')
@@ -273,19 +300,19 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertEqual(link['col'], files['b.tsx'].index('<a'))
 
     def test_yaml_sequences_at_key_indent_and_exact_json_lines(self):
-        from seo_agents.repo_analysis.tools.parsing.element_index import json_string_lines, yaml_strings
+        from seo_agents.codebase_exploration.source_code_analysis.source_parsing.element_index.data_file_string_extractors import json_string_lines, yaml_strings
         self.assertEqual(list(yaml_strings('nav:\n- title: Home\n- title: About\n')),
                          [('/nav/0/title', 'Home', 2), ('/nav/1/title', 'About', 3)])
         self.assertEqual(json_string_lines('{"title":"Home",\n"nav":{\n"home":"Home"},\n"x":"title"}'),
                          [('/title', 'Home', 1), ('/nav/home', 'Home', 3), ('/x', 'title', 4)])
 
     def test_remix_optional_and_layout_opt_out_segments(self):
-        from seo_agents.repo_analysis.tools.routing.framework_route_adapters import remix_routes
+        from seo_agents.codebase_exploration.source_code_analysis.route_discovery.framework_route_adapters.file_system_router_adapters import remix_routes
         rows = {(r['url'], r['is_dynamic']) for r in remix_routes({'app/routes/($lang)._index.tsx': '', 'app/routes/blog_.$slug.tsx': ''})}
         self.assertEqual(rows, {('/:lang?', True), ('/blog/:slug', True)})
 
     def test_manifest_specificity_substitution_and_own_hosts(self):
-        from seo_agents.repo_analysis.site_model.url_manifest import specificity, substitute
+        from seo_agents.codebase_exploration.site_model.url_manifest import specificity, substitute
         self.assertEqual(substitute('/blog/[slug]', 'a\\d'), '/blog/a\\d')
         self.assertLess(specificity('/blog/[slug]'), specificity('/[lang]/[page]'))
         self.assertLess(specificity('/[lang]/[page]'), specificity('/[...rest]'))
@@ -294,13 +321,13 @@ class ReviewRegressionTests(unittest.TestCase):
 
     def test_gap_answers_with_null_reason_apply_without_crashing(self):
         task = {'task': 'attribute_value', 'packet': {'candidates': [{'id': 'c1', 'file': 'a.html', 'line': 1}]}}
-        answer = gap_answer_validation.validate(task, {'candidate': 'c1', 'edit_kind': 'literal', 'reason': None})
+        answer = gap_answer_validation.validate_gap_answer(task, {'candidate': 'c1', 'edit_kind': 'literal', 'reason': None})
         self.assertEqual(answer['reason'], '')
         with self.assertRaises(ValueError):
-            gap_answer_validation.validate(task, {'candidate': 'c1', 'edit_kind': 'literal', 'reason': 5})
+            gap_answer_validation.validate_gap_answer(task, {'candidate': 'c1', 'edit_kind': 'literal', 'reason': 5})
 
     def test_unbuilt_source_shell_is_never_served(self):
-        from seo_agents.repo_analysis.measurement.site_server import build_and_serve
+        from seo_agents.codebase_exploration.live_site_measurement.site_build_and_serve.site_builder_and_server import build_and_serve
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / 'public').mkdir()
@@ -309,3 +336,41 @@ class ReviewRegressionTests(unittest.TestCase):
             served = build_and_serve(root, {'primary': 'react-spa', 'renderer': 'csr', 'package_json': 'package.json',
                                             'build': {'output_dirs': ['dist', 'build']}}, build=False)
             self.assertEqual(served.mode, 'source-only')
+
+
+class HeadRecipeAndGapFeedbackTests(unittest.TestCase):
+    """Regression tests for audit bugs B1-B3 (docs/refactoring/repository-audit.md)."""
+
+    def test_head_scope_for_uses_the_page_title_edit(self):
+        from seo_agents.codebase_exploration.site_model.site_model_assembly.edit_scope_annotation import head_scope_for
+        page = lambda edit: {'head': {'title': {'edit': edit}}}
+        self.assertEqual(head_scope_for(page({'scope': 'shell', 'shared_by': ['/']}), {'primary': 'react-spa'}), 'shared-shell')
+        self.assertEqual(head_scope_for(page({'scope': 'layout', 'shared_by': ['/a', '/b']}), {'primary': 'next'}), 'shared-layout')
+        self.assertEqual(head_scope_for(page({'scope': 'literal'}), {'primary': 'unknown'}), 'per-route')  # never 'mixed'
+
+    def test_recipe_prefers_curated_line_then_shared_framework_recipe(self):
+        from seo_agents.codebase_exploration.exploration_report_writers.exploration_shards.exploration_shard_builder import RECIPES, ExplorationShardBuilder
+        recipe = lambda primary: ExplorationShardBuilder({'site': {'framework': {'primary': primary}}, 'pages': {}}).recipe()
+        self.assertEqual(recipe('next'), RECIPES['next'])
+        self.assertIn('overridable head blocks', recipe('express'))   # not in RECIPES: shared server-template recipe
+        self.assertEqual(recipe(None), 'Add per-route tags in the page template <head>.')
+
+    def test_gap_suggested_instances_become_pages(self):
+        from seo_agents.codebase_exploration.site_model.site_model_stages.gap_suggested_instances import expand_suggested_instances
+        template = {'id': 't', 'url': '/blog/:slug', 'route': '/blog/:slug', 'template': 'src/Post.tsx', 'instance_status': 'template',
+                    'discovered_by': ['adapter'], 'limitations': ['Route pattern: values describe the template'],
+                    'instances_suggested': {'urls': ['/blog/a', '/blog/b', '/about', '/blog/:slug'],
+                                            'source': {'file': 'posts.json', 'pointer_pattern': '/*/slug'}}}
+        manifest = [{k: v for k, v in template.items() if k != 'instances_suggested'},
+                    {'id': 'h', 'url': '/about', 'route': '/about', 'template': 'src/About.tsx', 'instance_status': 'static',
+                     'discovered_by': ['adapter']}]
+        model = [template, {'id': 'h', 'url': '/about', 'route': '/about'}]
+        with redirect_stdout(io.StringIO()):
+            added = expand_suggested_instances(model, manifest, {'max_pages': 200})
+        self.assertEqual([p['url'] for p in added], ['/blog/a', '/blog/b'])   # known '/about' and the placeholder are skipped
+        self.assertTrue(all(p['instance_status'] == 'concrete' and p['discovered_by'] == ['gap-suggested'] for p in added))
+        self.assertNotIn('instances_suggested', added[0])
+        self.assertEqual(added[0]['limitations'][-1].split(';')[0],
+                         'Instance suggested by a gap worker from {"file": "posts.json", "pointer_pattern": "/*/slug"}')
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(len(expand_suggested_instances(model, manifest, {'max_pages': 3})), 1)  # page budget

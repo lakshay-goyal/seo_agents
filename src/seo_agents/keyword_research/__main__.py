@@ -1,16 +1,21 @@
-"""CLI: python -m seo_agents.keyword_research <seo_reports dir> [--country US --location-code 2840 --language en]
+"""CLI for step 4 (keyword research): python -m seo_agents.keyword_research <seo_reports dir> [--country US --location-code 2840 --language en]
         [--competitor domain ...] [--pages ID|URL ...] [--max-iterations N] [--out DIR] [--site-url URL]
 
 Writes <seo_reports>/keywords/ (keyword_research.csv, keyword_map.json, pages/, summary.json, summary.md).
 Needs OPENROUTER_API_KEY (generator). Provider credentials (DataForSEO, Google Ads, GSC) and TYPESAFE_API_KEY (Jev)
 are optional: without them the run is degraded and data-dependent keywords end up as `review`.
+
+The workflow runs inside one observed run (agent_observability), so this single-stage run also writes an agent run
+folder (and a Langfuse trace when Langfuse is configured).
 """
 
 import argparse
-import os
-from pathlib import Path
 
-from seo_agents.utils.step_logger import log
+from seo_agents.utils.env_config import drop_blank_env, load_env_files
+from seo_agents.shared.errors.error_reporting import exit_on_error
+from seo_agents.shared.workflow_support.step_logger import log
+
+RUN_NAME = 'keyword_research cli'
 
 
 def parse_args(argv=None):
@@ -29,23 +34,17 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(Path(__file__).resolve().parents[3] / '.env')
-        load_dotenv()
-    except ImportError:
-        pass
-    for key in list(os.environ):
-        if (key.startswith(('OPENROUTER_', 'SEO_KEYWORD_')) or key == 'SEO_ONPAGE_TIER') and os.environ.get(key) == '':
-            del os.environ[key]  # empty .env entries mean "use the default"
-    from seo_agents.keyword_research.keyword_research import (KeywordResearchConfigError, KeywordResearchWorkflow,
-                                                              market_from)
-    try:
+    load_env_files()
+    drop_blank_env(names=('SEO_ONPAGE_TIER',), prefixes=('OPENROUTER_', 'SEO_KEYWORD_'))
+    from seo_agents.agent_observability.agent_run_observability import AgentRunObservability
+    from seo_agents.keyword_research.keyword_research_settings import KeywordResearchConfigError, market_from
+    from seo_agents.keyword_research.keyword_research_workflow import KeywordResearchWorkflow
+    run_attributes = {'reports_dir': str(args.reports_dir), 'site_url': args.site_url}
+    with exit_on_error(KeywordResearchConfigError), \
+            AgentRunObservability().observed_run(RUN_NAME, phase='cli', attributes=run_attributes):
         state = KeywordResearchWorkflow().run(
             args.reports_dir, out_dir=args.out, site_url=args.site_url, only_pages=args.pages, competitors=args.competitor,
             market=market_from(args.country, args.location_code, args.language), max_iterations=args.max_iterations)
-    except KeywordResearchConfigError as error:
-        raise SystemExit(str(error))
     written = state.get('written') or {}
     summary = written.get('summary') or {}
     log('keyword research output: ' + str(written.get('out_dir')) + f" ({summary.get('pages_complete', 0)} complete, "

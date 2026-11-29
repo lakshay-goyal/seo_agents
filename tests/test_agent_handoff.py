@@ -3,28 +3,29 @@
 import json
 import unittest
 
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.prior_report_handoff import PRIOR_WORK, build_handoff, handoff_summary
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.repository_retrieval_tools import OUTPUT_BYTES, encoded_size, repository_tools
-from seo_agents.repo_analysis.agents.legacy_llm_extractors.legacy_extraction_workflow import CATEGORIES as CHECKS
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.prior_report_handoff import PRIOR_WORK, build_handoff, handoff_summary
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.repository_toolset import RepositoryToolset
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.langchain_repository_tools.tool_output_budget import OUTPUT_BYTES, encoded_size
+from seo_agents.codebase_exploration.deprecated_llm_category_extractors.llm_category_extraction_workflow import CATEGORIES
 
 
 class AgentHandoffTests(unittest.TestCase):
     def setUp(self):
         self.reports = {key: {'pages': [{'url': '/', 'template': 'index.html', 'is_dynamic': False,
             'links': [{'file': 'index.html', 'line': 2, 'source_id': 'index.html:2:0:a', 'href': '/about'}]}]}
-            for key in CHECKS}
+            for key in CATEGORIES}
         self.runs = {key: {'framework': 'html', 'notes': 'Entry and shared layout. ' * 4000,
             'inspected_files': ['index.html'], 'script': 'NEVER SHARE THIS CODE', 'previous_errors': ['old error']}
-            for key in CHECKS}
+            for key in CATEGORIES}
 
     def tools(self, category):
         handoff = build_handoff(category, self.reports, self.runs)
-        return {tool.name: tool for tool in repository_tools({'files': {}, 'assets': {}}, handoff=handoff)}
+        return {tool.name: tool for tool in RepositoryToolset({'files': {}, 'assets': {}}, handoff=handoff).as_langchain_tools()}
 
     def test_context_only_includes_relevant_completed_predecessors_and_no_scripts(self):
-        for index, category in enumerate(CHECKS):
+        for index, category in enumerate(CATEGORIES):
             with self.subTest(category=category):
-                self.assertTrue(set(PRIOR_WORK[category]) <= set(CHECKS[:index]))
+                self.assertTrue(set(PRIOR_WORK[category]) <= set(CATEGORIES[:index]))
                 selected = build_handoff(category, self.reports, self.runs)
                 self.assertEqual(set(selected), set(PRIOR_WORK[category]))
                 self.assertNotIn('NEVER SHARE THIS CODE', json.dumps(selected))

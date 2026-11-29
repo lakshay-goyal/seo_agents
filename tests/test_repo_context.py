@@ -7,13 +7,13 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from seo_agents.repo_analysis.tools.repository.repository_snapshot import snapshot_repository
-from seo_agents.repo_analysis.repo_context.repo_context_builder import build_repo_context
-from seo_agents.repo_analysis.repo_analysis import explore_codebase
-from seo_agents.repo_analysis.tools.repository.source_index import SourceIndex
-from seo_agents.repo_analysis.tools.routing.route_discovery import normalize_route
-from seo_agents.repo_analysis.tools.signal_profiles.signal_profile_runner import load_signal_profiles
-from seo_agents.repo_analysis.repo_analysis import repo_analysis
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.repository_snapshot import snapshot_repository
+from seo_agents.codebase_exploration.exploration_report_writers.repo_context_writer import build_repo_context
+from seo_agents.codebase_exploration.codebase_exploration_workflow import run_seo_signal_collectors
+from seo_agents.codebase_exploration.source_code_analysis.repository_snapshot.source_index import SourceIndex
+from seo_agents.codebase_exploration.source_code_analysis.route_discovery.signal_profile_route_discovery import normalize_route
+from seo_agents.codebase_exploration.source_code_analysis.signal_profiles.signal_profile_runner import load_signal_profiles
+from seo_agents.codebase_exploration.codebase_exploration_workflow import run_codebase_exploration
 
 
 class RepoContextTests(unittest.TestCase):
@@ -30,7 +30,7 @@ class RepoContextTests(unittest.TestCase):
     def build(self, include_content='none'):
         with redirect_stdout(io.StringIO()):
             index = SourceIndex(snapshot_repository(self.repo))
-            return build_repo_context(index, explore_codebase(index), repo_path=self.repo, include_content=include_content)
+            return build_repo_context(index, run_seo_signal_collectors(index), repo_path=self.repo, include_content=include_content)
 
     def test_every_skill_profile_loads(self):
         skills = load_signal_profiles()
@@ -100,12 +100,12 @@ class RepoContextTests(unittest.TestCase):
         self.assertEqual(sd['schema_types'], {'FAQPage': 1})
         self.assertEqual(sd['json_ld_blocks'][0]['parse_status'], 'valid-json')
 
-    def test_repo_analysis_writes_json_without_model(self):
+    def test_codebase_exploration_writes_json_without_model(self):
         self.write('index.html', '<title>Home</title><h1>Hello world</h1>')
         output = self.repo.parent / (self.repo.name + '-context.json')
         self.addCleanup(lambda: output.unlink(missing_ok=True))
         with redirect_stdout(io.StringIO()):
-            state = repo_analysis(repo_path=self.repo, output_path=output, run_agents=False)
+            state = run_codebase_exploration(repo_path=self.repo, output_path=output, run_llm_category_extractors=False)
         saved = json.loads(output.read_text())
         self.assertEqual(saved['schema_version'], 'repo-context/1.0')
         self.assertEqual(state['repo_context_path'], str(output))

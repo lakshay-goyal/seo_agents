@@ -11,16 +11,16 @@ import shutil
 import tempfile
 import unittest
 
-from seo_agents.onpage.content import article_rules as rules
-from seo_agents.onpage.content.article_publisher import publish
-from seo_agents.onpage.content.competitor_analyzer import analyze
-from seo_agents.onpage.content.competitor_fetcher import CompetitorFetcher
-from seo_agents.onpage.content.competitor_research import CompetitorResearch
-from seo_agents.onpage.content.content_studio import ArticleStudio, url_prefix
-from seo_agents.onpage.content.html_extractor import extract
-from seo_agents.onpage.onpage_analysis import run_onpage
-from seo_agents.onpage.writer.content_writer import ContentWriter, load_skill
-from seo_agents.onpage.structured_data import schema_rules
+from seo_agents.seo_optimization.new_article_generation import article_rules
+from seo_agents.seo_optimization.new_article_generation.article_publisher import copy_articles_into_app
+from seo_agents.seo_optimization.new_article_generation.competitor_pattern_analyzer import summarize_competitor_pages
+from seo_agents.seo_optimization.new_article_generation.competitor_fetcher import CompetitorFetcher
+from seo_agents.seo_optimization.new_article_generation.competitor_research import CompetitorResearch
+from seo_agents.seo_optimization.new_article_generation.article_generation_pipeline import ArticleGenerationPipeline, url_prefix
+from seo_agents.seo_optimization.new_article_generation.html_content_extractor import extract
+from seo_agents.seo_optimization.seo_optimization_workflow import run_seo_optimization
+from seo_agents.seo_optimization.llm_content_writer.content_writer import ContentWriter, load_onpage_skill_prompt
+from seo_agents.seo_optimization.json_ld_structured_data import json_ld_validation_rules
 
 from test_onpage import FIXTURE, HOME, answer_for, text_of
 
@@ -68,7 +68,7 @@ class FakeSerp:
     def __init__(self):
         self.calls = []
 
-    def top(self, keyword, market=None, *, own_domain=None, limit=8):
+    def top_search_results(self, keyword, market=None, *, own_domain=None, limit=8):
         self.calls.append(keyword)
         return {'results': [{'position': 1, 'url': COMP_A, 'domain': 'comp-a.example', 'title': 'Deploy React to Vercel: Step-by-Step',
                              'aggregator': False},
@@ -223,8 +223,8 @@ def run_studio():
     (root / 'keywords' / 'keyword_map.json').write_text(json.dumps(KEYWORD_MAP))
     lab = research()
     with redirect_stdout(io.StringIO()):
-        state = run_onpage(root, run_date=RUN_DATE, writer=writer, only_pages=[HOME], research=lab,
-                           studio=ArticleStudio(lab, count=2))
+        state = run_seo_optimization(root, run_date=RUN_DATE, writer=writer, only_pages=[HOME], research=lab,
+                           studio=ArticleGenerationPipeline(lab, count=2))
     return {'calls': calls, 'state': state, 'out': root / 'onpage', 'tmp': tmp, 'serp': lab.serp}
 
 
@@ -243,7 +243,7 @@ class ExtractorAndPatternTests(unittest.TestCase):
 
     def test_patterns_find_shared_subtopics_formats_and_titles(self):
         pages = [extract(PAGES[COMP_A], COMP_A), extract(PAGES[COMP_B], COMP_B)]
-        p = analyze(pages, RUN_DATE)
+        p = summarize_competitor_pages(pages, RUN_DATE)
         self.assertEqual(p['pages'], 2)
         headings = [t['heading'] for t in p['common_subtopics']]
         self.assertIn('Build the React app', headings)   # "Build your React app" on the other page
@@ -261,81 +261,81 @@ class ExtractorAndPatternTests(unittest.TestCase):
 
 class ArticleRuleTests(unittest.TestCase):
     def test_slug_rules(self):
-        ok = rules.check_slug('deploy-react-app-vercel', primary='deploy react app vercel', prefix='/blog', existing_paths=['/blog'])
+        ok = article_rules.check_slug('deploy-react-app-vercel', primary='deploy react app vercel', prefix='/blog', existing_paths=['/blog'])
         self.assertEqual(ok, '/blog/deploy-react-app-vercel')
         bad = {'Deploy_React': 'lowercase', 'blog-react-deploy': 'folder word', 'react-react-deploy': 'repeats a word',
                'react-deploy-2026': 'year', 'react-12345-deploy': 'id-like', 'the-react-deploy': 'filler',
                'cooking-recipes': 'does not name the topic', 'react': 'words'}
         for slug, why in bad.items():
             with self.assertRaises(ValueError, msg=slug) as caught:
-                rules.check_slug(slug, primary='react deploy', prefix='/blog')
+                article_rules.check_slug(slug, primary='react deploy', prefix='/blog')
             self.assertIn(why, str(caught.exception), slug)
         with self.assertRaises(ValueError):
-            rules.check_slug('deploying-your-site-vercel', primary='deploy site vercel', prefix='/blog',
+            article_rules.check_slug('deploying-your-site-vercel', primary='deploy site vercel', prefix='/blog',
                              existing_paths=['/blog/deploying-your-site-vercel'])
 
     def test_title_needs_keyword_hook_and_current_year(self):
-        self.assertIn('year', rules.ctr_hooks('How to Deploy a React App to Vercel (2026 Guide)', 2026))
+        self.assertIn('year', article_rules.ctr_hooks('How to Deploy a React App to Vercel (2026 Guide)', 2026))
         with self.assertRaises(ValueError):
-            rules.check_ctr_title('Deploying React Apps On Vercel Platform', 2026)
+            article_rules.check_ctr_title('Deploying React Apps On Vercel Platform', 2026)
         with self.assertRaises(ValueError):
-            rules.check_title('Deploy a React App to Vercel in 2024 (Guide)', primary='deploy react app vercel', run_year=2026)
+            article_rules.check_title('Deploy a React App to Vercel in 2024 (Guide)', primary='deploy react app vercel', run_year=2026)
         with self.assertRaises(ValueError):
-            rules.check_title('Ten Ways to Bake Sourdough Bread at Home', primary='deploy react app vercel', run_year=2026)
+            article_rules.check_title('Ten Ways to Bake Sourdough Bread at Home', primary='deploy react app vercel', run_year=2026)
 
     def test_alt_text_rules(self):
         seen = set()
-        self.assertTrue(rules.check_alt('Vercel dashboard showing a finished React build', 'alt', seen=seen))
+        self.assertTrue(article_rules.check_alt('Vercel dashboard showing a finished React build', 'alt', seen=seen))
         for alt in ('image of a dashboard', 'screenshot.png', 'Dashboard', 'Vercel dashboard showing a finished React build'):
             with self.assertRaises(ValueError, msg=alt):
-                rules.check_alt(alt, 'alt', seen=seen)
+                article_rules.check_alt(alt, 'alt', seen=seen)
 
     def test_list_table_and_diagram_formatting(self):
-        self.assertEqual(rules.check_list(['Install the CLI.', 'Link the project.'], 'l'), ['Install the CLI.', 'Link the project.'])
+        self.assertEqual(article_rules.check_list(['Install the CLI.', 'Link the project.'], 'l'), ['Install the CLI.', 'Link the project.'])
         for items in (['- Install the CLI', 'Link it'], ['1. Install', 'Link'], ['Install the CLI.', 'Link the project'],
                       ['Only one'], ['Same item', 'same item']):
             with self.assertRaises(ValueError, msg=items):
-                rules.check_list(items, 'l')
+                article_rules.check_list(items, 'l')
         with self.assertRaises(ValueError):
-            rules.check_table({'header': ['A', 'B'], 'rows': [['1', '2'], ['3']]}, 't')
-        self.assertTrue(rules.check_mermaid('flowchart LR\n  A --> B', 'd'))
+            article_rules.check_table({'header': ['A', 'B'], 'rows': [['1', '2'], ['3']]}, 't')
+        self.assertTrue(article_rules.check_mermaid('flowchart LR\n  A --> B', 'd'))
         with self.assertRaises(ValueError):
-            rules.check_mermaid('```mermaid\nflowchart LR\n A-->B\n```', 'd')
+            article_rules.check_mermaid('```mermaid\nflowchart LR\n A-->B\n```', 'd')
         with self.assertRaises(ValueError):
-            rules.check_mermaid('hello world', 'd')
+            article_rules.check_mermaid('hello world', 'd')
 
     def test_numbers_need_a_fresh_cited_source(self):
         sources = [{'id': 'S1', 'url': COMP_A, 'date': '2026-09-01', 'passage': STAT},
                    {'id': 'S2', 'url': COMP_B, 'date': '2019-01-01', 'passage': '45% of teams deploy manually.'},
                    {'id': 'S3', 'url': COMP_B, 'date': None, 'passage': '30% of teams use previews.'}]
         kw = {'corpus': 'Ada builds apps', 'sources': sources, 'run_date': RUN_DATE}
-        claims = rules.check_facts('87% of deployments finish fast [S1].', 'p', **kw)
+        claims = article_rules.check_facts('87% of deployments finish fast [S1].', 'p', **kw)
         self.assertEqual(claims, [{'number': '87%', 'source': 'S1'}])
-        self.assertEqual(rules.check_facts('Follow these 5 steps in 2026.', 'p', **kw), [])   # small count + run year
-        self.assertEqual(rules.check_facts('First published in 2019 [S2].', 'p', **{**kw, 'sources': [
+        self.assertEqual(article_rules.check_facts('Follow these 5 steps in 2026.', 'p', **kw), [])   # small count + run year
+        self.assertEqual(article_rules.check_facts('First published in 2019 [S2].', 'p', **{**kw, 'sources': [
             {**sources[1], 'passage': 'The book was first published in 2019.'}]}), [{'number': '2019', 'source': 'S2'}])
         for text, why in (('87% of deployments finish fast.', 'not backed'), ('45% of teams deploy manually [S2].', 'fresher'),
                           ('30% of teams use previews [S3].', 'no publication date'), ('Teams like previews [S3].', 'no publication date'), ('Cited [S9].', 'not in sources'),
                           ('By 2030 everyone deploys.', 'future year'), ('Over 300 teams agree [S1].', 'not backed')):
             with self.assertRaises(ValueError, msg=text) as caught:
-                rules.check_facts(text, 'p', **kw)
+                article_rules.check_facts(text, 'p', **kw)
             self.assertIn(why, str(caught.exception), text)
 
     def test_copy_guard_allows_quoted_titles(self):
-        guard = rules.shingles('The 12 Week Year Get More Done in 12 Weeks Than Others Do in 12 Months by Brian Moran', 12)
-        rules.check_overlap('I read <em>The 12 Week Year Get More Done in 12 Weeks Than Others Do in 12 Months</em> by Brian '
+        guard = article_rules.shingles('The 12 Week Year Get More Done in 12 Weeks Than Others Do in 12 Months by Brian Moran', 12)
+        article_rules.check_overlap('I read <em>The 12 Week Year Get More Done in 12 Weeks Than Others Do in 12 Months</em> by Brian '
                             'Moran last spring.', guard, 'p')
         with self.assertRaises(ValueError):
-            rules.check_overlap('The 12 Week Year Get More Done in 12 Weeks Than Others Do in 12 Months by Brian Moran.', guard, 'p')
+            article_rules.check_overlap('The 12 Week Year Get More Done in 12 Weeks Than Others Do in 12 Months by Brian Moran.', guard, 'p')
 
     def test_skills_render_article_limits(self):
-        system, meta = load_skill('article-writer')
+        system, meta = load_onpage_skill_prompt('article-writer')
         self.assertNotIn('{{', system)
         self.assertIn('30-60 chars', system)
         self.assertIn('P11 Learn from competitors', system)
         self.assertEqual(meta['tier'], 'mid')
-        self.assertNotIn('{{', load_skill('article-planner')[0])
-        self.assertIn('P11', load_skill('page-plan')[0])
+        self.assertNotIn('{{', load_onpage_skill_prompt('article-planner')[0])
+        self.assertIn('P11', load_onpage_skill_prompt('page-plan')[0])
 
 
 class ContentStudioRunTest(unittest.TestCase):
@@ -385,7 +385,7 @@ class ContentStudioRunTest(unittest.TestCase):
         ld = record['json_ld']
         self.assertEqual([g['@type'] for g in ld['@graph']],
                          ['WebPage', 'BlogPosting', 'WebSite', 'Person', 'ImageObject', 'FAQPage', 'HowTo', 'BreadcrumbList'])
-        self.assertEqual([r for r in schema_rules.validate(ld) if r['level'] == 'error'], [])
+        self.assertEqual([r for r in json_ld_validation_rules.json_ld_issues(ld) if r['level'] == 'error'], [])
         nodes = {g['@type']: g for g in ld['@graph']}
         self.assertEqual(nodes['BlogPosting']['author'], {'@id': nodes['Person']['@id']})  # personal site: Person author
         self.assertEqual(nodes['BlogPosting']['mainEntityOfPage'], {'@id': nodes['WebPage']['@id']})
@@ -417,7 +417,7 @@ class ContentStudioRunTest(unittest.TestCase):
         app = Path(self.res['tmp']) / 'app'
         (app / 'public' / 'blog').mkdir(parents=True)
         (app / 'public' / 'blog' / 'blog.json').write_text(json.dumps({'HTML': [{'title': 'Old', 'link': '/blog/old', 'date': 'July 1, 2023'}]}))
-        report = publish(self.out / 'articles', app)
+        report = copy_articles_into_app(self.out / 'articles', app)
         self.assertEqual(report['applied'], ['/blog/deploy-react-app-vercel'])
         self.assertEqual(report['skipped'][0]['slug'], 'react-deployment-checklist')
         catalog = json.loads((app / 'public' / 'blog' / 'blog.json').read_text())
@@ -431,7 +431,7 @@ class ContentStudioRunTest(unittest.TestCase):
         self.assertIn('aria-label="Vercel deployment history list with the rollback button highlighted"', svg)
         self.assertIn('#react', svg)
         self.assertTrue((app / 'public' / 'blog' / 'deploy-react-app-vercel.ld.json').exists())
-        publish(self.out / 'articles', app)                                    # idempotent: no duplicate entries
+        copy_articles_into_app(self.out / 'articles', app)                                    # idempotent: no duplicate entries
         self.assertEqual(len(json.loads((app / 'public' / 'blog' / 'blog.json').read_text())['Guides']), 1)
 
     def test_internal_links_and_tag_pages_for_the_application(self):
